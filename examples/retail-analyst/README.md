@@ -117,7 +117,8 @@ Compare the date, quantities, percentage, tool sequence, model calls, tokens, an
 
 <!-- Source and test modules in examples/retail-analyst. -->
 
-- `analyst.ts`: application-owned workflow, explicit data ports, bounded reads, and no-tools advisory runner.
+- `analyst.ts`: product workflow. It selects sales and weather, supplies read deadlines, grants the advisory agent no tools, and decides when to return the validated result. `AnalystDataPorts` is the seam for replacing the fixture adapters.
+- `read-with-deadline.ts`: example-internal read timing, cancellation and listener cleanup. The analyst uses it around its sales and weather reads; the [investigator’s data port](../retail-investigation/data-port.ts) applies it once per call to any injected adapter. Elapsed time is checked before dispatch and before accepting a result, even if the timer callback is delayed. This helper neither decides what to read nor proves a timed-out read stopped.
 - `evidence.ts`: pure product/date checks, fact assembly, advisory schema, and reference validation.
 - `baseline-analyst.ts`, `baseline-scripted-provider.ts`, and `baseline-analyst.test.ts`: preserved v4 implementation, offline provider, and regression suite.
 - `sales-analysis.ts`: pure maximum-increase calculation and explicit edge-case outcomes.
@@ -157,7 +158,7 @@ The example now consumes the shared runner `AgentTraceEvent` envelopes rather th
 
 Every **baseline** tool requires a `decision_summary` string: one concise model-authored justification, 1–320 characters after trimming. Tool validation rejects missing, blank, and oversized summaries before execution. The cyan decision block reads that field even when optional assistant prose is absent; any returned assistant prose is also retained. Requests and observations join by tool-call ID and model-call ID, not tool name. The candidate has no model-selected tools or decision summaries: it returns only an advisory candidate.
 
-`run.completed` means raw execution finished; it does not mean the analysis passed validation. The host calls `validateOutput` with the retail validator revision, emitting `output.validated`. Only its passed verdict renders `VALIDATED OUTPUT`; the host reports its accepted analysis separately. A schema or business-rule failure emits failed validation after successful raw execution. The separate domain observation list remains independent of trace capture, so omitted events cannot change business validation.
+`run.completed` means raw execution finished; it does not mean the analysis passed validation. Both variants bind their named validator with `createAgent` and await `agent.start(context, binding).result`. The runner emits `output.validated` with `retail-advisory` revision `5` or baseline `retail-analysis` revision `4`. Only a passed verdict renders `VALIDATED OUTPUT`; the host reports its accepted analysis separately. A schema or business-rule failure emits failed validation after successful raw execution. The separate domain observation list remains independent of trace capture, so omitted events cannot change business validation.
 
 The example defaults to the canonical `evaluation` profile for these synthetic fixtures. Select `--trace-profile metadata` to omit trace content, or `--trace-profile off` to disable tracing without changing execution. The separate console `analyst.result` report still contains the accepted answer. `startAnalysis()` exposes `readTrace()` whether its validation promise resolves or rejects; `analyze()` retains its success-result API.
 

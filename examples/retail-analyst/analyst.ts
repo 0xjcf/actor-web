@@ -5,8 +5,7 @@ import type {
   AgentTraceModel,
   AgentTraceProfile,
 } from '@actor-web/agent';
-import { createAgent as bindAgent } from '@actor-web/agent/portable';
-import { AgentRunnerError, createAgentRunner } from '@actor-web/agent/runner';
+import { AgentRunnerError, createAgent } from '@actor-web/agent/runner';
 import { structured } from '@actor-web/agent/zod';
 import {
   Advisory,
@@ -20,6 +19,7 @@ import {
   TaskInput,
 } from './evidence.js';
 import { sales, weather } from './fixtures.js';
+import { readWithDeadline } from './read-with-deadline.js';
 
 export const methodRevision = 'retail-analyst-v5-edge';
 export type AnalystResult = { facts: Evidence; advisory: Advisory };
@@ -50,7 +50,6 @@ export const fixtureDataPorts: AnalystDataPorts = {
   },
 };
 
-const output = structured(Advisory, { check: checkAdvisory });
 const spec = {
   purpose: 'retail-evidence-explanation' as const,
   systemPrompt: [
@@ -64,7 +63,7 @@ const spec = {
     'Return an empty hypotheses array if no useful hypothesis is supported. Output only the requested JSON.',
   ].join('\n'),
   tools: [],
-  output,
+  output: structured(Advisory, { check: checkAdvisory }),
 };
 
 export type AnalystOptions = {
@@ -80,41 +79,7 @@ function requireFact<T>(result: FactResult<T>): T {
   return result.value;
 }
 
-/** A timed or cancelled read may still settle later; it cannot advance this workflow. */
-async function readPort(
-  read: (signal: AbortSignal) => Promise<FactResult<unknown>>,
-  signal: AbortSignal
-): Promise<unknown> {
-  checkAbort(signal);
-  const control = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort = () => {};
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      control.abort(signal.reason);
-      reject(new AgentRunnerError('RUN_ABORTED', 'The assignment was aborted.'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => {
-      control.abort();
-      reject(new AgentRunnerError('DATA_TIMEOUT', 'The data read timed out.'));
-    }, 1000);
-  });
-  try {
-    const result = await Promise.race([
-      Promise.resolve().then(() => {
-        checkAbort(control.signal);
-        return read(control.signal);
-      }),
-      interrupted,
-    ]);
-    checkAbort(signal);
-    return requireFact(result);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    signal.removeEventListener('abort', onAbort);
-  }
-}
+const readTimeoutMs = 1000;
 
 /** Application-owned ordering; the LLM is a one-shot advisory I/O adapter. */
 export function createAnalyst({
@@ -142,9 +107,10 @@ export function createAnalyst({
       const result = (async () => {
         checkAbort(signal);
         const assignment = TaskInput.parse(task);
-        const rows = await readPort(
-          (signal) => data.readSales(assignment.productId, signal),
-          signal
+        const rows = requireFact(
+          await readWithDeadline(signal, readTimeoutMs, (readSignal) =>
+            data.readSales(assignment.productId, readSignal)
+          )
         );
         const increase = requireFact(prepareSales(assignment.productId, rows));
         observations.push(
@@ -155,7 +121,11 @@ export function createAnalyst({
           },
           { name: 'find_largest_sales_increase', input: {}, output: { ...increase } }
         );
-        const record = await readPort((signal) => data.readWeather(increase.date, signal), signal);
+        const record = requireFact(
+          await readWithDeadline(signal, readTimeoutMs, (readSignal) =>
+            data.readWeather(increase.date, readSignal)
+          )
+        );
         const facts = requireFact(prepareEvidence(assignment, increase, record));
         observations.push({
           name: 'call_weather_api',
@@ -163,8 +133,9 @@ export function createAnalyst({
           output: structuredClone(record),
         });
         signal.throwIfAborted();
-        const runner = createAgentRunner<Evidence, typeof spec.purpose>({
+        const agent = createAgent({
           spec,
+          validator: { id: 'retail-advisory', revision: '5' },
           provider,
           grants: [],
           tools: [],
@@ -196,22 +167,9 @@ export function createAnalyst({
                   onEvent: onTrace,
                 },
         });
-        const agent = bindAgent(runner, spec);
-        const handle = runner.start(
-          {
-            purpose: agent.purpose,
-            systemPrompt: agent.systemPrompt,
-            tools: agent.tools,
-            task: facts,
-            signal,
-          },
-          { assignmentId: runId, revision: 5 }
-        );
+        const handle = agent.start({ ...facts, signal }, { assignmentId: runId, revision: 5 });
         readTrace = handle.readTrace;
-        const advisory = await handle.validateOutput((raw) => output.parse(raw, facts), {
-          id: 'retail-advisory',
-          revision: '5',
-        });
+        const advisory = await handle.result;
         signal.throwIfAborted();
         const snapshot = readTrace();
         return {

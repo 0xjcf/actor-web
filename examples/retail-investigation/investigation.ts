@@ -1,14 +1,13 @@
-import type {
-  ActorAgentLlmProvider,
-  AgentRunTraceSnapshot,
-  AgentTraceModel,
-  AgentTraceOptions,
-  AgentTraceProfile,
-} from '@actor-web/agent';
-import { createAgent as bindAgent } from '@actor-web/agent/portable';
-import { AgentRunnerError, createAgentRunner } from '@actor-web/agent/runner';
+import type { ActorAgentLlmProvider, AgentTraceOptions, AgentTraceProfile } from '@actor-web/agent';
+import {
+  type AgentRunHandle,
+  AgentRunnerError,
+  createAgent,
+  createRunObservations,
+} from '@actor-web/agent/runner';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
+import { boundedDataPort } from './data-port.js';
 import {
   Assessment,
   calculateSpike,
@@ -69,61 +68,18 @@ function checkAbort(signal: AbortSignal): void {
   if (signal.aborted) fail('RUN_ABORTED');
 }
 
-/** A read deadline invalidates late results even when an adapter ignores its signal. */
-async function boundedRead(
-  port: DataPort,
-  source: Source,
-  scope: Scope,
-  signal: AbortSignal
-): Promise<unknown> {
-  checkAbort(signal);
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort = () => {};
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      controller.abort();
-      reject(new AgentRunnerError('RUN_ABORTED', 'The investigation was aborted.'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new AgentRunnerError('DATA_TIMEOUT', 'The evidence read timed out.'));
-    }, 1000);
-  });
-  try {
-    const result = await Promise.race([
-      Promise.resolve().then(() => {
-        checkAbort(controller.signal);
-        return port(source, structuredClone(scope), controller.signal);
-      }),
-      interrupted,
-    ]);
-    checkAbort(signal);
-    return result;
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    signal.removeEventListener('abort', onAbort);
-  }
-}
-
 export function createInvestigator({
   provider,
-  data,
+  data: adapter,
   traceProfile = 'evaluation',
   onTrace,
-  model = {
-    provider: 'custom',
-    model: 'unspecified',
-    settings: { status: 'omitted', reason: 'unavailable' },
-  },
 }: {
   provider: ActorAgentLlmProvider;
   data: DataPort;
   traceProfile?: AgentTraceProfile;
   onTrace?: AgentTraceOptions['onEvent'];
-  model?: AgentTraceModel;
 }) {
+  const data = boundedDataPort(adapter);
   let serial = 0;
   return {
     start(
@@ -146,12 +102,17 @@ export function createInvestigator({
         synthesisPrompt?: SynthesisPrompt;
       } = {}
     ) {
-      const observations: Observation[] = [];
-      const attempted = new Set<Source>();
-      let modelCalls = 0;
-      let hostReads = 0;
+      const journal = createRunObservations<Source, Observation>();
+      let session: AgentRunHandle<Assessment> | undefined;
       let synthesisOnlyReason: ReturnType<typeof synthesisReason>;
-      let readTrace: () => AgentRunTraceSnapshot | undefined = () => undefined;
+      const remainingReads = () => maxReads - journal.countAttempts();
+      const readSnapshot = () => ({
+        observations: journal.observations,
+        attemptedReads: journal.countAttempts(),
+        hostReads: journal.countAttempts('host'),
+        modelCalls: session?.readCounts().modelCalls ?? 0,
+        synthesisOnlyReason,
+      });
       const result = (async () => {
         checkAbort(signal);
         const scope = Object.freeze(Scope.parse(scopeInput));
@@ -170,19 +131,21 @@ export function createInvestigator({
           fail('INVALID_READ_BUDGET');
         }
         const authorize = (source: Source) => {
-          if (attempted.has(source)) fail('REPEATED_READ');
-          if (source !== 'read_sales' && !observations.some((o) => o.source === 'read_sales')) {
+          if (journal.hasAttempted(source)) fail('REPEATED_READ');
+          if (
+            source !== 'read_sales' &&
+            !journal.observations.some((o) => o.source === 'read_sales')
+          ) {
             fail('SALES_REQUIRED');
           }
-          if (attempted.size >= maxReads) fail('READ_BUDGET_EXHAUSTED');
+          if (remainingReads() <= 0) fail('READ_BUDGET_EXHAUSTED');
         };
         const read = async (source: Source, readSignal: AbortSignal, origin: 'host' | 'model') => {
           checkAbort(signal);
           checkAbort(readSignal);
           authorize(source);
-          attempted.add(source);
-          if (origin === 'host') hostReads++;
-          const raw = await boundedRead(data, source, scope, readSignal);
+          const accept = journal.attempt(source, origin);
+          const raw = await data(source, scope, readSignal);
           checkAbort(signal);
           checkAbort(readSignal);
           let packet: Observation;
@@ -195,11 +158,11 @@ export function createInvestigator({
             const spike = calculateSpike([packet]);
             if (spike.status !== 'found') fail(spike.code);
           }
-          observations.push(packet);
+          accept(packet);
           return {
-            evidence: structuredClone(packet),
-            spike: calculateSpike(observations),
-            remainingReads: maxReads - attempted.size,
+            evidence: packet,
+            spike: calculateSpike(journal.observations),
+            remainingReads: remainingReads(),
           };
         };
         const hybrid = strategy === 'hybrid';
@@ -208,27 +171,26 @@ export function createInvestigator({
             await read(source, signal, 'host');
           }
         } else if (strategy !== 'adaptive') {
-          while (attempted.size < maxReads) {
+          while (remainingReads() > 0) {
             const source =
               strategy === 'fixed'
                 ? (synthesisPrompt ? synthesisSources : sources).find(
-                    (source) => !attempted.has(source)
+                    (source) => !journal.hasAttempted(source)
                   )
-                : nextSource(observations);
+                : nextSource(journal.observations);
             if (!source) break;
             await read(source, signal, 'host');
           }
         }
-        const reconciliation = hybrid ? reconcile(observations) : undefined;
+        const initial = journal.observations;
+        const reconciliation = hybrid ? reconcile(initial) : undefined;
         synthesisOnlyReason = gated && reconciliation ? synthesisReason(reconciliation) : undefined;
         const modelReadBudget =
-          !synthesisOnlyReason && (strategy === 'adaptive' || hybrid)
-            ? maxReads - attempted.size
-            : 0;
+          !synthesisOnlyReason && (strategy === 'adaptive' || hybrid) ? remainingReads() : 0;
         const tools =
           modelReadBudget > 0
             ? sources
-                .filter((source) => !attempted.has(source))
+                .filter((source) => !journal.hasAttempted(source))
                 .map((source) =>
                   defineTool({
                     name: source,
@@ -249,7 +211,7 @@ export function createInvestigator({
                 )
             : [];
         const output = structured(Assessment, {
-          check: (assessment) => checkAssessment(assessment, observations),
+          check: (assessment) => checkAssessment(assessment, journal.observations),
         });
         const spec = {
           purpose: 'retail-spike-investigation' as const,
@@ -262,12 +224,10 @@ export function createInvestigator({
           output,
         };
         const methodVersion = synthesisPrompt || hybrid ? 2 : strategy === 'adaptive' ? 4 : 3;
-        const runner = createAgentRunner<Assignment, typeof spec.purpose>({
+        const agent = createAgent({
           spec,
-          provider: (request, context) => {
-            modelCalls++;
-            return provider(request, context);
-          },
+          validator: { id: 'retail-investigation-citations', revision: '3' },
+          provider,
           grants: tools.map((t) => t.declaration.name),
           tools: tools.map((t) => t.handler),
           limits: {
@@ -289,58 +249,39 @@ export function createInvestigator({
                   methodRevision: synthesisPrompt
                     ? `retail-synthesis-v${methodVersion}-${synthesisPrompt}`
                     : `retail-investigation-v${methodVersion}-${strategy}${gated ? '-gate1' : ''}${readPrompt === 'standard' ? '' : `-${readPrompt}1`}`,
-                  model,
                   createRunId: () => runId,
                 },
         });
-        const agent = bindAgent(runner, spec);
         const task: Assignment = {
           objective:
             'Assess which explanations the records support for the largest daily sales increase in the assigned scope.',
           scope,
-          observations: hybrid ? [] : structuredClone(observations),
-          spike: !hybrid && observations.length ? calculateSpike(observations) : null,
+          observations: hybrid ? [] : initial,
+          spike: !hybrid && initial.length ? calculateSpike(initial) : null,
           ...(reconciliation ? { reconciliation } : {}),
-          remainingReads: maxReads - attempted.size,
+          remainingReads: remainingReads(),
         };
-        const handle = runner.start(
-          {
-            purpose: agent.purpose,
-            systemPrompt: agent.systemPrompt,
-            tools: agent.tools,
-            task,
-            signal,
-          },
+        session = agent.start(
+          { ...task, signal },
           { assignmentId: runId, revision: methodVersion }
         );
-        readTrace = handle.readTrace;
-        const assessment = await handle.validateOutput((raw) => output.parse(raw, task), {
-          id: 'retail-investigation-citations',
-          revision: '3',
-        });
+        const assessment = await session.result;
         checkAbort(signal);
+        const { observations, attemptedReads, modelCalls } = readSnapshot();
         const spike = calculateSpike(observations);
         if (spike.status !== 'found') return fail('SPIKE_REQUIRED');
-        const trace = readTrace();
         return {
           facts: { scope, spike: spike.increase },
           assessment,
-          observations: structuredClone(observations),
+          observations,
           strategy,
-          attemptedReads: attempted.size,
+          attemptedReads,
           completedReads: observations.length,
           modelCalls,
-          metrics: trace?.metrics,
+          metrics: session.readTrace()?.metrics,
         };
       })();
-      return {
-        result,
-        readTrace: () => readTrace(),
-        readObservations: () => structuredClone(observations),
-        readHostReadCount: () => hostReads,
-        readSynthesisOnlyReason: () => synthesisOnlyReason,
-        readCounters: () => ({ attemptedReads: attempted.size, modelCalls }),
-      };
+      return { result, readSnapshot, readTrace: () => session?.readTrace() };
     },
   };
 }

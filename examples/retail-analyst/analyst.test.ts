@@ -117,7 +117,7 @@ describe('application-owned analyst', () => {
     expect(provider).toHaveBeenCalledTimes(1);
     expect(run.readTrace()?.events.at(-1)).toMatchObject({
       type: 'output.validated',
-      payload: { outcome: 'failed' },
+      payload: { outcome: 'failed', validator: { id: 'retail-advisory', revision: '5' } },
     });
   });
 
@@ -177,6 +177,30 @@ describe('application-owned analyst', () => {
     ).rejects.toMatchObject({ code });
     expect(readWeather).not.toHaveBeenCalled();
     expect(provider).not.toHaveBeenCalled();
+  });
+
+  it('rejects expired sales before weather or the model even if the timeout callback has not run', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const provider = vi.fn(scriptedProvider);
+    const readWeather = vi.fn(fixtureDataPorts.readWeather);
+    try {
+      const run = createAnalyst({
+        provider,
+        data: {
+          readSales: (id, signal) => {
+            clock.mockReturnValue(1001);
+            return fixtureDataPorts.readSales(id, signal);
+          },
+          readWeather,
+        },
+      }).startAnalysis(task);
+      await expect(run.result).rejects.toMatchObject({ code: 'DATA_TIMEOUT' });
+      expect(run.readObservations()).toEqual([]);
+      expect(readWeather).not.toHaveBeenCalled();
+      expect(provider).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('refuses weather for the wrong date before the LLM', async () => {

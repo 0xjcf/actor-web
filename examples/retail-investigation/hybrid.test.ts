@@ -25,7 +25,7 @@ describe('hybrid investigation', () => {
     const names = data.mock.calls.map(([name]) => name);
     expect(names.slice(0, 2)).toEqual(['read_sales', 'read_orders']);
     expect(new Set(names).size).toBe(names.length);
-    expect(run.readHostReadCount()).toBe(2);
+    expect(run.readSnapshot().hostReads).toBe(2);
     expect(result.metrics?.toolCalls).toBe(names.length - 2);
     expect(result.attemptedReads).toBeLessThanOrEqual(6);
     expect(provider.mock.calls[0][0].tools).not.toContain('read_orders');
@@ -36,7 +36,7 @@ describe('hybrid investigation', () => {
     if (id === 'bulk-order' || id === 'data-defect') {
       expect(result.attemptedReads).toBe(2);
       expect(result.modelCalls).toBe(1);
-      expect(run.readObservations()[1].records.length).toBeGreaterThan(20);
+      expect(run.readSnapshot().observations[1].records.length).toBeGreaterThan(20);
     }
     if (id === 'partial-availability') expect(names).toContain('read_weather');
   });

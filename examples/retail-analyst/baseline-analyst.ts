@@ -4,8 +4,7 @@ import type {
   AgentTraceModel,
   AgentTraceProfile,
 } from '@actor-web/agent';
-import { createAgent } from '@actor-web/agent/portable';
-import { createAgentRunner } from '@actor-web/agent/runner';
+import { createAgent } from '@actor-web/agent/runner';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 import { sales, weather } from './fixtures.js';
@@ -256,8 +255,9 @@ export function createAnalyst({
           },
         }),
       };
-      const runner = createAgentRunner<Task, 'retail-spike-analysis'>({
+      const agent = createAgent({
         spec,
+        validator: { id: 'retail-analysis', revision: '4' },
         provider,
         toolExampleMode,
         trace:
@@ -278,7 +278,7 @@ export function createAnalyst({
         grants: tools.map((tool) => tool.declaration.name),
         tools: tools.map(({ handler }) => ({
           ...handler,
-          async execute(input, task, context) {
+          async execute(input, task: Task, context) {
             const output = await handler.execute(input, task, context);
             const observation = {
               name: handler.name,
@@ -301,34 +301,19 @@ export function createAnalyst({
           maxPayloadBytes: 512 * 1024,
         },
       });
-      const agent = createAgent(runner, spec);
-      const handle = runner.start(
-        {
-          purpose: agent.purpose,
-          systemPrompt: agent.systemPrompt,
-          tools: agent.tools,
-          task: assignment,
-          signal,
-        },
-        { assignmentId: runId, revision: 4 }
-      );
-      const result = handle
-        .validateOutput((raw) => spec.output.parse(raw, assignment), {
-          id: 'retail-analysis',
-          revision: '4',
-        })
-        .then((analysis) => {
-          const snapshot = handle.readTrace();
-          return {
-            analysis,
-            observations,
-            trace: snapshot?.events ?? [],
-            traceCompleteness: snapshot?.completeness,
-            traceTruncated: snapshot?.completeness.status === 'incomplete',
-            traceDeliveryFailures: snapshot?.deliveryFailures ?? 0,
-            metrics: snapshot?.metrics,
-          };
-        });
+      const handle = agent.start({ ...assignment, signal }, { assignmentId: runId, revision: 4 });
+      const result = handle.result.then((analysis) => {
+        const snapshot = handle.readTrace();
+        return {
+          analysis,
+          observations,
+          trace: snapshot?.events ?? [],
+          traceCompleteness: snapshot?.completeness,
+          traceTruncated: snapshot?.completeness.status === 'incomplete',
+          traceDeliveryFailures: snapshot?.deliveryFailures ?? 0,
+          metrics: snapshot?.metrics,
+        };
+      });
       return {
         result,
         readTrace: handle.readTrace,

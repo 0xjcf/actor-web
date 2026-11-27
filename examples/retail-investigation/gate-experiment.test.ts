@@ -12,7 +12,11 @@ async function request(id: CaseId, gated: boolean, readPrompt: ReadPrompt) {
     { strategy: 'hybrid', gated, readPrompt }
   );
   const result = await run.result;
-  return { result, first: provider.mock.calls[0][0], reason: run.readSynthesisOnlyReason() };
+  return {
+    result,
+    first: provider.mock.calls[0][0],
+    reason: run.readSnapshot().synthesisOnlyReason,
+  };
 }
 
 it.each(['bulk-order', 'data-defect'] as const)(

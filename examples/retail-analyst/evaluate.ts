@@ -69,6 +69,7 @@ const report = {
   sourceSha256: Object.fromEntries(
     [
       'analyst.ts',
+      'read-with-deadline.ts',
       'baseline-analyst.ts',
       'evidence.ts',
       'sales-analysis.ts',

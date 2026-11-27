@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, openSync, writeFileSync } from 'node:fs';
-import { type AgentTraceModel, createLlmProvider } from '@actor-web/agent';
+import { createLlmProvider } from '@actor-web/agent';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
 import { evaluateResult, selectionChecks } from './evaluation.js';
 import {
@@ -153,31 +153,18 @@ const provider = live
   ? createLlmProvider({
       endpoint: 'https://api.openai.com/v1/chat/completions',
       model: 'gpt-4.1-mini',
+      providerName: 'openai',
+      temperature: 0,
+      maxOutputTokens: 900,
       headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
       timeoutMs: 30_000,
       parallelToolCalls: false,
       fetch: (url, init) => {
         if (++dispatched > maxCalls) throw new Error('Call budget exhausted.');
-        if (typeof init?.body !== 'string') throw new Error('Expected JSON request.');
-        return fetch(url, {
-          ...init,
-          body: JSON.stringify({
-            ...JSON.parse(init.body),
-            temperature: 0,
-            max_completion_tokens: 900,
-          }),
-        });
+        return fetch(url, init);
       },
     })
   : scriptedProvider;
-const model: AgentTraceModel = {
-  provider: live ? 'openai' : 'scripted',
-  model: live ? 'gpt-4.1-mini' : 'observation-driven-rules',
-  settings: {
-    status: 'captured',
-    value: live ? { temperature: 0, max_completion_tokens: 900, parallelToolCalls: false } : {},
-  },
-};
 const runs: unknown[] = [];
 const outputPath = option('--output', '');
 // Reserve the report before any paid calls; an existing file is never overwritten.
@@ -186,7 +173,7 @@ const report = {
   schemaVersion: 1,
   recordedAt: new Date().toISOString(),
   mode: live ? 'live' : 'scripted',
-  model,
+  model: provider.modelMetadata,
   bounds: {
     maxCalls,
     maxReadsPerAssignment: Math.max(...scenarios.map((s) => s.maxReads)),
@@ -216,7 +203,6 @@ for (let trial = 1; trial <= trials; trial++) {
       const investigator = createInvestigator({
         provider,
         data: createMockPort(createDataset(selectedCase)),
-        model,
         onTrace,
       });
       const started = performance.now();
@@ -249,7 +235,8 @@ for (let trial = 1; trial <= trials; trial++) {
         };
         process.exitCode = 1;
       }
-      const observations = run.readObservations();
+      const { observations, synthesisOnlyReason, attemptedReads, modelCalls, hostReads } =
+        run.readSnapshot();
       const selection = selectionChecks(
         selectedCase,
         observations.map((o) => o.source)
@@ -263,14 +250,15 @@ for (let trial = 1; trial <= trials; trial++) {
         ...(condition.synthesisPrompt ? { synthesisPrompt: condition.synthesisPrompt } : {}),
         readPrompt: condition.readPrompt,
         gated: condition.gated,
-        synthesisOnlyReason: run.readSynthesisOnlyReason() ?? null,
+        synthesisOnlyReason: synthesisOnlyReason ?? null,
         maxReads,
         ...outcome,
         ...(selection ? { selection } : {}),
         reads: observations.map((o) => ({ source: o.source, availability: o.availability })),
-        ...run.readCounters(),
-        hostReads: run.readHostReadCount(),
-        modelSelectedReads: run.readCounters().attemptedReads - run.readHostReadCount(),
+        attemptedReads,
+        modelCalls,
+        hostReads,
+        modelSelectedReads: attemptedReads - hostReads,
         durationMs: Math.round(performance.now() - started),
       };
       if (reportFile !== undefined) {

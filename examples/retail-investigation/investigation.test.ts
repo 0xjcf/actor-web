@@ -83,10 +83,13 @@ describe('availability-recovery evidence', () => {
       return (next ? tool(next) : answer(assessment))(request, context);
     }).start(scope);
     await expect(run.result).rejects.toMatchObject({ code: 'taskMismatch' });
-    expect(run.readObservations().map((o) => o.source)).toEqual(path);
+    expect(run.readSnapshot().observations.map((o) => o.source)).toEqual(path);
     expect(run.readTrace()?.events.at(-1)).toMatchObject({
       type: 'output.validated',
-      payload: { outcome: 'failed' },
+      payload: {
+        outcome: 'failed',
+        validator: { id: 'retail-investigation-citations', revision: '3' },
+      },
     });
   });
   it('accepts recovery supported by cited inventory, but not a sales-only citation', () => {
@@ -183,6 +186,38 @@ describe.each(controlStrategies)('%s investigation', (strategy) => {
 });
 
 describe('host authority', () => {
+  it.each([
+    { strategy: 'fixed', hostReads: 1, modelCalls: 0 },
+    { strategy: 'adaptive', hostReads: 0, modelCalls: 1 },
+  ] as const)(
+    'counts but never observes an expired $strategy read',
+    async ({ strategy, hostReads, modelCalls }) => {
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+      const fixture = createMockPort(createDataset('bulk-order'));
+      const provider = vi.fn(scriptedProvider);
+      try {
+        const run = createInvestigator({
+          provider,
+          data: (...args) => {
+            clock.mockReturnValue(1000);
+            return fixture(...args);
+          },
+        }).start(scope, { strategy });
+        await expect(run.result).rejects.toMatchObject({ code: 'DATA_TIMEOUT' });
+        expect(run.readSnapshot()).toMatchObject({
+          observations: [],
+          attemptedReads: 1,
+          hostReads,
+          modelCalls,
+        });
+        expect(provider).toHaveBeenCalledTimes(modelCalls);
+        if (strategy === 'fixed') expect(run.readTrace()).toBeUndefined();
+      } finally {
+        clock.mockRestore();
+      }
+    }
+  );
+
   it.each(['off', 'metadata'] as const)(
     'delivers only enabled runner events (%s)',
     async (traceProfile) => {
@@ -194,6 +229,7 @@ describe('host authority', () => {
         onTrace,
       }).start(scope, { strategy: 'rules' });
       await run.result;
+      expect(run.readSnapshot()).toMatchObject({ attemptedReads: 2, hostReads: 2, modelCalls: 1 });
       const delivered = onTrace.mock.calls.map(([event]) => event.type);
       expect(delivered).toEqual(
         traceProfile === 'off'
@@ -247,7 +283,7 @@ describe('host authority', () => {
     const run = createInvestigator({ provider, data }).start(scope);
     await expect(run.result).rejects.toMatchObject({ code: 'INVALID_TOOL_INPUT' });
     expect(data.mock.calls.map(([name]) => name)).toEqual(['read_sales']);
-    expect(run.readCounters()).toEqual({ attemptedReads: 1, modelCalls: 2 });
+    expect(run.readSnapshot()).toMatchObject({ attemptedReads: 1, hostReads: 0, modelCalls: 2 });
   });
 
   it('permits a provider-selected investigation that differs from the rule tree', async () => {
@@ -272,12 +308,12 @@ describe('host authority', () => {
   ] as const)('refuses %s before a port read', async (_name, provider, code) => {
     const run = setup('promotion', provider).start(scope);
     await expect(run.result).rejects.toMatchObject({ code });
-    expect(run.readCounters()).toEqual({ attemptedReads: 0, modelCalls: 1 });
+    expect(run.readSnapshot()).toMatchObject({ attemptedReads: 0, modelCalls: 1 });
   });
   it('refuses repeated reads before a second port call', async () => {
     const run = setup('promotion', tool('read_sales')).start(scope);
     await expect(run.result).rejects.toMatchObject({ code: 'REPEATED_READ' });
-    expect(run.readCounters().attemptedReads).toBe(1);
+    expect(run.readSnapshot().attemptedReads).toBe(1);
   });
   it('rejects an adaptive request after the budget is used', async () => {
     const requests = ['read_sales', 'read_orders', 'read_weather'];
@@ -286,7 +322,7 @@ describe('host authority', () => {
       tool(requests[index++])(request, context)
     ).start(scope, { maxReads: 2 });
     await expect(run.result).rejects.toBeDefined();
-    expect(run.readCounters()).toEqual({ attemptedReads: 2, modelCalls: 3 });
+    expect(run.readSnapshot()).toMatchObject({ attemptedReads: 2, modelCalls: 3 });
   });
   it('rejects malformed or out-of-scope port output before giving it to the model', async () => {
     const dataset = createDataset('promotion');
@@ -296,8 +332,11 @@ describe('host authority', () => {
       data: createMockPort(dataset),
     }).start(scope, { strategy: 'fixed' });
     await expect(run.result).rejects.toMatchObject({ code: 'INVALID_EVIDENCE' });
-    expect(run.readCounters()).toEqual({ attemptedReads: 1, modelCalls: 0 });
-    expect(run.readObservations()).toEqual([]);
+    expect(run.readSnapshot()).toMatchObject({
+      attemptedReads: 1,
+      modelCalls: 0,
+      observations: [],
+    });
   });
   it('checks references on actual final output, not just on a prompt', async () => {
     const data = createDataset('bulk-order');
@@ -331,7 +370,7 @@ describe('host authority', () => {
   it('rejects a conclusion before evidence retrieval', async () => {
     const run = setup('promotion', answer(assessEvidence([]))).start(scope);
     await expect(run.result).rejects.toMatchObject({ code: 'taskMismatch' });
-    expect(run.readCounters().attemptedReads).toBe(0);
+    expect(run.readSnapshot().attemptedReads).toBe(0);
   });
   it('preserves provider errors without retry', async () => {
     const run = setup('promotion', () => ({
@@ -339,14 +378,14 @@ describe('host authority', () => {
       error: { code: 'LLM_PROVIDER_UNAVAILABLE', message: 'Offline.' },
     })).start(scope);
     await expect(run.result).rejects.toMatchObject({ code: 'LLM_PROVIDER_UNAVAILABLE' });
-    expect(run.readCounters().modelCalls).toBe(1);
+    expect(run.readSnapshot().modelCalls).toBe(1);
   });
   it('does nothing on a pre-aborted assignment', async () => {
     const controller = new AbortController();
     controller.abort();
     const run = setup('promotion').start(scope, { signal: controller.signal });
     await expect(run.result).rejects.toMatchObject({ code: 'RUN_ABORTED' });
-    expect(run.readCounters()).toEqual({ attemptedReads: 0, modelCalls: 0 });
+    expect(run.readSnapshot()).toMatchObject({ attemptedReads: 0, modelCalls: 0 });
   });
   it('ignores late reads on cancellation', async () => {
     let resolve: (value: unknown) => void = () => {};
@@ -363,8 +402,12 @@ describe('host authority', () => {
     await expect(run.result).rejects.toMatchObject({ code: 'RUN_ABORTED' });
     resolve(createDataset('promotion').read_sales);
     await Promise.resolve();
-    expect(run.readObservations()).toEqual([]);
-    expect(run.readCounters().modelCalls).toBe(0);
+    expect(run.readSnapshot()).toMatchObject({
+      observations: [],
+      attemptedReads: 1,
+      hostReads: 1,
+      modelCalls: 0,
+    });
   });
   it('bounds a stalled host read even if the adapter ignores cancellation', async () => {
     vi.useFakeTimers();
@@ -375,7 +418,7 @@ describe('host authority', () => {
     const rejected = expect(run.result).rejects.toMatchObject({ code: 'DATA_TIMEOUT' });
     await vi.advanceTimersByTimeAsync(1000);
     await rejected;
-    expect(run.readCounters().modelCalls).toBe(0);
+    expect(run.readSnapshot().modelCalls).toBe(0);
   });
   it('isolates concurrent assignment ledgers', async () => {
     const investigator = setup('bulk-order');
@@ -386,6 +429,6 @@ describe('host authority', () => {
     expect(a.readTrace()?.events[0].runId).not.toBe(b.readTrace()?.events[0].runId);
     first.observations.length = 0;
     expect(second.observations).toHaveLength(2);
-    expect(a.readObservations()).toHaveLength(2);
+    expect(a.readSnapshot().observations).toHaveLength(2);
   });
 });

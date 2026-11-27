@@ -4,7 +4,7 @@ import type { Assignment } from './investigation.js';
 import { assessEvidence, nextHybridSource, nextSource } from './policy.js';
 
 /** Offline protocol exercise only: the same explicit rules used by the rule-directed host. */
-export const scriptedProvider: ActorAgentLlmProvider = (request) => {
+const dispatch: ActorAgentLlmProvider = (request) => {
   const task: Assignment = JSON.parse(request.messages[0].content);
   const receipts = request.messages.filter((m) => m.role === 'tool');
   const observations: Observation[] = [
@@ -48,3 +48,11 @@ export const scriptedProvider: ActorAgentLlmProvider = (request) => {
     },
   };
 };
+
+export const scriptedProvider = Object.assign(dispatch, {
+  modelMetadata: {
+    provider: 'scripted',
+    model: 'observation-driven-rules',
+    settings: { status: 'captured', value: {} },
+  } as const,
+});

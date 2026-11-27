@@ -51,7 +51,7 @@ it.each(['alert-normal', 'alert-wet'] as const)(
       });
       const result = await handle.result;
       expect(data.mock.calls.map(([s]) => s)).toEqual(synthesisSources);
-      expect(handle.readHostReadCount()).toBe(3);
+      expect(handle.readSnapshot().hostReads).toBe(3);
       expect(provider).toHaveBeenCalledTimes(1);
       const [request] = provider.mock.calls[0];
       expect(request.tools).toEqual([]);

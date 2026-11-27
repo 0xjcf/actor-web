@@ -104,5 +104,5 @@ it.each(runs)('replay trial $trial / $caseId / $synthesisPrompt', async (row) =>
   } else {
     expect((await run.result).assessment).toEqual(JSON.parse(output.value));
   }
-  expect(run.readObservations()).toEqual(row.observations);
+  expect(run.readSnapshot().observations).toEqual(row.observations);
 });
