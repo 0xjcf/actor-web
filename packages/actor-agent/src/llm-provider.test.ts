@@ -101,6 +101,52 @@ const declaredTools: readonly ActorAgentToolDefinition[] = [
 ];
 
 describe('createLlmProvider', () => {
+  it.each([
+    ['chat/completions', 'max_completion_tokens'],
+    ['responses', 'max_output_tokens'],
+  ])('describes only configured model fields for %s', async (route, tokenKey) => {
+    const { createLlmProvider } = await import('./index.js');
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }));
+    const options = {
+      endpoint: `https://private.invalid/v1/${route}`,
+      model: 'local-alias',
+      providerName: 'local',
+      headers: { 'x-private': 'not-diagnostic' },
+      parallelToolCalls: false,
+      temperature: 0,
+      maxOutputTokens: 900,
+      fetch: fetchMock,
+    };
+    const provider = createLlmProvider(options);
+    options.model = 'changed';
+    options.temperature = 1;
+    await provider(
+      { messages: [], tools: ['repo.diff'], toolDefinitions: declaredTools },
+      createContext()
+    );
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      model: 'local-alias',
+      temperature: 0,
+      [tokenKey]: 900,
+      parallel_tool_calls: false,
+    });
+    expect(provider.modelMetadata).toEqual({
+      provider: 'local',
+      model: 'local-alias',
+      settings: {
+        status: 'captured',
+        value: { temperature: 0, [tokenKey]: 900, parallelToolCalls: false },
+      },
+    });
+    expect(createLlmProvider({ endpoint: options.endpoint, model: 'alias' }).modelMetadata).toEqual(
+      {
+        provider: 'openai-compatible',
+        model: 'alias',
+        settings: { status: 'omitted', reason: 'unavailable' },
+      }
+    );
+  });
+
   beforeEach(() => {
     vi.restoreAllMocks();
   });

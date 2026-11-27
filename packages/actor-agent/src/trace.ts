@@ -35,7 +35,8 @@ export type AgentTraceContentField =
 
 export interface AgentTraceOptions {
   readonly methodRevision: string;
-  readonly model: AgentTraceModel;
+  /** Override the provider's metadata. Plain functions without metadata are labeled unspecified. */
+  readonly model?: AgentTraceModel;
   readonly codeRevision?: string;
   readonly case?: AgentTraceRunInput['case'];
   /** Default metadata-only. Eval content may contain sensitive application data. */

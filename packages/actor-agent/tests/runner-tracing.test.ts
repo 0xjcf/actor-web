@@ -78,6 +78,52 @@ function setup(
 }
 
 describe('runner evaluation instrumentation', () => {
+  it('counts failed dispatches but not refused starts without traces or receipts', async () => {
+    const runner = setup(
+      () => {
+        throw new Error('offline');
+      },
+      { profile: 'off' }
+    );
+    const first = runner.start(request());
+    const refused = runner.start(request());
+    await expect(refused.result).rejects.toMatchObject({ code: 'RUNTIME_BUSY' });
+    await expect(first.result).rejects.toMatchObject({ code: 'LLM_PROVIDER_FAILED' });
+    expect(first.readTrace()).toBeUndefined();
+    expect(first.readCounts()).toEqual({ modelCalls: 1, toolCalls: 0 });
+    expect(refused.readCounts()).toEqual({ modelCalls: 0, toolCalls: 0 });
+  });
+
+  it('uses an explicit trace label, then provider metadata, then an unspecified label', async () => {
+    const plain = () => reply('answer');
+    const modelMetadata = {
+      provider: 'local',
+      model: 'requested',
+      settings: { status: 'captured', value: {} },
+    } as const;
+    const described = Object.assign(() => reply('answer'), { modelMetadata });
+    const defaults = { methodRevision: 'v1', profile: 'evaluation' } as const;
+    for (const [provider, trace, expected] of [
+      [described, traceOptions, traceOptions.model],
+      [described, defaults, modelMetadata],
+      [
+        plain,
+        defaults,
+        {
+          provider: 'custom',
+          model: 'unspecified',
+          settings: { status: 'omitted', reason: 'unavailable' },
+        },
+      ],
+    ] as const) {
+      const run = setup(provider, trace).start(request());
+      await run.result;
+      expect(
+        run.readTrace()?.events.find((e) => e.type === 'model.requested')?.payload.model
+      ).toEqual(expected);
+    }
+  });
+
   it('captures effective inputs and correlates same-name tools, evidence, and host validation', async () => {
     const provider = vi
       .fn<ActorAgentLlmProvider>()
@@ -99,6 +145,7 @@ describe('runner evaluation instrumentation', () => {
       toolCalls: 2,
       usage: { inputTokens: 20, outputTokens: 10 },
     });
+    expect(run.readCounts()).toEqual({ modelCalls: 2, toolCalls: 2 });
     const events = snapshot?.events ?? [];
     expect(events.map((event) => event.type)).toEqual([
       'run.started',

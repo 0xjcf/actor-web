@@ -37,6 +37,7 @@ function deferred<T = void>() {
     resolve = onResolve;
     reject = onReject;
   });
+
   return { promise, resolve, reject };
 }
 
@@ -271,6 +272,48 @@ describe('createAgent factory', () => {
       expect(request.system).toBe(turn().systemPrompt);
     }
   });
+
+  it.each([false, true])(
+    'binds a trace identity without changing how often the parser runs (named: %s)',
+    async (named) => {
+      const { options } = fixture(() => assistant('done'));
+      const parse = vi.fn((raw: string) => raw.length);
+      const validator = { id: 'length', revision: '1' };
+      const agent = createAgent({
+        ...options,
+        spec: { ...spec, output: { parse } },
+        ...(named ? { validator } : {}),
+        trace: {
+          profile: 'metadata',
+          methodRevision: 'fixture',
+          model: {
+            provider: 'fixture',
+            model: 'offline',
+            settings: { status: 'omitted', reason: 'unavailable' },
+          },
+        },
+      });
+      validator.revision = 'changed-after-binding';
+      const task = { name: 'public', text: 'one', signal: new AbortController().signal };
+      const plain = agent.start(task);
+      await expect(plain.result).resolves.toBe(4);
+      expect(plain.readTrace()?.events.some((event) => event.type === 'output.validated')).toBe(
+        false
+      );
+      const observed = agent.start(task, evidenceBinding);
+      await expect(observed.result).resolves.toBe(4);
+      expect(observed.readTrace()?.events.at(-1)).toMatchObject({
+        type: 'output.validated',
+        payload: {
+          outcome: 'passed',
+          validator: named
+            ? { id: 'length', revision: '1' }
+            : { id: 'host-output', revision: 'unversioned' },
+        },
+      });
+      expect(parse).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it('appends structured output instructions once and checks the original assignment', async () => {
     const provider = vi.fn<ActorAgentLlmProvider>(() => assistant('{"name":"public"}'));
@@ -1792,7 +1835,13 @@ describe('local actor runtime runner', () => {
     const control = new AbortController();
     control.abort();
     const stopped = runtime.start(turn('first', control.signal));
-    expect(Object.keys(stopped).sort()).toEqual(['readTrace', 'result', 'waitForSettlement']);
+    expect(Object.keys(stopped).sort()).toEqual([
+      'readCounts',
+      'readTrace',
+      'result',
+      'waitForSettlement',
+    ]);
+    expect(stopped.readCounts()).toEqual({ modelCalls: 0, toolCalls: 0 });
     expect(stopped.readTrace()).toBeUndefined();
     await expect(stopped.waitForSettlement(0)).resolves.toEqual({ status: 'not-admitted' });
     await expect(stopped.result).rejects.toMatchObject({ code: 'RUN_ABORTED' });

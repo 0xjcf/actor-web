@@ -42,7 +42,11 @@ const spec = {
   tools: [],
   parse: (raw: string, task: { request: string }) => ({ summary: raw, request: task.request }),
 } satisfies portable.AgentSpec<{ summary: string; request: string }, { request: string }, 'build'>;
-const localAgent = runners.createAgent({ ...runnerOptions, spec });
+const localAgent = runners.createAgent({
+  ...runnerOptions,
+  spec,
+  validator: { id: 'summary', revision: '1' },
+});
 const typedLocal: portable.FocusedAgent<
   { summary: string; request: string },
   { request: string },
@@ -52,6 +56,10 @@ void typedLocal;
 // @ts-expect-error The factory preserves the required task shape.
 void localAgent.start({ signal: new AbortController().signal });
 const typedHandle = localAgent.start(context, { assignmentId: 'build', revision: 1 });
+const observations = runners.createRunObservations<'read', { rows: number[] }>();
+observations.attempt('read', 'host')({ rows: [] });
+const calls: number = typedHandle.readCounts().modelCalls;
+void calls;
 const built: Promise<{ summary: string; request: string }> = typedHandle.result;
 void [built, typedHandle.waitForSettlement(0), typedHandle.readEvidence(), typedHandle.readTrace()];
 // @ts-expect-error Validation is already bound.

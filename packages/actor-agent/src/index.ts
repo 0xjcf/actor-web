@@ -16,6 +16,7 @@ import {
   defineBehavior,
   deriveAgentSessionCheckpointRehydration,
 } from '@actor-web/runtime/browser';
+import type { AgentTraceModel } from './trace.js';
 
 export type { LlmProviderOptions } from './llm-provider.js';
 export { createLlmProvider } from './llm-provider.js';
@@ -114,10 +115,14 @@ export interface ActorAgentLlmFailure {
 
 export type ActorAgentLlmResult = ActorAgentLlmSuccess | ActorAgentLlmFailure;
 
-export type ActorAgentLlmProvider = (
-  request: ActorAgentLlmRequest,
-  context: ActorToolExecutionContext
-) => ActorAgentLlmResult | Promise<ActorAgentLlmResult>;
+export type ActorAgentLlmProvider = {
+  (
+    request: ActorAgentLlmRequest,
+    context: ActorToolExecutionContext
+  ): ActorAgentLlmResult | Promise<ActorAgentLlmResult>;
+  /** Optional non-sensitive description of the requested model, not its resolved deployment. */
+  readonly modelMetadata?: AgentTraceModel;
+};
 
 export type ActorAgentToolRegistry = {
   readonly [LLM_TOOL_NAME]: ActorToolExecutor<ActorAgentLlmRequest, ActorAgentLlmResult>;

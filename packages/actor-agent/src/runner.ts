@@ -45,7 +45,11 @@ import {
   traceMessage,
   traceUsage,
 } from './runner-trace.js';
-import type { AgentRunTraceSnapshot, AgentTraceConfiguration } from './trace.js';
+import type {
+  AgentRunTraceSnapshot,
+  AgentTraceConfiguration,
+  AgentTraceEventMap,
+} from './trace.js';
 
 export interface AgentToolHandler<Task> {
   readonly name: string;
@@ -54,6 +58,8 @@ export interface AgentToolHandler<Task> {
   /** Receives a detached validated payload and returns plain JSON or a promise for it. */
   readonly execute: (input: unknown, task: Task, context: ActorToolExecutionContext) => unknown;
 }
+
+export { createRunObservations } from './run-observations.js';
 
 type BudgetCode = 'MODEL_TURN_LIMIT' | 'TOOL_ATTEMPT_LIMIT' | 'PAYLOAD_BYTE_LIMIT';
 const budgetMessages: Record<BudgetCode, string> = {
@@ -84,6 +90,10 @@ function createBudget(limits: AgentRunnerLimits) {
     requireModelTurn,
     requireToolAttempts,
     chargePayload,
+    readCounts: () => ({
+      modelCalls: limits.maxModelTurns - modelTurns,
+      toolCalls: limits.maxToolAttempts - toolAttempts,
+    }),
     get payloadBytes() {
       return payloadBytes;
     },
@@ -149,6 +159,8 @@ export type CreateAgentOptions<Content, Task extends object, Purpose extends str
   'spec'
 > & {
   readonly spec: AgentSpec<Content, Task, Purpose>;
+  /** Trace identity of the spec parser on evidence-bound starts; does not enable tracing. */
+  readonly validator?: AgentTraceEventMap['output.validated']['validator'];
 };
 
 /** Bind one spec and parser. Each start returns a typed handle for one assignment. */
@@ -162,6 +174,10 @@ export function createAgent<Content, Task extends object, Purpose extends string
 } {
   const runner = createAgentRunner(options);
   const { method, request: makeRequest, parse: parseOutput } = bindSpec(options.spec);
+  const validator = options.validator && {
+    id: options.validator.id,
+    revision: options.validator.revision,
+  };
   return {
     ...method,
     start(context, evidence) {
@@ -170,7 +186,7 @@ export function createAgent<Content, Task extends object, Purpose extends string
       const handle = observed ?? runner.start(request);
       const parse = (raw: string) => parseOutput(raw, request.task);
       const validated = observed
-        ? observed.validateOutput(parse)
+        ? observed.validateOutput(parse, validator)
         : handle.result.then((raw) => {
             request.signal.throwIfAborted();
             return parse(raw);
@@ -183,6 +199,7 @@ export function createAgent<Content, Task extends object, Purpose extends string
           })
         ),
         readTrace: handle.readTrace,
+        readCounts: handle.readCounts,
         waitForSettlement: handle.waitForSettlement,
         readEvidence: () => observed?.readEvidence(),
       };
@@ -201,6 +218,8 @@ export type AgentRunSettlement =
 
 export interface AgentRunHandle<Content = string> {
   readonly result: Promise<Content>;
+  /** Actual port dispatches, including failures, regardless of trace or evidence collection. */
+  readonly readCounts: () => { modelCalls: number; toolCalls: number };
   /** Detached diagnostics for this invocation, or undefined when tracing is disabled. */
   readonly readTrace: () => AgentRunTraceSnapshot | undefined;
   /** Wait for local cleanup independently of the result. Zero makes an immediate observation. */
@@ -225,7 +244,7 @@ export interface ObservedAgentRunHandle extends AgentRunHandle {
   /** Runs one host parser on this invocation's result. Validation is not workflow acceptance. */
   readonly validateOutput: <Content>(
     parse: (raw: string) => Content | Promise<Content>,
-    validator?: { readonly id: string; readonly revision: string }
+    validator?: AgentTraceEventMap['output.validated']['validator']
   ) => Promise<Content>;
 }
 
@@ -481,7 +500,7 @@ function bindConfig<Task, Purpose extends string>(options: AgentRunnerOptions<Ta
   });
   let trace: ReturnType<typeof bindTraceConfiguration>;
   try {
-    trace = bindTraceConfiguration(options.trace);
+    trace = bindTraceConfiguration(options.trace, provider);
   } catch {
     invalidConfig('Invalid trace configuration.');
   }
@@ -1134,15 +1153,15 @@ export function createAgentRunner<Task, Purpose extends string>(
   const runner = {
     async run(
       request: AgentRunRequest<Task, Purpose>,
-      observation?: {
+      observation: {
+        budget: ReturnType<typeof createBudget>;
         publish(value: AgentRunSettlement): void;
         evidence: ReturnType<typeof createExecutionEvidence> | undefined;
         trace: ReturnType<typeof createRunTrace> | undefined;
         signal?: AbortSignal;
       }
     ): Promise<string> {
-      const evidence = observation?.evidence;
-      const trace = observation?.trace;
+      const { evidence, trace, budget } = observation;
       let callerSignal: AbortSignal;
       try {
         if (active) throw new AgentRunnerError('RUNTIME_BUSY', 'The runner is active or fenced.');
@@ -1158,14 +1177,13 @@ export function createAgentRunner<Task, Purpose extends string>(
           );
         }
       } catch (cause) {
-        observation?.publish({ status: 'not-admitted' });
+        observation.publish({ status: 'not-admitted' });
         throw cause;
       }
 
       active = true;
-      if (observation) observation.signal = callerSignal;
+      observation.signal = callerSignal;
       const scope = createRunScope(callerSignal, config.limits.runTimeoutMs);
-      const budget = createBudget(config.limits);
       let startAttempted = false;
       let unconfirmed: 'runtime-start-failed' | 'runtime-stop-failed' | undefined;
       const runOwned = async () => {
@@ -1438,10 +1456,10 @@ export function createAgentRunner<Task, Purpose extends string>(
       const managed = runOwned().finally(() => {
         if (startAttempted) evidence?.cleanupOutcome(unconfirmed);
         if (unconfirmed) {
-          observation?.publish({ status: 'unresolved', reason: unconfirmed });
+          observation.publish({ status: 'unresolved', reason: unconfirmed });
         } else {
           active = false;
-          observation?.publish({ status: startAttempted ? 'settled' : 'not-admitted' });
+          observation.publish({ status: startAttempted ? 'settled' : 'not-admitted' });
         }
       });
       try {
@@ -1468,6 +1486,7 @@ export function createAgentRunner<Task, Purpose extends string>(
     const evidence = binding === undefined ? undefined : bindEvidence(binding);
     const trace = config.trace ? createRunTrace(config.trace) : undefined;
     const observation = {
+      budget: createBudget(config.limits),
       publish: finish,
       evidence,
       trace,
@@ -1491,12 +1510,14 @@ export function createAgentRunner<Task, Purpose extends string>(
     // A host may observe cleanup before awaiting the already-rejected caller result.
     void result.catch(() => {});
     const readTrace = () => trace?.read();
-    if (!evidence) return { result, waitForSettlement, readTrace };
+    const { readCounts } = observation.budget;
+    if (!evidence) return { result, waitForSettlement, readTrace, readCounts };
     let requested = false;
     const handle: ObservedAgentRunHandle = {
       result,
       waitForSettlement,
       readTrace,
+      readCounts,
       readEvidence: () => evidence.read(),
       async validateOutput(parse, validator = { id: 'host-output', revision: 'unversioned' }) {
         if (requested) {

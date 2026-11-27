@@ -24,6 +24,7 @@ import {
   type CreateAgentOptions,
   createAgentRunner,
   createAgent as createLocalAgent,
+  createRunObservations,
 } from '@actor-web/agent/runner';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
 import { defineTool, structured } from '@actor-web/agent/zod';
@@ -79,6 +80,7 @@ const spec: AgentSpec<{ path: string }, Task, 'review'> = {
 const agentOptions: CreateAgentOptions<{ path: string }, Task, 'review'> = {
   ...runnerOptions,
   spec,
+  validator: { id: 'citation', revision: '1' },
 };
 const localAgent = createLocalAgent({ ...runnerOptions, spec });
 const typedLocal: FocusedAgent<{ path: string }, Task, 'review'> = localAgent;
@@ -88,6 +90,10 @@ void localAgent.start({ signal: new AbortController().signal });
 // @ts-expect-error No bound run alias.
 void localAgent.run;
 const typedHandle = localAgent.start(context, { assignmentId: 'review', revision: 1 });
+const observations = createRunObservations<'read', { rows: number[] }>();
+observations.attempt('read', 'host')({ rows: [] });
+const calls: number = typedHandle.readCounts().modelCalls;
+void calls;
 const content: Promise<{ path: string }> = typedHandle.result;
 void [
   content,

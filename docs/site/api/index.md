@@ -64,14 +64,37 @@ For a custom execution backend, use `createAgent(runner, spec)` from
 `@actor-web/agent/portable`. Its `start(context)` guarantees only a typed
 `result` promise. Preview callers should replace `await agent.run(context)` with
 `await agent.start(context).result`; custom backends still implement `run(request)`
-and return raw text. Use `createAgentRunner` directly when you need raw output
-or a custom validator identity.
+and return raw text. Use `createAgentRunner` directly when you need raw output.
+To identify the spec parser in an observed `output.validated` trace event, set
+`validator: { id, revision }` on the built-in `createAgent` factory.
+
+Built-in handles expose `readCounts()` for actual model and tool dispatches,
+even with tracing off. Enabled traces default to the provider's `modelMetadata`;
+`createLlmProvider` supplies it without connection details. To record application
+observations before or during the model session, allocate `createRunObservations`
+from the runner entry once per assignment. The application decides when a read
+is authorized and its result is valid; a tool receipt alone is not evidence.
 
 `actor(...)` declares a topology entry; `system.spawn(behavior)` starts a live
 actor. The deprecated `createActor(behavior)` only returns its argument. Pass
 an existing behavior object directly (use `satisfies ActorBehavior<MyMessage>`
 for contextual typing), or author a new one with the [`defineBehavior()`
 builder](/api/define-behavior). Neither form spawns it.
+
+## Where product logic belongs
+
+| Owner | Responsibility | Retail analyst example |
+| --- | --- | --- |
+| Actor-Web | Run one assignment, enforce the granted tools and execution limits, parse the result, and report what happened. | The advisory session allows one model turn and grants no tools. |
+| Product domain | Decide what facts mean and which candidate outputs are valid. Keep these rules testable without a model, clock, network, or runtime. | Calculate the largest sales increase; reject a weather record for the wrong date or an advisory citing an unavailable reference. |
+| Product application | Decide what to read, in what order, with which permissions and budgets. Decide whether to accept a validated candidate. | Read sales, calculate the spike, read weather for that date, then ask for hypotheses. |
+| Product adapters | Implement data and model ports. Keep credentials, transport, and provider-specific setup here. | A fixture or real data source can satisfy the same sales and weather read interfaces. |
+
+**Public API test:** promote a mechanism when different products need the same
+observable contract and Actor-Web can test it without importing their rules.
+The validator identity qualifies: Actor-Web can report *which check ran* without
+knowing what a valid retail citation is. A helper reused by two related examples
+can stay private; sharing code does not by itself justify a package export.
 
 ## Map
 

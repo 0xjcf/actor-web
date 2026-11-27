@@ -12,6 +12,10 @@
 
   For either preview bound-agent factory, migrate `await agent.run(context)` to `await agent.start(context).result`. The built-in handle also exposes trace and local settlement; pass an evidence binding to record the spec parser’s verdict. Custom runners still implement `run(request): Promise<string>`.
 
+  Built-in `createAgent` accepts an optional `validator: { id, revision }` for the bound parser's trace identity. Omitting it retains `host-output` / `unversioned`.
+
+  Runner traces now default to the provider's optional `modelMetadata`. `createLlmProvider` describes its requested model and configured generation settings without exposing connection details. Built-in run handles expose dispatch counts with tracing off, and `createRunObservations` records per-assignment read attempts and product-accepted observations.
+
   Use the new `@actor-web/agent/terminal` entry to format individual trace events or stream them through `trace.onEvent`. Terminal reporting is opt-in and independent of capture profiles and JSONL export.
 
 - f18df55: Allow hosts to defer the model turn after a final `OBSERVE_TOOL_RESULT` and resume it with `CONTINUE_AGENT`. Persist the pause in loop checkpoints. Reject receipts that do not match a unique outstanding call by ID and name.

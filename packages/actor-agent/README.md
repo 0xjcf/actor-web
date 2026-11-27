@@ -40,6 +40,7 @@ with `reset`, or the `./portable`, `./runner` and `./zod` entry points.
 | `createAgent({ spec, ...options })`, `CreateAgentOptions` from `@actor-web/agent/runner` | Typed agent with a built-in fresh-session runner |
 | `createAgent(runner, spec)` from `@actor-web/agent/portable` | Portable binding for a custom runner |
 | `createAgentRunner(options)` from `@actor-web/agent/runner` | Local runner implementing the portable `AgentRunner` contract |
+| `createRunObservations<Key, Value>()` from `@actor-web/agent/runner` | Per-assignment journal of attempted reads and explicitly accepted JSON observations, including host reads before model startup |
 
 ## Evaluation trace schema
 
@@ -86,8 +87,14 @@ All enabled profiles emit the same versioned `AgentTraceEvent` envelope.
 | `metadata` | Events, identifiers, timings, usage, and failure codes; content fields are omitted |
 | `evaluation` | Same events with bounded content capture and optional host redaction |
 
-An enabled profile requires `methodRevision` and a `model` descriptor
-(`provider`, `model`, and explicitly captured/omitted `settings`). For example:
+An enabled profile requires `methodRevision`. The runner defaults to the callable
+provider's `modelMetadata`; a plain function without metadata is labeled `custom` /
+`unspecified`, with settings omitted. `trace.model` is an explicit override.
+The HTTP adapter reports its requested `model`, never a guessed deployment,
+endpoint or credentials. Set `providerName` for a backend label (default:
+`openai-compatible`). Set `temperature` and `maxOutputTokens` on the adapter,
+not in a second trace configuration. Its metadata describes configured settings,
+not server defaults or changes made by a custom transport. For example:
 
 ```ts
 import { createAgentRunner } from '@actor-web/agent/runner';
@@ -99,11 +106,6 @@ const runner = createAgentRunner({
     profile: 'metadata',
     methodRevision: 'source-review-v1',
     onEvent: createTerminalTraceReporter({ writeLine: (text) => console.error(text) }),
-    model: {
-      provider: 'openai',
-      model: 'gpt-4.1-mini',
-      settings: { status: 'omitted', reason: 'unavailable' },
-    },
   },
 });
 ```
@@ -132,6 +134,16 @@ events, completeness, delivery failures, and model/tool/token metrics. It return
 but does not expose a handle. Metrics count actual dispatches independently of
 retained events, and missing token usage remains unknown.
 
+`handle.readCounts()` returns `{ modelCalls, toolCalls }` from the dispatch
+budget even with tracing off. A refused tool request is not a dispatch.
+To track product evidence, allocate `createRunObservations()` once per assignment.
+Call `const accept = journal.attempt(key, origin)` before the read (`origin` is
+`'host'` or `'model'`), then `accept(value)` only after product validation.
+Failed reads count as attempts, not observations. `journal.observations` is a
+detached snapshot in acceptance order; `hasAttempted(key)` and `countAttempts(origin?)`
+do not depend on tracing. The journal does not authorize or limit reads, collect
+every tool return, or add anything to prompts. The application bounds retention.
+
 ### JSONL export
 
 After awaiting the run or host validation (including on failure), take the
@@ -151,12 +163,13 @@ destination to avoid writing duplicate events.
 
 For a bound in-process agent, `agent.start(context, evidenceBinding)` runs the spec
 parser once on successful raw output and records its verdict. With tracing enabled,
-the `output.validated` event uses the default validator identity `host-output` /
-`unversioned`. Without an evidence binding, the result is still parsed, but no
-validation receipt is recorded. For an explicit validator identity, use the raw
-runner's `start(request, evidenceBinding)` and `handle.validateOutput(parse, { id, revision })`,
-as in the [retail analyst](../../examples/retail-analyst/analyst.ts). Parsing and
-business validation must not depend on retained diagnostic events.
+the `output.validated` event identifies the parser as `host-output` / `unversioned`
+by default. Set `validator: { id, revision }` on `createAgent` to name the bound
+parser, as in the [retail analyst](../../examples/retail-analyst/analyst.ts). This is
+trace metadata, not another parser or a switch that enables evidence collection.
+Without an evidence binding, the result is still parsed, but no validation receipt
+is recorded. Raw runner handles still support `handle.validateOutput(parse, { id, revision })`
+when the host chooses its parser after starting the assignment.
 
 Limits default to 256 events, 1 MiB total compact event JSON, and 64 KiB per
 content field (`maxEvents`, `maxBytes`, `maxContentBytes`). A full event buffer
@@ -298,7 +311,7 @@ const answer = await handle.result;
 **Migrating a checkout that used the preview API:** replace
 `await agent.run(context)` with `await agent.start(context).result` for either
 bound factory. Custom backends still implement `AgentRunner.run(request): Promise<string>`.
-Use `createAgentRunner` directly for raw text or to supply your own validator identity.
+Use `createAgentRunner` directly for raw text or to select a parser per invocation.
 If using the older entry point, replace
 `createActorRuntime` from `@actor-web/agent/actor-runtime` with `createAgentRunner`
 from `@actor-web/agent/runner`. Rename `AgentDefinition` to `AgentSpec` and the
@@ -560,7 +573,7 @@ Import `defineTool` from `@actor-web/agent/zod` to bind a JSON-representable Zod
 
 `encodeTask` is optional. Its default accepts plain JSON assignment data and refuses unsupported values, including functions and class instances. Supply an encoder to select the fields the model should see or produce task-specific text. Default encoding sends every enumerable task field, so choose a projection deliberately for assignments with host-only fields. Task encoding does not move credentials or environment access into the runner.
 
-See the [retail analyst example](../../examples/retail-analyst/README.md) for `createAnalyst({ provider })`, scoped tools, a required-observation output check, and opt-in live comparison with a Python regex agent.
+See the [retail analyst example](../../examples/retail-analyst/README.md) for a product-owned read sequence and a one-turn advisory agent with no model tools. Its comparison baseline demonstrates `defineTool` and requires observations from the granted tools.
 
 For providers that support it, set `parallelToolCalls: false` in `createLlmProvider` to request at most one function call per turn. Omission preserves provider defaults. This maps to `parallel_tool_calls` on Chat Completions and Responses; the runner still independently enforces its batch limit.
 

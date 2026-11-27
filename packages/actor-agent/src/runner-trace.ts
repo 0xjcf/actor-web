@@ -1,5 +1,10 @@
 import type { JsonValue } from '@actor-web/runtime';
-import type { ActorAgentLlmMessage, ActorAgentLlmRequest, ActorAgentTokenUsage } from './index.js';
+import type {
+  ActorAgentLlmMessage,
+  ActorAgentLlmProvider,
+  ActorAgentLlmRequest,
+  ActorAgentTokenUsage,
+} from './index.js';
 import { JsonPayloadTooLarge, snapshotJson } from './runner-json.js';
 import {
   AGENT_TRACE_SCHEMA_VERSION,
@@ -18,7 +23,10 @@ import {
 type Loss = Extract<AgentTraceCompleteness, { status: 'incomplete' }>['reasons'][number];
 let serial = 0;
 
-export function bindTraceConfiguration(options: AgentTraceConfiguration | undefined) {
+export function bindTraceConfiguration(
+  options: AgentTraceConfiguration | undefined,
+  provider: ActorAgentLlmProvider
+) {
   if (options === undefined) return undefined;
   const { profile, capture } = options;
   if (profile !== undefined && capture !== undefined) {
@@ -26,21 +34,30 @@ export function bindTraceConfiguration(options: AgentTraceConfiguration | undefi
   }
   switch (profile) {
     case undefined:
-      return bindTraceOptions(options);
+      return bindTraceOptions(options, provider);
     case 'off':
       return undefined;
     case 'metadata':
     case 'evaluation':
-      return bindTraceOptions({
-        ...options,
-        capture: profile === 'metadata' ? 'metadata' : 'content',
-      });
+      return bindTraceOptions(
+        {
+          ...options,
+          capture: profile === 'metadata' ? 'metadata' : 'content',
+        },
+        provider
+      );
     default:
       throw new Error('Unknown trace profile.');
   }
 }
 
-export function bindTraceOptions(options: AgentTraceOptions) {
+export function bindTraceOptions(options: AgentTraceOptions, provider?: ActorAgentLlmProvider) {
+  const model: NonNullable<AgentTraceOptions['model']> = options.model ??
+    (provider && Object.getOwnPropertyDescriptor(provider, 'modelMetadata')?.value) ?? {
+      provider: 'custom',
+      model: 'unspecified',
+      settings: { status: 'omitted', reason: 'unavailable' },
+    };
   const limits = {
     maxEvents: options.maxEvents ?? 256,
     maxBytes: options.maxBytes ?? 1024 * 1024,
@@ -49,8 +66,8 @@ export function bindTraceOptions(options: AgentTraceOptions) {
   if (
     Object.values(limits).some((value) => !Number.isSafeInteger(value) || value < 1) ||
     !options.methodRevision?.trim() ||
-    !options.model?.provider?.trim() ||
-    !options.model.model?.trim() ||
+    !model.provider?.trim() ||
+    !model.model?.trim() ||
     (options.capture !== undefined && !['metadata', 'content'].includes(options.capture)) ||
     (options.createRunId !== undefined && typeof options.createRunId !== 'function') ||
     (options.onEvent !== undefined && typeof options.onEvent !== 'function') ||
@@ -63,9 +80,9 @@ export function bindTraceOptions(options: AgentTraceOptions) {
     {
       methodRevision: options.methodRevision,
       model: {
-        provider: options.model.provider,
-        model: options.model.model,
-        settings: options.model.settings,
+        provider: model.provider,
+        model: model.model,
+        settings: model.settings,
       },
       ...(options.case === undefined ? {} : { case: options.case }),
       ...(options.codeRevision === undefined ? {} : { codeRevision: options.codeRevision }),

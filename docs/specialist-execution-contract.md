@@ -161,8 +161,9 @@ For the built-in local executor, `createAgent({ spec, ...options })` from
 `@actor-web/agent/runner` combines runner construction and portable binding.
 Its typed handle exposes `readTrace()` and `waitForSettlement(timeoutMs)`.
 With an evidence binding, it also records the spec parser's verdict; do not
-parse the result a second time. Use the lower-level runner for raw text
-or a custom validator identity.
+parse the result a second time. Configure `validator: { id, revision }` on
+the built-in factory to identify the bound check in the diagnostic trace.
+Use the lower-level runner for raw text or to choose a parser per invocation.
 
 This portable factory binds a typed reviewer to a supplied runner. It neither starts
 an actor nor grants the requested read tool.
