@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { paginateItems } from './logistics-view-model';
 import {
@@ -61,38 +61,35 @@ describe('logistics view pagination', () => {
 });
 
 describe('ignite-headless-host element', () => {
-  let gatewayServer: LogisticsRuntimeGatewayServer | undefined;
+  let gatewayServer: LogisticsRuntimeGatewayServer;
+  let restUrl: string;
 
-  afterEach(async () => {
-    document.body.innerHTML = '';
-    await import('./logistics-browser-client')
-      .then(({ logisticsClient, logisticsServiceWorkerRuntime, logisticsWorkerRuntime }) =>
-        Promise.allSettled([
-          Promise.resolve(logisticsServiceWorkerRuntime.destroy()),
-          Promise.resolve(logisticsWorkerRuntime.destroy()),
-          Promise.resolve(logisticsClient.close()),
-        ])
-      )
-      .catch(() => undefined);
-    if (gatewayServer) {
-      await gatewayServer.stop();
-      gatewayServer = undefined;
+  beforeAll(async () => {
+    gatewayServer = createLogisticsRuntimeGatewayServer({ lifecycleMode: 'manual' });
+    await gatewayServer.start();
+    const gatewayUrl = gatewayServer.getGatewayUrl();
+    const rest = gatewayServer.getRestUrl();
+    if (!gatewayUrl || !rest) throw new Error('Expected logistics gateway and REST URLs');
+    restUrl = rest;
+    vi.stubEnv('VITE_ACTOR_WEB_GATEWAY_URL', gatewayUrl);
+    vi.stubEnv('VITE_ACTOR_WEB_REST_URL', restUrl);
+    vi.stubGlobal('WebSocket', WebSocket);
+  });
+
+  afterEach(() => document.body.replaceChildren());
+
+  afterAll(async () => {
+    try {
+      const { closeLogisticsBrowser } = await import('./logistics-browser-client');
+      await closeLogisticsBrowser();
+    } finally {
+      await gatewayServer?.stop();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
     }
   });
 
   it('renders through ignite-element and updates from the actor-web bridge', async () => {
-    gatewayServer = createLogisticsRuntimeGatewayServer();
-    await gatewayServer.start();
-    const gatewayUrl = gatewayServer.getGatewayUrl();
-    if (!gatewayUrl) {
-      throw new Error('Expected logistics gateway URL');
-    }
-    Object.assign(import.meta.env, {
-      VITE_ACTOR_WEB_GATEWAY_URL: gatewayUrl,
-      VITE_ACTOR_WEB_REST_URL: gatewayServer.getRestUrl(),
-    });
-    Object.assign(globalThis, { WebSocket });
-
     const { IGNITE_HEADLESS_HOST_ELEMENT_NAME } = await import('./ignite-headless-host-element');
     const element = document.createElement(IGNITE_HEADLESS_HOST_ELEMENT_NAME);
     document.body.appendChild(element);
@@ -107,7 +104,7 @@ describe('ignite-headless-host element', () => {
       () =>
         Boolean(
           runtimeStatusElement?.shadowRoot?.textContent?.includes('Runtime Operator Panel') &&
-            runtimeStatusElement.shadowRoot.textContent.includes('simulation') &&
+            runtimeStatusElement.shadowRoot.textContent.includes('manual') &&
             !runtimeStatusElement.shadowRoot.textContent.includes('Waiting for operator status.')
         ),
       'Expected runtime operator panel to load /runtime/status'
@@ -222,18 +219,6 @@ describe('ignite-headless-host element', () => {
   });
 
   it('renders the separate provider HQ console page controller', async () => {
-    gatewayServer = createLogisticsRuntimeGatewayServer();
-    await gatewayServer.start();
-    const gatewayUrl = gatewayServer.getGatewayUrl();
-    if (!gatewayUrl) {
-      throw new Error('Expected logistics gateway URL');
-    }
-    Object.assign(import.meta.env, {
-      VITE_ACTOR_WEB_GATEWAY_URL: gatewayUrl,
-      VITE_ACTOR_WEB_REST_URL: gatewayServer.getRestUrl(),
-    });
-    Object.assign(globalThis, { WebSocket });
-
     await import('./provider-console');
 
     const element = document.createElement('aw-provider-console');
@@ -255,49 +240,74 @@ describe('ignite-headless-host element', () => {
     expect(element.shadowRoot?.textContent).toContain('Next required signal');
   });
 
-  it('keeps the element import and runtime teardown reusable across remounts', async () => {
-    gatewayServer = createLogisticsRuntimeGatewayServer();
-    await gatewayServer.start();
-    const gatewayUrl = gatewayServer.getGatewayUrl();
-    if (!gatewayUrl) {
-      throw new Error('Expected logistics gateway URL');
-    }
-    Object.assign(import.meta.env, {
-      VITE_ACTOR_WEB_GATEWAY_URL: gatewayUrl,
-      VITE_ACTOR_WEB_REST_URL: gatewayServer.getRestUrl(),
-    });
-    Object.assign(globalThis, { WebSocket });
-
+  it('shares one event history, pages locally, and keeps the gateway live across remounts', async () => {
     const { IGNITE_HEADLESS_HOST_ELEMENT_NAME } = await import('./ignite-headless-host-element');
-    const { logisticsClient, logisticsServiceWorkerRuntime, logisticsWorkerRuntime } = await import(
-      './logistics-browser-client'
-    );
+    const { logisticsClient } = await import('./logistics-browser-client');
+    const mount = () =>
+      document.body.appendChild(document.createElement(IGNITE_HEADLESS_HOST_ELEMENT_NAME));
+    const eventPanel = (host: HTMLElement) =>
+      Array.from(host.shadowRoot?.querySelectorAll('section.panel') ?? []).find((panel) =>
+        panel.textContent?.includes('Gateway Event Stream')
+      );
+    const createdRows = (host: HTMLElement, shipmentId: string) =>
+      Array.from(eventPanel(host)?.querySelectorAll('li') ?? []).filter(
+        (row) =>
+          row.textContent?.includes('SHIPMENT_CREATED') && row.textContent.includes(shipmentId)
+      ).length;
+    const connected = (host: HTMLElement) =>
+      Boolean(host.shadowRoot?.querySelector('header .transport-connected'));
+    const create = async (shipmentId: string) => {
+      const response = await fetch(`${restUrl}/shipments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ shipmentId, destination: 'Fixture warehouse' }),
+      });
+      expect(response.ok).toBe(true);
+    };
+    const left = mount();
+    const right = mount();
+    await waitFor(() => connected(left) && connected(right), 'Expected both panels to connect');
 
-    const firstElement = document.createElement(IGNITE_HEADLESS_HOST_ELEMENT_NAME);
-    document.body.appendChild(firstElement);
+    await create('shared-panel-shipment');
     await waitFor(
-      () =>
-        firstElement.shadowRoot?.textContent?.includes('Actor-Web Logistics Control Tower') ??
-        false,
-      'Expected first logistics element render'
+      () => [left, right].every((host) => createdRows(host, 'shared-panel-shipment') > 0),
+      'Expected the same creation event in both panels'
     );
-    firstElement.remove();
+    expect([left, right].map((host) => createdRows(host, 'shared-panel-shipment'))).toEqual([1, 1]);
 
-    await Promise.allSettled([
-      Promise.resolve(logisticsServiceWorkerRuntime.destroy()),
-      Promise.resolve(logisticsWorkerRuntime.destroy()),
-      Promise.resolve(logisticsClient.close()),
-    ]);
-
-    const secondElement = document.createElement(IGNITE_HEADLESS_HOST_ELEMENT_NAME);
-    document.body.appendChild(secondElement);
+    await create('paging-shipment-1');
+    await create('paging-shipment-2');
+    const nextButton = () =>
+      eventPanel(left)?.querySelector<HTMLButtonElement>('.pager button:last-child');
     await waitFor(
-      () =>
-        secondElement.shadowRoot?.textContent?.includes('Actor-Web Logistics Control Tower') ??
-        false,
-      'Expected second logistics element render after teardown'
+      () => nextButton()?.disabled === false,
+      'Expected an event log with a second page'
     );
-    expect(secondElement.shadowRoot?.textContent).toContain('REST ingress');
-    expect(secondElement.shadowRoot?.textContent).toContain('Worker -> Server');
-  });
+    const send = vi.spyOn(logisticsClient.actors.shipment, 'send');
+    try {
+      nextButton()?.click();
+      await waitFor(
+        () => normalizeText(eventPanel(left)?.textContent).includes('Page 2 of'),
+        'Expected the left panel to page locally'
+      );
+      expect(normalizeText(eventPanel(right)?.textContent)).toContain('Page 1 of');
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      send.mockRestore();
+    }
+
+    left.remove();
+    right.remove();
+    await create('shipment-while-detached');
+    const remounted = mount();
+    await waitFor(
+      () => connected(remounted) && createdRows(remounted, 'shipment-while-detached') === 1,
+      'Expected the remounted panel to read the event recorded without observers'
+    );
+    await create('shipment-after-remount');
+    await waitFor(
+      () => createdRows(remounted, 'shipment-after-remount') === 1,
+      'Expected a new gateway event after remount'
+    );
+  }, 15_000);
 });

@@ -25,7 +25,8 @@ pnpm examples:logistics
 ```
 
 The launcher starts the logistics backend and Vite in one process, then injects
-all three runtime URLs:
+all three runtime URLs. Opening the gallery entry without a gateway shows the
+launcher instructions instead of starting the browser runtime.
 
 - `VITE_ACTOR_WEB_REST_URL`: REST command ingress for the Create button.
 - `VITE_ACTOR_WEB_GATEWAY_URL`: runtime gateway endpoint for live snapshots,
@@ -126,12 +127,12 @@ const vehicleInspectionsSource = fleet.actors.vehicleInspections.readModel({
 });
 ```
 
-`ignite-headless-host-element.tsx` passes Actor-Web read-model handles directly
-to `igniteCore` from `ignite-element/actor-web`. The shipment projection drives
-the main Control Tower, and the worker routing actor is rendered as its own
-read-only Ignite component/source. The UI consumes the inferred Ignite view
-model from the `states` hook instead of wrapping projection data in a custom
-source-shaped adapter.
+The browser page owns the gateway sources and one shipment-event subscription.
+Each Control Tower panel borrows the shipment projection and shared event
+history, with its own local pagination. Removing a panel releases its listeners
+without closing the page's sources; a new panel can still receive live events.
+The worker routing and Provider HQ panels borrow their own actor projections
+without exposing actor commands.
 
 `logistics-browser-client.ts` binds the shared topology to the deployed gateway
 for current demo wiring, but the target `ignite-element/actor-web` contract is

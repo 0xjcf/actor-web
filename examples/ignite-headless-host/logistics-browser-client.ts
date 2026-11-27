@@ -79,3 +79,16 @@ function startServiceWorkerRuntimeProof(): { destroy(): Promise<void> } {
 }
 
 export const logisticsServiceWorkerRuntime = startServiceWorkerRuntimeProof();
+
+export async function closeLogisticsBrowser(): Promise<void> {
+  logisticsClient.close();
+  await Promise.allSettled([
+    logisticsWorkerRuntime.destroy(),
+    logisticsServiceWorkerRuntime.destroy(),
+  ]);
+}
+
+window.addEventListener('pagehide', (event) => {
+  // A back/forward-cache entry retains its page-owned sources.
+  if (!event.persisted) void closeLogisticsBrowser();
+});

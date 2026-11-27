@@ -6,14 +6,25 @@
     <title>Ignite Headless Host Example</title>
     <style>
       aw-ignite-headless-host:not(:defined) {
-        display: block;
-        min-height: 100vh;
-        visibility: hidden;
+        display: none;
+      }
+      aw-ignite-headless-host:defined + main {
+        display: none;
       }
     </style>
     <script type="module" src="./main.ts"></script>
   </head>
   <body>
     <aw-ignite-headless-host></aw-ignite-headless-host>
+    <main class="example-shell">
+      <header class="example-header">
+        <h1>Actor-Web Logistics Control Tower</h1>
+        <p class="example-copy">
+          This example needs a running logistics backend. From the repository root, run
+          <code>pnpm examples:logistics</code>, then open the UI URL printed by the launcher.
+        </p>
+        <p><a href="../">Back to Actor-Web examples</a></p>
+      </header>
+    </main>
   </body>
 </html>
