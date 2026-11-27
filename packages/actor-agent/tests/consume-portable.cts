@@ -26,10 +26,13 @@ const builder = portable.createAgent(runner, {
   tools: [{ name: 'inspect', description: 'Inspect state.', parameters: {}, examples: [sample] }],
   output: codec.structured(z.strictObject({ summary: z.string() })),
 });
-const result: Promise<{ summary: string }> = builder.run({
+const context = {
   request: 'Update the component.',
   signal: new AbortController().signal,
-});
+};
+const result: Promise<{ summary: string }> = builder.start(context).result;
+// @ts-expect-error Bound agents have a single execution method.
+void builder.run;
 void result;
 
 declare const runnerOptions: runners.AgentRunnerOptions<{ request: string }, 'build'>;
@@ -47,7 +50,12 @@ const typedLocal: portable.FocusedAgent<
 > = localAgent;
 void typedLocal;
 // @ts-expect-error The factory preserves the required task shape.
-void localAgent.run({ signal: new AbortController().signal });
+void localAgent.start({ signal: new AbortController().signal });
+const typedHandle = localAgent.start(context, { assignmentId: 'build', revision: 1 });
+const built: Promise<{ summary: string; request: string }> = typedHandle.result;
+void [built, typedHandle.waitForSettlement(0), typedHandle.readEvidence(), typedHandle.readTrace()];
+// @ts-expect-error Validation is already bound.
+void typedHandle.validateOutput;
 const { maxToolAttempts, maxPayloadBytes, ...missingToolAndPayloadLimits } = runnerOptions.limits;
 runners.createAgentRunner({
   ...runnerOptions,

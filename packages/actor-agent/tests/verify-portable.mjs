@@ -39,7 +39,8 @@ for (const [portable, codec] of [
       output: codec.structured(z.strictObject({ id: z.string() })),
     }
   );
-  assert.deepEqual(await agent.run({ id: 'item', signal: new AbortController().signal }), {
+  assert(!('run' in agent));
+  assert.deepEqual(await agent.start({ id: 'item', signal: new AbortController().signal }).result, {
     id: 'item',
   });
 }

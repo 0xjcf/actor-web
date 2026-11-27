@@ -7,6 +7,7 @@ import {
   startRuntime,
 } from '@actor-web/runtime/browser';
 import { actor, defineTopology, node, tool } from '@actor-web/runtime/topology';
+import { bindSpec, trackResult } from './bound-spec.js';
 import {
   type ActorAgentLlmMessage,
   type ActorAgentLlmProvider,
@@ -20,13 +21,13 @@ import {
   LLM_TOOL_NAME,
   type ModelToolDefinition,
 } from './index.js';
-import {
-  type AgentRunner,
-  type AgentRunRequest,
-  type AgentSpec,
-  type AgentToolExample,
-  createAgent as bindAgent,
-  type FocusedAgent,
+import type {
+  AgentContext,
+  AgentRunner,
+  AgentRunRequest,
+  AgentSpec,
+  AgentToolExample,
+  FocusedAgent,
 } from './portable.js';
 import { createExecutionEvidence } from './runner-evidence.js';
 import {
@@ -150,11 +151,43 @@ export type CreateAgentOptions<Content, Task extends object, Purpose extends str
   readonly spec: AgentSpec<Content, Task, Purpose>;
 };
 
-/** Bind a spec to a fresh-session runner. No actor starts until run is called. */
+/** Bind one spec and parser. Each start returns a typed handle for one assignment. */
 export function createAgent<Content, Task extends object, Purpose extends string>(
   options: CreateAgentOptions<Content, Task, Purpose>
-): FocusedAgent<Content, Task, Purpose> {
-  return bindAgent(createAgentRunner(options), options.spec);
+): Omit<FocusedAgent<Content, Task, Purpose>, 'start'> & {
+  start(
+    context: AgentContext<Task>,
+    evidence?: AgentRunEvidenceBinding
+  ): AgentRunHandle<Content> & Pick<ObservedAgentRunHandle, 'readEvidence'>;
+} {
+  const runner = createAgentRunner(options);
+  const { method, request: makeRequest, parse: parseOutput } = bindSpec(options.spec);
+  return {
+    ...method,
+    start(context, evidence) {
+      const request = makeRequest(context);
+      const observed = evidence === undefined ? undefined : runner.start(request, evidence);
+      const handle = observed ?? runner.start(request);
+      const parse = (raw: string) => parseOutput(raw, request.task);
+      const validated = observed
+        ? observed.validateOutput(parse)
+        : handle.result.then((raw) => {
+            request.signal.throwIfAborted();
+            return parse(raw);
+          });
+      return {
+        result: trackResult(
+          validated.then((content) => {
+            request.signal.throwIfAborted();
+            return content;
+          })
+        ),
+        readTrace: handle.readTrace,
+        waitForSettlement: handle.waitForSettlement,
+        readEvidence: () => observed?.readEvidence(),
+      };
+    },
+  };
 }
 
 /** Local cleanup facts for this invocation, not proof of a remote effect outcome. */
@@ -166,8 +199,8 @@ export type AgentRunSettlement =
       readonly reason: 'wait-timeout' | 'runtime-start-failed' | 'runtime-stop-failed';
     };
 
-export interface AgentRunHandle {
-  readonly result: Promise<string>;
+export interface AgentRunHandle<Content = string> {
+  readonly result: Promise<Content>;
   /** Detached diagnostics for this invocation, or undefined when tracing is disabled. */
   readonly readTrace: () => AgentRunTraceSnapshot | undefined;
   /** Wait for local cleanup independently of the result. Zero makes an immediate observation. */

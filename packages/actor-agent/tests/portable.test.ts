@@ -46,9 +46,11 @@ describe('portable agent specs', () => {
       }
     );
     const assignment = { ...task, signal };
-    expect(await build.run(assignment)).toBe('readyForVerification');
-    const detachedRun = review.run;
-    expect(await detachedRun(assignment)).toEqual({ path: 'card.tsx', excerpt: 'actor.send()' });
+    expect(await build.start(assignment).result).toBe('readyForVerification');
+    const detachedStart = review.start;
+    const handle = detachedStart(assignment);
+    expect(Object.keys(handle)).toEqual(['result']);
+    expect(await handle.result).toEqual({ path: 'card.tsx', excerpt: 'actor.send()' });
     expect(buildRun.mock.calls).toEqual([
       [
         {
@@ -88,7 +90,7 @@ describe('portable agent specs', () => {
       { run },
       { purpose: 'build', tools: [], systemPrompt: 'Build.', parse }
     );
-    await expect(agent.run({ ...task, signal: controller.signal })).rejects.toBe(
+    await expect(agent.start({ ...task, signal: controller.signal }).result).rejects.toBe(
       controller.signal.reason
     );
     expect(run).toHaveBeenCalledTimes(1);
@@ -110,8 +112,23 @@ describe('portable agent specs', () => {
       { purpose: 'review', tools: [], systemPrompt: 'Review.', output }
     );
     const direct = output.parse(raw, task);
-    await expect(agent.run({ ...task, signal })).resolves.toBe(direct);
+    await expect(agent.start({ ...task, signal }).result).resolves.toBe(direct);
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('delivers synchronous backend failures through the result promise', async () => {
+    const failure = new Error('Unavailable');
+    const parse = vi.fn(String);
+    const agent = createAgent(
+      {
+        run() {
+          throw failure;
+        },
+      },
+      { purpose: 'review', tools: [], systemPrompt: 'Review.', parse }
+    );
+    await expect(agent.start({ signal }).result).rejects.toBe(failure);
+    expect(parse).not.toHaveBeenCalled();
   });
 
   it('preserves custom text protocols and parser errors', async () => {
@@ -131,7 +148,7 @@ describe('portable agent specs', () => {
         },
       }
     );
-    await expect(review.run({ ...task, signal })).rejects.toBe(reason);
+    await expect(review.start({ ...task, signal }).result).rejects.toBe(reason);
     expect(review.systemPrompt).toBe('Review.');
     expect(run).toHaveBeenCalledTimes(1);
   });

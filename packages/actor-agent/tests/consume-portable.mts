@@ -55,12 +55,15 @@ void typed;
 // @ts-expect-error The runner does not support Build.
 createAgent(runner, { purpose: 'build', tools: [], systemPrompt: '', parse: String });
 // @ts-expect-error A task requires its allowed paths.
-void reviewer.run({ signal: new AbortController().signal });
+void reviewer.start({ signal: new AbortController().signal });
+// @ts-expect-error Bound agents have a single execution method.
+void reviewer.run;
+const context = { allowedPaths: [], signal: new AbortController().signal };
+const portableHandle = reviewer.start(context);
+// @ts-expect-error A custom backend does not promise local cleanup observation.
+void portableHandle.waitForSettlement;
 // @ts-expect-error Inferred structured content is not a raw string.
-const wrong: Promise<string> = reviewer.run({
-  allowedPaths: [],
-  signal: new AbortController().signal,
-});
+const wrong: Promise<string> = portableHandle.result;
 void wrong;
 
 declare const runnerOptions: AgentRunnerOptions<Task, 'review'>;
@@ -81,12 +84,21 @@ const localAgent = createLocalAgent({ ...runnerOptions, spec });
 const typedLocal: FocusedAgent<{ path: string }, Task, 'review'> = localAgent;
 void [agentOptions, typedLocal];
 // @ts-expect-error Factory-inferred assignments require allowed paths.
-void localAgent.run({ signal: new AbortController().signal });
+void localAgent.start({ signal: new AbortController().signal });
+// @ts-expect-error No bound run alias.
+void localAgent.run;
+const typedHandle = localAgent.start(context, { assignmentId: 'review', revision: 1 });
+const content: Promise<{ path: string }> = typedHandle.result;
+void [
+  content,
+  typedHandle.waitForSettlement(0),
+  typedHandle.readTrace(),
+  typedHandle.readEvidence(),
+];
+// @ts-expect-error The bound parser already owns validation.
+void typedHandle.validateOutput;
 // @ts-expect-error The factory returns structured content, not raw text.
-const wrongLocal: Promise<string> = localAgent.run({
-  allowedPaths: [],
-  signal: new AbortController().signal,
-});
+const wrongLocal: Promise<string> = typedHandle.result;
 void wrongLocal;
 // @ts-expect-error A runner-only spec has no required output parser.
 createLocalAgent(runnerOptions);

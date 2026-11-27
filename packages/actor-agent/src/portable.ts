@@ -1,3 +1,5 @@
+import { bindSpec, trackResult } from './bound-spec.js';
+
 type ExampleJson =
   | null
   | boolean
@@ -42,7 +44,7 @@ export type AgentContext<Task> = Task & { readonly signal: AbortSignal };
 
 export interface FocusedAgent<Content, Task, Purpose extends string = string>
   extends AgentMethod<Purpose> {
-  run(context: AgentContext<Task>): Promise<Content>;
+  start(context: AgentContext<Task>): { readonly result: Promise<Content> };
 }
 
 /** Can also validate text already produced by a session, without starting another run. */
@@ -62,21 +64,17 @@ export function createAgent<Content, Task extends object, Purpose extends string
   runner: AgentRunner<Task, NoInfer<Purpose>>,
   spec: AgentSpec<Content, Task, Purpose>
 ): FocusedAgent<Content, Task, Purpose> {
-  const { purpose, tools, systemPrompt } = spec;
-  const output = spec.output;
-  const parse = output ? output.parse.bind(output) : spec.parse;
-  const method = {
-    purpose,
-    tools,
-    systemPrompt: output?.instructions ? `${systemPrompt}\n${output.instructions}` : systemPrompt,
-  };
+  const { method, request: makeRequest, parse } = bindSpec(spec);
+  async function execute(context: AgentContext<Task>) {
+    const request = makeRequest(context);
+    const { task } = request;
+    const raw = await runner.run(request);
+    return parse(raw, task);
+  }
   return {
     ...method,
-    async run({ signal, ...assignment }) {
-      // TypeScript can't reconstruct generic Task after removing the reserved context field.
-      const task = assignment as Task;
-      const raw = await runner.run({ ...method, task, signal });
-      return parse(raw, task);
+    start(context) {
+      return { result: trackResult(execute(context)) };
     },
   };
 }

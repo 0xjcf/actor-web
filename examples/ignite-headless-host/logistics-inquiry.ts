@@ -114,5 +114,5 @@ export function runShipmentInquiry(
       maxPayloadBytes: 32 * 1024,
     },
   });
-  return inquiry.run({ tracking_id: shipmentId, signal });
+  return inquiry.start({ tracking_id: shipmentId, signal }).result;
 }

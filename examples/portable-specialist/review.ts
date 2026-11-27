@@ -1,11 +1,10 @@
 import type { ActorAgentLlmProvider } from '@actor-web/agent';
-import { createAgent } from '@actor-web/agent/portable';
 import {
   type AgentRunEvidenceBinding,
   AgentRunnerError,
-  createAgentRunner,
+  createAgent,
 } from '@actor-web/agent/runner';
-import { structured } from '@actor-web/agent/zod';
+import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 
 type Assignment = {
@@ -19,81 +18,63 @@ type ReviewOptions = {
   readonly onTool?: (name: 'read_source' | 'list_sources') => void;
 };
 
-const readSourceInput = z.strictObject({ path: z.string().min(1) });
-const readSource = {
-  name: 'read_source' as const,
-  description: 'Read one source file from the assigned inventory.',
-  parameters: {
-    type: 'object',
-    properties: { path: { type: 'string', minLength: 1 } },
-    required: ['path'],
-    additionalProperties: false,
-  },
-};
+const citation = z.strictObject({ path: z.string(), excerpt: z.string().trim().min(1) });
 
-const spec = {
-  purpose: 'review' as const,
-  systemPrompt: 'Review the supplied sources and cite the relevant excerpt.',
-  tools: [readSource],
-  output: structured(z.strictObject({ path: z.string(), excerpt: z.string().trim().min(1) }), {
-    check: (finding, task: Assignment) =>
-      task.files.some(
-        ({ path, source }) => path === finding.path && source.includes(finding.excerpt)
-      )
-        ? undefined
-        : 'The citation is not in the assigned inventory.',
-  }),
-};
-
-function prepareReview(
-  assignment: Assignment,
-  { provider, signal = new AbortController().signal, onTool }: ReviewOptions
+export function startSourceReview(
+  { request, files }: Assignment,
+  { provider, signal = new AbortController().signal, onTool }: ReviewOptions,
+  binding?: AgentRunEvidenceBinding
 ) {
   signal.throwIfAborted();
-  const snapshot = {
-    request: assignment.request,
-    files: assignment.files.map(({ path, source }) => ({ path, source })),
-  };
-  const sources = new Map(snapshot.files.map(({ path, source }) => [path, source]));
-  if (sources.size !== snapshot.files.length) {
+  // Pin source text on the host. Only the request and paths go into the model task.
+  const sources = Object.fromEntries(files.map(({ path, source }) => [path, source] as const));
+  const paths = files.map(({ path }) => path);
+  if (Object.keys(sources).length !== paths.length) {
     throw new AgentRunnerError('INVALID_ASSIGNMENT', 'Assigned paths must be unique.');
   }
 
-  const runner = createAgentRunner<Assignment, 'review'>({
-    spec,
+  const readSource = defineTool({
+    name: 'read_source',
+    description: 'Read one source file from the assigned inventory.',
+    input: z.strictObject({ path: z.string().min(1) }),
+    output: z.string(),
+    check({ path }) {
+      if (!Object.hasOwn(sources, path)) {
+        throw new AgentRunnerError('PATH_DENIED', 'The path is not in the assigned inventory.');
+      }
+    },
+    execute({ path }) {
+      onTool?.('read_source');
+      return sources[path];
+    },
+  });
+  const task = { request, paths };
+  const agent = createAgent({
+    spec: {
+      purpose: 'review',
+      systemPrompt: 'Review the supplied sources and cite the relevant excerpt.',
+      tools: [readSource.declaration],
+      output: structured(citation, {
+        check: ({ path, excerpt }, { paths }: typeof task) =>
+          paths.includes(path) && sources[path].includes(excerpt)
+            ? undefined
+            : 'The citation is not in the assigned inventory.',
+      }),
+    },
     provider,
-    grants: [readSource.name],
+    grants: ['read_source'],
     tools: [
-      {
-        name: readSource.name,
-        validateInput(input) {
-          const result = readSourceInput.safeParse(input);
-          if (!result.success) {
-            throw new AgentRunnerError('INVALID_TOOL_INPUT', 'Expected one source path.');
-          }
-          if (!sources.has(result.data.path)) {
-            throw new AgentRunnerError('PATH_DENIED', 'The path is not in the assigned inventory.');
-          }
-          return { value: result.data.path };
-        },
-        execute(path) {
-          if (typeof path !== 'string') throw new Error('Expected a validated source path.');
-          onTool?.('read_source');
-          return sources.get(path);
-        },
-      },
+      readSource.handler,
       // This registered probe is never granted or advertised to the provider.
       {
         name: 'list_sources',
         validateInput: () => ({ value: undefined }),
         execute() {
           onTool?.('list_sources');
-          return [...sources.keys()];
+          return paths;
         },
       },
     ],
-    encodeTask: (task) =>
-      JSON.stringify({ request: task.request, paths: task.files.map(({ path }) => path) }),
     limits: {
       providerTimeoutMs: 500,
       askTimeoutMs: 1000,
@@ -105,39 +86,5 @@ function prepareReview(
       maxPayloadBytes: 64 * 1024,
     },
   });
-  return { runner, agent: createAgent(runner, spec), snapshot, signal };
-}
-
-export async function runSourceReview(
-  assignment: Assignment,
-  options: ReviewOptions
-): Promise<{ path: string; excerpt: string }> {
-  const { agent, snapshot, signal } = prepareReview(assignment, options);
-  const finding = await agent.run({ ...snapshot, signal });
-  signal.throwIfAborted();
-  return finding;
-}
-
-/** Starts the scripted specialist with host-side citation validation and local evidence. */
-export function startSourceReview(
-  assignment: Assignment,
-  options: ReviewOptions,
-  binding: AgentRunEvidenceBinding
-) {
-  const {
-    runner,
-    agent: { purpose, systemPrompt, tools },
-    snapshot,
-    signal,
-  } = prepareReview(assignment, options);
-  const handle = runner.start({ purpose, systemPrompt, tools, task: snapshot, signal }, binding);
-  const result = handle
-    .validateOutput((raw) => spec.output.parse(raw, snapshot))
-    .then((finding) => {
-      signal.throwIfAborted();
-      return finding;
-    });
-  // A host may collect evidence before consuming a rejected citation.
-  void result.catch(() => {});
-  return { result, readEvidence: handle.readEvidence, waitForSettlement: handle.waitForSettlement };
+  return agent.start({ ...task, signal }, binding);
 }

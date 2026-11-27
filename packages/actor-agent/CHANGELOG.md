@@ -10,6 +10,8 @@
 
   Prefer `ModelToolDefinition` and `createLlmToolRegistry` for provider-facing tool metadata and typed LLM registration. The published names `ActorAgentToolDefinition` and `createActorAgentToolRegistry` remain available.
 
+  For either preview bound-agent factory, migrate `await agent.run(context)` to `await agent.start(context).result`. The built-in handle also exposes trace and local settlement; pass an evidence binding to record the spec parser’s verdict. Custom runners still implement `run(request): Promise<string>`.
+
   Use the new `@actor-web/agent/terminal` entry to format individual trace events or stream them through `trace.onEvent`. Terminal reporting is opt-in and independent of capture profiles and JSONL export.
 
 - f18df55: Allow hosts to defer the model turn after a final `OBSERVE_TOOL_RESULT` and resume it with `CONTINUE_AGENT`. Persist the pause in loop checkpoints. Reject receipts that do not match a unique outstanding call by ID and name.

@@ -248,15 +248,19 @@ describe('createAgent factory', () => {
     expect(runtimeStart).not.toHaveBeenCalled();
     expect(provider).not.toHaveBeenCalled();
     expect(agent.purpose).toBe('review');
+    expect(agent).not.toHaveProperty('run');
     expect(agent.systemPrompt).toBe(turn().systemPrompt);
 
     for (const text of ['one', 'two']) {
       const task = { name: 'public', text };
-      await expect(agent.run({ ...task, signal: new AbortController().signal })).resolves.toEqual({
+      const handle = agent.start({ ...task, signal: new AbortController().signal });
+      await expect(handle.result).resolves.toEqual({
         raw: 'done',
         text,
       });
       expect(parse).toHaveBeenLastCalledWith('done', task);
+      expect(handle.readEvidence()).toBeUndefined();
+      expect(handle.readTrace()).toBeUndefined();
     }
     expect(runtimeStart).toHaveBeenCalledTimes(2);
     expect(provider).toHaveBeenCalledTimes(4);
@@ -277,9 +281,15 @@ describe('createAgent factory', () => {
     const output = structured(z.strictObject({ name: z.string() }), { check });
     const agent = createAgent({ ...options, spec: { ...spec, output } });
     const task = { name: 'public', text: 'one' };
-    await expect(agent.run({ ...task, signal: new AbortController().signal })).resolves.toEqual({
+    const handle = agent.start({ ...task, signal: new AbortController().signal }, evidenceBinding);
+    await expect(handle.result).resolves.toEqual({
       name: 'public',
     });
+    expect(handle.readEvidence()?.trace.receipts.at(-1)?.event).toMatchObject({
+      type: 'LOCAL_OUTPUT_VALIDATION',
+      payload: { outcome: 'passed' },
+    });
+    expect(handle).not.toHaveProperty('validateOutput');
     expect(provider.mock.calls[0][0].system).toBe(`${spec.systemPrompt}\n${output.instructions}`);
     expect(check).toHaveBeenCalledTimes(1);
     expect(check).toHaveBeenCalledWith({ name: 'public' }, task);
@@ -295,11 +305,37 @@ describe('createAgent factory', () => {
     });
     const agent = createAgent({ ...options, spec: { ...method, parse } });
     await expect(
-      agent.run({ name: 'public', text: 'one', signal: new AbortController().signal })
+      agent.start({ name: 'public', text: 'one', signal: new AbortController().signal }).result
     ).rejects.toBe(failure);
     expect(provider.mock.calls[0][0].system).toBe(spec.systemPrompt);
     expect(provider).toHaveBeenCalledTimes(1);
     expect(parse).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects the typed result on abort without reporting settlement of a pending provider', async () => {
+    const entered = deferred();
+    const pending = deferred<ActorAgentLlmResult>();
+    const { options } = fixture(() => {
+      entered.resolve();
+      return pending.promise;
+    });
+    const parse = vi.fn((raw: string) => raw);
+    const controller = new AbortController();
+    const agent = createAgent({ ...options, spec: { ...spec, output: { parse } } });
+    const handle = agent.start(
+      { name: 'public', text: 'one', signal: controller.signal },
+      evidenceBinding
+    );
+    await entered.promise;
+    controller.abort('superseded');
+    await expect(handle.result).rejects.toMatchObject({ code: 'RUN_ABORTED' });
+    expect(await handle.waitForSettlement(0)).toEqual({
+      status: 'unresolved',
+      reason: 'wait-timeout',
+    });
+    pending.resolve(assistant('late'));
+    expect(await handle.waitForSettlement(1000)).toEqual({ status: 'settled' });
+    expect(parse).not.toHaveBeenCalled();
   });
 
   it('rejects pre-aborted assignments before startup or parsing', async () => {
@@ -313,7 +349,7 @@ describe('createAgent factory', () => {
     const controller = new AbortController();
     controller.abort('superseded');
     await expect(
-      agent.run({ name: 'public', text: 'one', signal: controller.signal })
+      agent.start({ name: 'public', text: 'one', signal: controller.signal }).result
     ).rejects.toMatchObject({ code: 'RUN_ABORTED', cause: 'superseded' });
     expect(runtimeStart).not.toHaveBeenCalled();
     expect(provider).not.toHaveBeenCalled();
@@ -333,7 +369,7 @@ describe('createAgent factory', () => {
       spec: { ...spec, output: { ...spec.output, parse } },
     });
     await expect(
-      agent.run({ name: 'public', text: 'one', signal: new AbortController().signal })
+      agent.start({ name: 'public', text: 'one', signal: new AbortController().signal }).result
     ).rejects.toMatchObject({ code: 'LLM_PROVIDER_UNAVAILABLE' });
     expect(provider).toHaveBeenCalledTimes(1);
     expect(parse).not.toHaveBeenCalled();
@@ -349,7 +385,7 @@ describe('createAgent factory', () => {
     });
     tools.push(requested('other'));
     await expect(
-      agent.run({ name: 'public', text: 'one', signal: new AbortController().signal })
+      agent.start({ name: 'public', text: 'one', signal: new AbortController().signal }).result
     ).rejects.toMatchObject({ code: 'SPEC_MISMATCH' });
     expect(runtimeStart).not.toHaveBeenCalled();
     expect(provider).not.toHaveBeenCalled();

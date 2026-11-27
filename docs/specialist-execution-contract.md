@@ -1,18 +1,18 @@
 # M1 specialist execution contract
 
 AW-00-02 contract for the [Actor-Web milestone](todos.md). This specifies the
-host obligations for one local specialist assignment without changing the portable
-API. The scripted, in-memory source reviewer is the first consumer of the initial
+host obligations for one local specialist assignment. The scripted, in-memory
+source reviewer is the first consumer of the initial
 [`@actor-web/agent/runner` runner](../packages/actor-agent/README.md#in-process-agent-runner).
 
 ## Boundaries
 
 - A specialist spec fixes one purpose, a system prompt, requested tool
   descriptions, and an output parser. [`createAgent`](../packages/actor-agent/src/portable.ts)
-  creates a `FocusedAgent`. Its `run(context): Promise<Content>` calls
-  `AgentRunner.run(request): Promise<string>` and parses the returned text
-  with the original assignment. Expected host execution failures reject the
-  portable promise; neither return type gets a status or evidence envelope.
+  creates a `FocusedAgent`. Its `start(context)` calls
+  `AgentRunner.run(request): Promise<string>` and returns a handle whose `result`
+  resolves to content parsed with the original assignment. Expected host failures
+  reject `result`; custom backends need not provide cleanup or evidence.
 - The trusted host selects the spec, runner, provider, grants, and
   assignment revision. Actor-Web runs the actor and enforces configured toolbox
   grants. The product or workflow owner decides whether validated content is
@@ -26,7 +26,7 @@ API. The scripted, in-memory source reviewer is the first consumer of the initia
 
 1. **Bind the assignment.** The host pins the assignment ID and revision,
    purpose, accepted spec, and tool grant before dispatch. Call the
-   specialist's `run` with a flat, plain-data assignment and a reserved `signal`
+   specialist's `start` with a flat, plain-data assignment and a reserved `signal`
    field, which is forwarded separately from the task. For the first reviewer,
    the host takes a snapshot of the permitted source files. It encodes an
    explicit JSON user payload containing the review request and allowed file
@@ -118,7 +118,7 @@ execution deadlines. Use a bounded wait or pass zero to inspect without waiting:
 
 This observation does not detect work detached by a provider or tool. It is
 not a correlated evidence receipt or a second route for accepting late results.
-The generic portable `run` return type is unchanged.
+The low-level `AgentRunner.run(request)` return type is unchanged.
 
 AW-04-01 adds opt-in local evidence: `start(request, { assignmentId, revision })`
 adds `readEvidence()` and `validateOutput(parse)` to the handle. The assignment
@@ -152,14 +152,17 @@ output payloads, provider call IDs, diagnostics, and credentials. These are
 observations, not terminal workflow receipts: the generic trace status stays
 `pending` even when cleanup has settled. The receipts do not establish
 authorization, durable effect outcomes, or remote settlement.
-The [scripted reviewer](../examples/portable-specialist/review.ts) shows both
-the plain portable result and the observed local handle.
+The [scripted reviewer](../examples/portable-specialist/review.ts) uses one
+bound `start` for both the typed citation and optional evidence.
 
 ## Consumer example
 
 For the built-in local executor, `createAgent({ spec, ...options })` from
 `@actor-web/agent/runner` combines runner construction and portable binding.
-Use the lower-level runner when you need its settlement or evidence handles.
+Its typed handle exposes `readTrace()` and `waitForSettlement(timeoutMs)`.
+With an evidence binding, it also records the spec parser's verdict; do not
+parse the result a second time. Use the lower-level runner for raw text
+or a custom validator identity.
 
 This portable factory binds a typed reviewer to a supplied runner. It neither starts
 an actor nor grants the requested read tool.

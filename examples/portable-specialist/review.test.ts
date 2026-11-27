@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { ActorAgentLlmProvider } from '@actor-web/agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runSourceReview, startSourceReview } from './review.js';
+import { startSourceReview } from './review.js';
 
 const path = 'src/totals.ts';
 const source = 'export const total = 23;';
@@ -51,7 +51,10 @@ describe('portable specialist example', () => {
         return reply(JSON.stringify({ path, excerpt: observed.output }));
       });
 
-    await expect(runSourceReview(assignment, { provider, onTool })).resolves.toEqual({
+    const file = { path, source };
+    const handle = startSourceReview({ ...assignment, files: [file] }, { provider, onTool });
+    file.source = 'changed after start';
+    await expect(handle.result).resolves.toEqual({
       path,
       excerpt: source,
     });
@@ -68,6 +71,17 @@ describe('portable specialist example', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('refuses ambiguous paths before starting a session', () => {
+    const provider = vi.fn<ActorAgentLlmProvider>();
+    expect(() =>
+      startSourceReview(
+        { ...assignment, files: [...assignment.files, { path, source: 'other' }] },
+        { provider }
+      )
+    ).toThrowError(expect.objectContaining({ code: 'INVALID_ASSIGNMENT' }));
+    expect(provider).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['an invented citation', JSON.stringify({ path, excerpt: 'invented' }), 'taskMismatch'],
     ['malformed JSON', 'not JSON', 'invalidJson'],
@@ -77,7 +91,7 @@ describe('portable specialist example', () => {
       .mockReturnValueOnce(requestTool())
       .mockReturnValueOnce(reply(text));
 
-    await expect(runSourceReview(assignment, { provider })).rejects.toMatchObject({
+    await expect(startSourceReview(assignment, { provider }).result).rejects.toMatchObject({
       name: 'AgentOutputError',
       code,
     });
@@ -131,11 +145,15 @@ describe('portable specialist example', () => {
   it.each([
     ['a registered but ungranted tool', requestTool('list_sources', {}), 'TOOL_DENIED'],
     ['an out-of-scope path', requestTool('read_source', { path: 'private.ts' }), 'PATH_DENIED'],
+    ['an inherited property', requestTool('read_source', { path: 'constructor' }), 'PATH_DENIED'],
+    ['a malformed input', requestTool('read_source', { path, extra: true }), 'INVALID_TOOL_INPUT'],
   ])('refuses %s before any application effect', async (_label, scriptedReply, code) => {
     const provider = vi.fn<ActorAgentLlmProvider>().mockReturnValue(scriptedReply);
     const onTool = vi.fn();
 
-    await expect(runSourceReview(assignment, { provider, onTool })).rejects.toMatchObject({ code });
+    await expect(startSourceReview(assignment, { provider, onTool }).result).rejects.toMatchObject({
+      code,
+    });
     expect(onTool).not.toHaveBeenCalled();
     expect(provider).toHaveBeenCalledTimes(1);
   });
@@ -146,7 +164,7 @@ describe('portable specialist example', () => {
       error: { code: 'LLM_PROVIDER_UNAVAILABLE', message: 'Scripted provider unavailable.' },
     });
 
-    await expect(runSourceReview(assignment, { provider })).rejects.toMatchObject({
+    await expect(startSourceReview(assignment, { provider }).result).rejects.toMatchObject({
       code: 'LLM_PROVIDER_UNAVAILABLE',
     });
     expect(provider).toHaveBeenCalledTimes(1);
@@ -168,7 +186,7 @@ describe('portable specialist example', () => {
       .mockReturnValueOnce(first)
       .mockReturnValueOnce(second);
     const onTool = vi.fn();
-    await expect(runSourceReview(assignment, { provider, onTool })).rejects.toMatchObject({
+    await expect(startSourceReview(assignment, { provider, onTool }).result).rejects.toMatchObject({
       name: 'AgentRunnerError',
       code: 'TOOL_ATTEMPT_LIMIT',
     });
@@ -181,7 +199,7 @@ describe('portable specialist example', () => {
     const onTool = vi.fn();
     const files = [{ path, source: 'é'.repeat(32 * 1024) }];
     await expect(
-      runSourceReview({ ...assignment, files }, { provider, onTool })
+      startSourceReview({ ...assignment, files }, { provider, onTool }).result
     ).rejects.toMatchObject({
       name: 'AgentRunnerError',
       code: 'PAYLOAD_BYTE_LIMIT',

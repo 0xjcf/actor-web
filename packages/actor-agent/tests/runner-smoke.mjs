@@ -78,5 +78,5 @@ export async function smoke(
     };
   }
   const agent = makeAgent(options);
-  return agent.run({ id: 'fixture', signal });
+  return agent.start({ id: 'fixture', signal }).result;
 }

@@ -149,14 +149,14 @@ destination to avoid writing duplicate events.
 
 ### Validation and capture guarantees
 
-To trace host validation, use `start(request, evidenceBinding)` and call
-`handle.validateOutput(parse, { id, revision })`. The parser runs once against the
-raw result. Existing callers may omit the validator identity, recorded as
-`host-output` / `unversioned`. `createAgent(...).run()` still owns its separate
-portable parser; it does not automatically emit `output.validated`. See the
-[retail analyst](../../examples/retail-analyst/analyst.ts) for the explicit host
-validation path. Parsing and business validation must not depend on retained
-diagnostic events.
+For a bound in-process agent, `agent.start(context, evidenceBinding)` runs the spec
+parser once on successful raw output and records its verdict. With tracing enabled,
+the `output.validated` event uses the default validator identity `host-output` /
+`unversioned`. Without an evidence binding, the result is still parsed, but no
+validation receipt is recorded. For an explicit validator identity, use the raw
+runner's `start(request, evidenceBinding)` and `handle.validateOutput(parse, { id, revision })`,
+as in the [retail analyst](../../examples/retail-analyst/analyst.ts). Parsing and
+business validation must not depend on retained diagnostic events.
 
 Limits default to 256 events, 1 MiB total compact event JSON, and 64 KiB per
 content field (`maxEvents`, `maxBytes`, `maxContentBytes`). A full event buffer
@@ -255,8 +255,8 @@ host supplies grants and implementations.
 
 `@actor-web/agent/portable` exports `createAgent(runner, spec)`. Unlike
 `createAgentLoopBehavior`, it does not start an actor or drive a tool loop. Each
-call to `run` sends one assignment to the supplied runner, forwarding its signal
-separately from the flat task data, and returns the decoded result. Supply a
+call to `agent.start(context)` sends one assignment to the supplied runner, forwarding its signal
+separately from the flat task data. The handle's `result` promise yields the decoded content. Supply a
 plain data object for the task; `signal` is reserved. The host still owns tool
 grants, cancellation, independent sessions, and acceptance of the candidate.
 
@@ -279,32 +279,27 @@ Use the `createAgent` factory for a separate task such as a [shipment inquiry](.
 import { createAgent } from '@actor-web/agent/runner';
 
 const inquiry = createAgent({ ...options, spec: inquirySpec });
-const answer = await inquiry.run({ tracking_id: shipmentId, signal });
+const answer = await inquiry.start({ tracking_id: shipmentId, signal }).result;
 ```
 
-The factory passes one spec to the trusted runner and portable binding, returning
-a `FocusedAgent` with typed `run(context)` results. `CreateAgentOptions` combines
-the spec with host-owned provider, grants, handlers, limits, and optional runner
-settings. It does not expose execution handles or add retries.
-
-Creating the agent or runner does not start an actor. Each admitted assignment starts
-a fresh in-process specialist; the model provider can be remote. The portable
-`AgentRunner` only requires `run(request)`. The built-in `InProcessAgentRunner`
-also offers `start(request)` for an `AgentRunHandle` with a `result` promise and
-`waitForSettlement(timeoutMs)` for observing local cleanup.
-
-Keep the lower-level construction when you need settlement or evidence handles,
-or use the portable binding with a custom runner:
+Creating the agent starts no actor. Each admitted `start` opens a fresh in-process
+session. Keep the handle to inspect its trace or wait for **local cleanup** independently
+of the typed result. Pass `{ assignmentId, revision }` as the second argument to
+record execution evidence, including the spec parser's verdict. `readEvidence()`
+returns `undefined` without a binding or before an owned startup attempt. Neither
+successful validation nor settlement accepts the result on behalf of the workflow.
 
 ```ts
-import { createAgent as bindAgent } from '@actor-web/agent/portable';
-import { createAgentRunner } from '@actor-web/agent/runner';
-
-const runner = createAgentRunner({ ...options, spec: inquirySpec });
-const inquiry = bindAgent(runner, inquirySpec);
+const handle = inquiry.start({ tracking_id: shipmentId, signal }, { assignmentId, revision });
+const cleanup = await handle.waitForSettlement(100); // A wait timeout does not stop work.
+const answer = await handle.result;
 ```
 
 **Migrating a checkout that used the preview API:** replace
+`await agent.run(context)` with `await agent.start(context).result` for either
+bound factory. Custom backends still implement `AgentRunner.run(request): Promise<string>`.
+Use `createAgentRunner` directly for raw text or to supply your own validator identity.
+If using the older entry point, replace
 `createActorRuntime` from `@actor-web/agent/actor-runtime` with `createAgentRunner`
 from `@actor-web/agent/runner`. Rename `AgentDefinition` to `AgentSpec` and the
 runner option `definition` to `spec`. The mismatch error is now `SPEC_MISMATCH`
@@ -505,7 +500,7 @@ const igniteExpertise = {
 // A builder can have scoped write grants; this reviewer requests none.
 ```
 
-`reviewer.run({ files, expertise: igniteExpertise, signal })` invokes the
+`await reviewer.start({ files, expertise: igniteExpertise, signal }).result` invokes the
 runner. `reviewOutput.parse(raw, { files, expertise: igniteExpertise })` instead
 checks already-produced text without invoking it. An `AgentOutputError` carries
 `invalidJson`, `schemaMismatch`, or `taskMismatch`; runner errors propagate

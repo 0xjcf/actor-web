@@ -18,10 +18,10 @@ const reply = (content, toolCalls) => ({
 });
 const read = (args) => reply('', [{ id: 'read-1', name, input: args }]);
 const run = (provider) =>
-  createPlannerReadSample(plannerReadTools, provider).run({
+  createPlannerReadSample(plannerReadTools, provider).start({
     ...assignment,
     signal: new AbortController().signal,
-  });
+  }).result;
 
 test('the provider sees the example, but the answer comes from the granted read', async (t) => {
   const requests = [];

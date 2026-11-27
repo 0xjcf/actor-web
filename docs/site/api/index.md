@@ -49,19 +49,23 @@ const runtime = await startRuntime(shipmentTopology);
 
 // Ask a specialist to investigate one shipment; it does not own that lifecycle.
 const inquiry = createAgent({ ...options, spec: inquirySpec });
-const answer = await inquiry.run({ tracking_id: shipmentId, signal });
+const answer = await inquiry.start({ tracking_id: shipmentId, signal }).result;
 ```
 
 An `AgentSpec` describes the purpose, system prompt, requested tools, and output
 parser. The host supplies the provider, tool grants and implementations, and
 execution limits. The runner factory binds the spec once for both trusted
 execution and typed output parsing. Construction starts no actor; each admitted
-`run` starts a fresh session.
+`start` opens a fresh session. Keep the handle for `readTrace()` and
+`waitForSettlement(timeoutMs)`. Pass `{ assignmentId, revision }` to `start` as
+a second argument to record evidence, including the spec parser's verdict.
 
 For a custom execution backend, use `createAgent(runner, spec)` from
-`@actor-web/agent/portable`. For settlement, trace snapshots, or execution evidence,
-use `createAgentRunner({ spec, ...options })` and its `start(request)` handles.
-The higher-level factory returns a `FocusedAgent`, not those handles.
+`@actor-web/agent/portable`. Its `start(context)` guarantees only a typed
+`result` promise. Preview callers should replace `await agent.run(context)` with
+`await agent.start(context).result`; custom backends still implement `run(request)`
+and return raw text. Use `createAgentRunner` directly when you need raw output
+or a custom validator identity.
 
 `actor(...)` declares a topology entry; `system.spawn(behavior)` starts a live
 actor. The deprecated `createActor(behavior)` only returns its argument. Pass
