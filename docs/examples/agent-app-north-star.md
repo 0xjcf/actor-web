@@ -78,8 +78,10 @@ The [terminal demo](../../examples/parallel-sdlc-teams/demo.ts) uses the same
 `pnpm examples:parallel-teams` or
 `pnpm examples:parallel-teams --fail-checkout`. Both run in-process with no
 credentials, provider calls, network transport, or workspace writes. The
-example stops its local session actors and team actors; this does not establish
-settlement of external work.
+example stops its local session actors and team actors. A local reply deadline
+ends the stage with `STAGE_TIMEOUT`: no stage result was accepted. This does
+not establish settlement of external work. Completed reports are detached
+snapshots; changing a report cannot change live progress.
 
 #### Test to Review: what if the receipt arrives late?
 
