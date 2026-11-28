@@ -53,5 +53,11 @@ jobs:
         run: pnpm typecheck
       - name: Test
         run: pnpm test:all
+      - name: Retail investigation held-out replay
+        run: pnpm examples:investigation:replay
+      - name: Policy retrieval lab
+        run: pnpm examples:policy-retrieval-lab
+      - name: Support capstone fault walkthrough
+        run: pnpm examples:support-capstone:faults
       - name: Architecture boundaries
         run: pnpm architecture:check

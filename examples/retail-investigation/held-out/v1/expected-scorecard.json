@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "corpus": {
+    "id": "retail-investigation-held-out",
+    "revision": "1"
+  },
+  "limitations": [
+    "Held-out labels are independent of prompts and scripted strategy choices.",
+    "Replay scores captured outputs only. It does not call a model or run a strategy.",
+    "Contract validity, claim support, and task success are separate rates over every attempt.",
+    "Rejects and abstentions stay in each denominator. Abstention is task success only when the label requires it.",
+    "Claim support checks finding kinds against observed records. Prose is not scored.",
+    "Cost per successful task is reported only when every attempt has usage and integral USD-per-million pricing is supplied.",
+    "A scripted score or a small captured pilot is not broad model-quality evidence."
+  ],
+  "denominator": {
+    "attempts": 8,
+    "rejects": 2,
+    "abstentions": 2,
+    "note": "Rejects and abstentions remain in every score denominator."
+  },
+  "scores": {
+    "contractValidity": {
+      "passed": 6,
+      "denominator": 8
+    },
+    "claimSupport": {
+      "passed": 5,
+      "denominator": 8
+    },
+    "taskSuccess": {
+      "passed": 4,
+      "denominator": 8
+    }
+  },
+  "recorded": {
+    "models": [
+      {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      {
+        "provider": "captured",
+        "model": "fixture-replay-synthesis"
+      }
+    ],
+    "promptRevisions": [
+      "retail-investigation-v3-fixed",
+      "retail-investigation-v3-rules",
+      "retail-investigation-v4-adaptive",
+      "retail-synthesis-v2-rule-only"
+    ],
+    "calls": 18,
+    "usage": {
+      "status": "incomplete",
+      "reportedAttempts": 7,
+      "inputTokens": 7740,
+      "outputTokens": 1100
+    },
+    "latencyMs": {
+      "total": 9190,
+      "attempts": 8
+    }
+  },
+  "pricing": {
+    "status": "absent"
+  },
+  "costPerSuccessfulTask": {
+    "status": "unavailable",
+    "reasons": ["pricing-unavailable", "usage-incomplete"]
+  },
+  "attempts": [
+    {
+      "attemptId": "shelf-tag-ok",
+      "caseId": "shelf-tag",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 3,
+      "usage": {
+        "inputTokens": 1200,
+        "outputTokens": 180
+      },
+      "latencyMs": 1400,
+      "rejected": false,
+      "abstained": false,
+      "contractValid": true,
+      "claimsSupported": true,
+      "taskSuccess": true,
+      "unsupportedClaims": []
+    },
+    {
+      "attemptId": "cloudburst-ok",
+      "caseId": "cloudburst",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 4,
+      "usage": {
+        "inputTokens": 1500,
+        "outputTokens": 200
+      },
+      "latencyMs": 2100,
+      "rejected": false,
+      "abstained": false,
+      "contractValid": true,
+      "claimsSupported": true,
+      "taskSuccess": true,
+      "unsupportedClaims": []
+    },
+    {
+      "attemptId": "tag-and-rain-partial",
+      "caseId": "tag-and-rain",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v3-fixed",
+      "calls": 1,
+      "usage": {
+        "inputTokens": 900,
+        "outputTokens": 160
+      },
+      "latencyMs": 800,
+      "rejected": false,
+      "abstained": false,
+      "contractValid": true,
+      "claimsSupported": true,
+      "taskSuccess": false,
+      "unsupportedClaims": []
+    },
+    {
+      "attemptId": "closed-ledger-abstain",
+      "caseId": "closed-ledger",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v3-rules",
+      "calls": 1,
+      "usage": {
+        "inputTokens": 700,
+        "outputTokens": 120
+      },
+      "latencyMs": 600,
+      "rejected": false,
+      "abstained": true,
+      "contractValid": true,
+      "claimsSupported": true,
+      "taskSuccess": true,
+      "unsupportedClaims": []
+    },
+    {
+      "attemptId": "quiet-week-false-order",
+      "caseId": "quiet-week",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 5,
+      "usage": {
+        "inputTokens": 2000,
+        "outputTokens": 240
+      },
+      "latencyMs": 3200,
+      "rejected": false,
+      "abstained": false,
+      "contractValid": true,
+      "claimsSupported": false,
+      "taskSuccess": false,
+      "unsupportedClaims": ["order-concentration"]
+    },
+    {
+      "attemptId": "shelf-tag-rejected",
+      "caseId": "shelf-tag",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 2,
+      "usage": {
+        "inputTokens": 800,
+        "outputTokens": 90
+      },
+      "latencyMs": 500,
+      "rejected": true,
+      "abstained": false,
+      "contractValid": false,
+      "claimsSupported": false,
+      "taskSuccess": false,
+      "unsupportedClaims": []
+    },
+    {
+      "attemptId": "cloudburst-rejected",
+      "caseId": "cloudburst",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 1,
+      "usage": null,
+      "latencyMs": 40,
+      "rejected": true,
+      "abstained": false,
+      "contractValid": false,
+      "claimsSupported": false,
+      "taskSuccess": false,
+      "unsupportedClaims": []
+    },
+    {
+      "attemptId": "quiet-week-abstain",
+      "caseId": "quiet-week",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay-synthesis"
+      },
+      "promptRevision": "retail-synthesis-v2-rule-only",
+      "calls": 1,
+      "usage": {
+        "inputTokens": 640,
+        "outputTokens": 110
+      },
+      "latencyMs": 550,
+      "rejected": false,
+      "abstained": true,
+      "contractValid": true,
+      "claimsSupported": true,
+      "taskSuccess": true,
+      "unsupportedClaims": []
+    }
+  ]
+}

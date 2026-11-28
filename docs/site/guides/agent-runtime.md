@@ -5,6 +5,10 @@ description: Drive an Ignite + Actor-Web workflow without mounting DOM.
 
 # Headless agent runtime
 
+For a progression from a single model call to tool grants, retrieval, and
+evaluation, see the [examples gallery](/guides/examples-gallery). This guide
+focuses on driving an Ignite host without mounting a UI.
+
 Every `igniteCore(...)` registration is also a headless runtime. The same
 definition that can register a custom element can be driven from tests, scripts,
 automation, or an agent loop with no DOM mounted.

@@ -1,5 +1,9 @@
 # Agent application DX: learning path
 
+For the full progression from actor basics to evaluated model workflows and
+recovery, see the [examples gallery](../site/guides/examples-gallery.md).
+This walkthrough takes a deeper look at actor ownership and SDLC coordination.
+
 Start with **Actor Basics**, then follow the **SDLC** lessons in order. The
 **Transport/UI** examples answer a different question: how to move or project
 state without giving the transport or view workflow authority.

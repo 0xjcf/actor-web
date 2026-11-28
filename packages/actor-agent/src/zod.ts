@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AgentOutput, AgentToolDeclaration, AgentToolExample } from './portable.js';
 import type { AgentToolHandler } from './runner.js';
 import { snapshotJson } from './runner-json.js';
+import type { AgentValidationCheckReporter } from './trace.js';
 
 export type AgentOutputErrorCode = 'invalidJson' | 'schemaMismatch' | 'taskMismatch';
 
@@ -16,28 +17,81 @@ export class AgentOutputError extends Error {
   }
 }
 
+type Check<Content, Task> = (content: Content, task: Task) => string | undefined;
+
+export interface StructuredOutputCheck<Content, Task> {
+  readonly id: string;
+  /** Non-sensitive trace code, separate from the rejection message. */
+  readonly code: string;
+  readonly check: Check<Content, Task>;
+}
+
+export interface StructuredAgentOutput<Content, Task> extends AgentOutput<Content, Task> {
+  /** A reporter observes the same ordered, fail-fast checks as ordinary parsing. */
+  readonly parse: (raw: string, task: Task, reportCheck?: AgentValidationCheckReporter) => Content;
+}
+
 /** Synchronous JSON output. A check returns a reason on rejection, or nothing on success. */
 export function structured<Schema extends z.ZodType, Task = unknown>(
   schema: Schema,
-  options: { readonly check?: (content: z.output<Schema>, task: Task) => string | undefined } = {}
-): AgentOutput<z.output<Schema>, Task> {
+  options: {
+    readonly check?: Check<z.output<Schema>, Task>;
+    /** Checks execute in order after JSON and schema validation. */
+    readonly checks?: readonly StructuredOutputCheck<z.output<Schema>, Task>[];
+  } = {}
+): StructuredAgentOutput<z.output<Schema>, Task> {
   const jsonSchema = z.toJSONSchema(schema, { io: 'input' });
-  const { check } = options;
+  const checks = [
+    ...(options.check ? [{ id: 'task.check', code: 'TASK_MISMATCH', check: options.check }] : []),
+    ...(options.checks ?? []),
+  ];
+  const ids = ['json.parse', 'schema.match', ...checks.map(({ id }) => id)];
   return {
     instructions: `Return one JSON value matching this schema:\n${JSON.stringify(jsonSchema)}`,
-    parse(raw, task) {
+    parse(raw, task, reportCheck) {
+      const passed = (id: string) => reportCheck?.({ id, outcome: 'passed' });
+      const failed = (index: number, code: string) => {
+        if (!reportCheck) return;
+        reportCheck({ id: ids[index], outcome: 'failed', code });
+        for (let i = index + 1; i < ids.length; i++) {
+          reportCheck({ id: ids[i], outcome: 'skipped', code: 'PREREQUISITE_FAILED' });
+        }
+      };
       let value: unknown;
       try {
         value = JSON.parse(raw);
       } catch {
+        failed(0, 'INVALID_JSON');
         throw new AgentOutputError('invalidJson', 'Agent output is not valid JSON');
       }
-      const result = schema.safeParse(value);
+      passed('json.parse');
+      const result = (() => {
+        try {
+          return schema.safeParse(value);
+        } catch (cause) {
+          failed(1, 'CHECK_ERRORED');
+          throw cause;
+        }
+      })();
       if (!result.success) {
+        failed(1, 'SCHEMA_MISMATCH');
         throw new AgentOutputError('schemaMismatch', 'Agent output does not match the schema');
       }
-      const reason = check?.(result.data, task);
-      if (reason !== undefined) throw new AgentOutputError('taskMismatch', reason);
+      passed('schema.match');
+      for (const [index, { id, code, check }] of checks.entries()) {
+        let reason: string | undefined;
+        try {
+          reason = check(result.data, task);
+        } catch (cause) {
+          failed(index + 2, 'CHECK_ERRORED');
+          throw cause;
+        }
+        if (reason !== undefined) {
+          failed(index + 2, code);
+          throw new AgentOutputError('taskMismatch', reason);
+        }
+        passed(id);
+      }
       return result.data;
     },
   };

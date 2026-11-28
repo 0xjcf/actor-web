@@ -12,73 +12,180 @@
         <p class="example-kicker">Actor-Web</p>
         <h1>Actor-Web Examples</h1>
         <p class="example-copy">
-          Start with actor messages, then explore workflow ownership or transport and UI integration.
+          Start with actor messages and one model call. Work up to scoped tools, business gates,
+          evaluation, and recovery.
+        </p>
+        <p class="example-copy">
+          <a href="https://0xjcf.github.io/actor-web/guides/examples-gallery">
+            Read the examples guide
+          </a>
+          for prerequisites, expected outputs, and failure cases.
         </p>
       </header>
 
-      <section class="example-band" aria-labelledby="actor-basics">
-        <h2 id="actor-basics">Actor Basics</h2>
-        <a
-          class="example-link"
-          href="https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#pingpong-behaviors-only"
-        >
-          <span class="example-link-title">Ping/Pong</span>
-          <span class="example-link-copy">
-            Start here: two behaviors, one request and reply, no topology or model.
-          </span>
-        </a>
+      <section class="example-band" aria-labelledby="foundations">
+        <h2 id="foundations">Foundations</h2>
+        <ol class="example-lessons">
+          <li>
+            <a
+              class="example-link"
+              href="https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#pingpong-behaviors-only"
+            >
+              <span class="example-link-title">Ping/Pong</span>
+              <span class="example-link-copy">
+                Two behaviors, one request and reply, no topology or model.
+              </span>
+            </a>
+          </li>
+          <li>
+            <a
+              class="example-link"
+              href="https://github.com/0xjcf/actor-web/blob/HEAD/examples/retail-analyst/README.md"
+            >
+              <span class="example-link-title">Retail Analyst</span>
+              <span class="example-link-copy">
+                Keep facts and calculation in the host; use one model call for advice.
+                Run <code>pnpm examples:analyst</code>.
+              </span>
+            </a>
+          </li>
+        </ol>
       </section>
 
-      <section class="example-band" aria-labelledby="sdlc">
-        <h2 id="sdlc">SDLC</h2>
-        <a class="example-link" href="./parallel-sdlc-teams/">
-          <span class="example-link-title">Parallel SDLC Teams</span>
-          <span class="example-link-copy">
-            Publish definitions, allocate two idle teams with pinned revisions, then run them together.
-          </span>
-        </a>
+      <section class="example-band" aria-labelledby="bounded-workflows">
+        <h2 id="bounded-workflows">Bounded agent workflows</h2>
+        <ol class="example-lessons" start="3">
+          <li>
+            <a
+              class="example-link"
+              href="https://github.com/0xjcf/actor-web/tree/HEAD/examples/portable-specialist"
+            >
+              <span class="example-link-title">Portable Specialist</span>
+              <span class="example-link-copy">
+                Give a bounded review session one explicit read grant. Run
+                <code>pnpm --filter @actor-web/example-portable-specialist demo</code>.
+              </span>
+            </a>
+          </li>
+          <li>
+            <a
+              class="example-link"
+              href="https://github.com/0xjcf/actor-web/blob/HEAD/packages/actor-agent/README.md#gate-a-prompt-chain"
+            >
+              <span class="example-link-title">Gated Chain</span>
+              <span class="example-link-copy">
+                Validate an extracted quote before starting the next session.
+                Run <code>pnpm examples:gated-chain</code>.
+              </span>
+            </a>
+          </li>
+          <li>
+            <a
+              class="example-link"
+              href="https://github.com/0xjcf/actor-web/blob/HEAD/examples/policy-retrieval/README.md"
+            >
+              <span class="example-link-title">Support Policy Retrieval</span>
+              <span class="example-link-copy">
+                Authorize retrieval, check business eligibility, and keep approval separate.
+                Run <code>pnpm examples:policy-retrieval --summary --trace</code>.
+              </span>
+            </a>
+          </li>
+        </ol>
+      </section>
 
-        <a
-          class="example-link"
-          href="https://github.com/0xjcf/actor-web/tree/HEAD/examples/portable-specialist"
-        >
-          <span class="example-link-title">Portable Specialist · CLI</span>
-          <span class="example-link-copy">
-            Follow one bounded review session and its granted evidence read. Run
-            <code>pnpm --filter @actor-web/example-portable-specialist demo</code> after building the
-            workspace packages.
-          </span>
-        </a>
+      <section class="example-band" aria-labelledby="evaluation">
+        <h2 id="evaluation">Evaluation and local inference</h2>
+        <ol class="example-lessons" start="6">
+          <li>
+            <a
+              class="example-link"
+              href="https://github.com/0xjcf/actor-web/blob/HEAD/examples/retail-investigation/README.md"
+            >
+              <span class="example-link-title">Retail Investigation</span>
+              <span class="example-link-copy">
+                Compare fixed, rule-directed, and adaptive strategies with the same evidence budget.
+                The offline held-out replay scores captured outputs without a model call.
+                Run <code>pnpm examples:investigation:evaluate</code>.
+              </span>
+            </a>
+          </li>
+          <li>
+            <a
+              class="example-link"
+              href="https://github.com/0xjcf/actor-web/blob/HEAD/examples/policy-retrieval-lab/README.md"
+            >
+              <span class="example-link-title">Policy Retrieval Lab</span>
+              <span class="example-link-copy">
+                Compare lexical and deterministic dense retrieval under the same store, role, and
+                date filters. Run <code>pnpm examples:policy-retrieval-lab</code>.
+              </span>
+            </a>
+          </li>
+          <li>
+            <a class="example-link" href="./mesh-pong/ui/">
+              <span class="example-link-title">Mesh Pong</span>
+              <span class="example-link-copy">
+                Compare deterministic play with optional local inference and observe latency and
+                fallback.
+              </span>
+            </a>
+          </li>
+        </ol>
+      </section>
 
+      <section class="example-band" aria-labelledby="integration">
+        <h2 id="integration">Integration, deployment, and recovery</h2>
+        <ol class="example-lessons" start="9">
+          <li>
+            <a class="example-link" href="./ignite-headless-host/">
+              <span class="example-link-title">Ignite Headless Host</span>
+              <span class="example-link-copy">
+                Project a shipment lifecycle into a thin UI. For the full backend and UI, run
+                <code>pnpm examples:logistics</code>.
+              </span>
+            </a>
+          </li>
+          <li>
+            <a class="example-link" href="./parallel-sdlc-teams/">
+              <span class="example-link-title">Parallel SDLC Teams</span>
+              <span class="example-link-copy">
+                Run two teams with pinned assignments; then try process-loss recovery via
+                <code>pnpm examples:parallel-teams:loopback</code>.
+              </span>
+            </a>
+          </li>
+          <li>
+            <a class="example-link" href="./fas-agent-loop/">
+              <span class="example-link-title">Actor Workflow Dashboard</span>
+              <span class="example-link-copy">
+                Compare orchestration and artifact-driven coordination without giving the UI
+                workflow authority.
+              </span>
+            </a>
+          </li>
+          <li>
+            <a
+              class="example-link"
+              href="https://github.com/0xjcf/actor-web/blob/HEAD/examples/support-capstone/README.md"
+            >
+              <span class="example-link-title">Support approval capstone</span>
+              <span class="example-link-copy">
+                Keep approval and the simulated refund separate. On timeout, reconcile the original
+                attempt. Run <code>pnpm examples:support-capstone:faults</code>.
+              </span>
+            </a>
+          </li>
+        </ol>
+      </section>
+
+      <section class="example-band" aria-labelledby="companion">
+        <h2 id="companion">Companion application</h2>
         <a class="example-link" href="http://127.0.0.1:4173/queue-board/">
           <span class="example-link-title">agent-starter Queue Board · separate app</span>
           <span class="example-link-copy">
             See operator policy in a real app. Stop this examples server before running
             <code>pnpm board:dev</code> from the sibling agent-starter repo.
-          </span>
-        </a>
-      </section>
-
-      <section class="example-band" aria-labelledby="transport-ui">
-        <h2 id="transport-ui">Transport/UI</h2>
-        <a class="example-link" href="./fas-agent-loop/">
-          <span class="example-link-title">Actor Workflow Dashboard</span>
-          <span class="example-link-copy">
-            Integration example for headless workflow projection and coordination.
-          </span>
-        </a>
-
-        <a class="example-link" href="./ignite-headless-host/">
-          <span class="example-link-title">Ignite Headless Host</span>
-          <span class="example-link-copy">
-            Snapshot and emitted-event bridge driven from public runtime exports.
-          </span>
-        </a>
-
-        <a class="example-link" href="./mesh-pong/ui/">
-          <span class="example-link-title">Mesh Pong</span>
-          <span class="example-link-copy">
-            One Pong topology running through local, BroadcastChannel, and mesh demo modes.
           </span>
         </a>
       </section>

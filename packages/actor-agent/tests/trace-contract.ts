@@ -69,6 +69,7 @@ const facts = {
     validator: { id: 'retail-result', revision: '1' },
     outcome: 'passed',
     output,
+    checks: [{ id: 'result.matches-evidence', outcome: 'passed' }],
   },
   'run.completed': { output },
   'run.failed': { failure: { code: 'RUN_FAILED' } },

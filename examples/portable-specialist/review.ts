@@ -19,6 +19,9 @@ type ReviewOptions = {
   readonly onTool?: (name: 'read_source' | 'list_sources') => void;
 };
 
+type Citation = { readonly path: string; readonly excerpt: string };
+type ReadReceipt = { readonly path: string; readonly source: string };
+
 const readSourceInput = z.strictObject({ path: z.string().min(1) });
 const readSource = {
   name: 'read_source' as const,
@@ -30,20 +33,36 @@ const readSource = {
     additionalProperties: false,
   },
 };
+const citation = z.strictObject({ path: z.string(), excerpt: z.string().trim().min(1) });
 
-const spec = {
-  purpose: 'review' as const,
-  systemPrompt: 'Review the supplied sources and cite the relevant excerpt.',
-  tools: [readSource],
-  output: structured(z.strictObject({ path: z.string(), excerpt: z.string().trim().min(1) }), {
-    check: (finding, task: Assignment) =>
-      task.files.some(
+/** Observations `read_source` returned in one run. Not the assigned inventory. */
+function createReadReceiptLedger() {
+  const receipts: ReadReceipt[] = [];
+  return {
+    record(path: string, source: string) {
+      receipts.push({ path, source });
+    },
+    matches(finding: Citation) {
+      return receipts.some(
         ({ path, source }) => path === finding.path && source.includes(finding.excerpt)
-      )
-        ? undefined
-        : 'The citation is not in the assigned inventory.',
-  }),
-};
+      );
+    },
+  };
+}
+
+function reviewSpec(ledger: ReturnType<typeof createReadReceiptLedger>) {
+  return {
+    purpose: 'review' as const,
+    systemPrompt: 'Read an assigned source, then cite an excerpt that call returned.',
+    tools: [readSource],
+    output: structured(citation, {
+      check: (finding) =>
+        ledger.matches(finding)
+          ? undefined
+          : 'The citation does not match a read_source result from this run.',
+    }),
+  };
+}
 
 function prepareReview(
   assignment: Assignment,
@@ -58,6 +77,8 @@ function prepareReview(
   if (sources.size !== snapshot.files.length) {
     throw new AgentRunnerError('INVALID_ASSIGNMENT', 'Assigned paths must be unique.');
   }
+  const ledger = createReadReceiptLedger();
+  const spec = reviewSpec(ledger);
 
   const runner = createAgentRunner<Assignment, 'review'>({
     spec,
@@ -79,7 +100,10 @@ function prepareReview(
         execute(path) {
           if (typeof path !== 'string') throw new Error('Expected a validated source path.');
           onTool?.('read_source');
-          return sources.get(path);
+          const source = sources.get(path);
+          // Record only the value this call returns, not a later inventory lookup.
+          if (typeof source === 'string') ledger.record(path, source);
+          return source;
         },
       },
       // This registered probe is never granted or advertised to the provider.
@@ -105,7 +129,7 @@ function prepareReview(
       maxPayloadBytes: 64 * 1024,
     },
   });
-  return { runner, agent: createAgent(runner, spec), snapshot, signal };
+  return { runner, agent: createAgent(runner, spec), snapshot, signal, spec };
 }
 
 export async function runSourceReview(
@@ -129,8 +153,10 @@ export function startSourceReview(
     agent: { purpose, systemPrompt, tools },
     snapshot,
     signal,
+    spec,
   } = prepareReview(assignment, options);
   const handle = runner.start({ purpose, systemPrompt, tools, task: snapshot, signal }, binding);
+  // Same per-run ledger as agent.run: spec.output parses against read receipts only.
   const result = handle
     .validateOutput((raw) => spec.output.parse(raw, snapshot))
     .then((finding) => {

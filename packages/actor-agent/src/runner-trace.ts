@@ -13,6 +13,7 @@ import {
   type AgentTraceModelRequest,
   type AgentTraceOptions,
   type AgentTracePayload,
+  type AgentTraceValidationCheck,
 } from './trace.js';
 
 type Loss = Extract<AgentTraceCompleteness, { status: 'incomplete' }>['reasons'][number];
@@ -98,6 +99,21 @@ export function traceFailureCode(cause: unknown, fallback: string): string {
       : fallback;
   } catch {
     return fallback;
+  }
+}
+
+/** Snapshot only check metadata; like failure codes, these tokens must be non-sensitive. */
+export function traceValidationCheck(value: unknown): AgentTraceValidationCheck | undefined {
+  try {
+    const id = data(value, 'id');
+    const outcome = data(value, 'outcome');
+    if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/.test(id)) return;
+    if (outcome === 'passed') return { id, outcome };
+    if (outcome !== 'failed' && outcome !== 'skipped') return;
+    const code = traceFailureCode(value, '');
+    if (code) return { id, outcome, code };
+  } catch {
+    // Invalid diagnostics are a capture loss, not a validation error.
   }
 }
 

@@ -13,6 +13,7 @@ pnpm --filter @actor-web/runtime build
 pnpm --filter @actor-web/agent build
 pnpm examples:investigation
 pnpm examples:investigation:evaluate
+pnpm --filter @actor-web/example-retail-investigation eval:replay
 ```
 
 The first demo uses `bulk-order` and `adaptive`: the scripted provider requests sales, sees a 100 → 300 unit spike, requests orders, and finds one 200-unit order. It stops without checking weather. The fixed checklist reads all six sources for the same case.
@@ -234,3 +235,37 @@ The [offline regression](weather-evidence.test.ts) feeds the original final JSON
 | Heavy rainfall (50 mm; reference 2 mm) | 4/4 accepted | 4/4 accepted unchanged |
 
 Run `pnpm exec vitest run --config examples/vitest.config.ts examples/retail-investigation/weather-evidence.test.ts` from the workspace root. Rejection does not repair an answer, and this replay does not measure whether the revised prompt improves generation. [Prompt assembly](prompts.ts) now supplies the same evidence rule to every strategy; [the host](investigation.ts) supplies the per-run objective, scope, observations or reconciliation, grants, and structured output check. The worked example remains opt-in.
+
+## Held-out evaluation and replay
+
+<!-- Held-out corpus revision, labels, and packets from held-out/v1/corpus.ts. Score axes, denominator, and cost rule from held-out/rubric.ts. Replay command from package.json#scripts.eval:replay. -->
+
+The training fixtures in [evaluation.ts](evaluation.ts) are not held-out evidence. Revision `1` of `retail-investigation-held-out` is a separate five-case corpus (`P118` / `S014`, 10–12 June 2025). [prompts.ts](prompts.ts), [policy.ts](policy.ts), and [scripted-provider.ts](scripted-provider.ts) do not import it. Labels live only in the corpus.
+
+| Case | Label | Records |
+| --- | --- | --- |
+| `shelf-tag` | supported / promotion | Price drop and a weekend campaign; rainfall below the reference rule |
+| `cloudburst` | supported / weather-association | Spike-day rain above 3× the daily reference; stable price; no campaign |
+| `tag-and-rain` | confounded / promotion and weather-association | Both cues on the spike day |
+| `closed-ledger` | insufficient-evidence | Sales only; other sources unavailable |
+| `quiet-week` | insufficient-evidence | Sources available, and none support a finding |
+
+The rubric scores three rates over **every** attempt. Rejects and abstentions stay in the denominator. Abstention is task success only when the label is `insufficient-evidence`.
+
+| Axis | What a pass means |
+| --- | --- |
+| Contract validity | Accepted assessment matches the output contract and citation checks, and observations are the corpus packets |
+| Claim support | Every finding kind is entailed by the observed records. Empty findings pass this axis. Prose is not scored |
+| Task success | Status and finding kinds match the held-out label |
+
+Each attempt records model, prompt revision, calls, usage (null if unreported), and latency. Latency and call totals include rejects. Cost per successful task is reported only when every attempt has usage and integral USD-per-million pricing is supplied. The numerator includes usage from rejects and abstentions; the divisor is successful tasks only. Otherwise the scorecard says cost is unavailable and why.
+
+The checked-in [capture](held-out/v1/capture.json) is recorded output, not a live or scripted run. On that file the gate is 8 attempts, 2 rejects, 2 abstentions, contract 6/8, claim support 5/8, task success 4/8, and no cost. Those three rates disagree on purpose: a partial confounded answer can be a valid supported claim and still miss the task, and an unsupported order-concentration label can pass the contract.
+
+Replay does not call a provider. From the workspace root, after dependencies are installed:
+
+```sh
+pnpm --filter @actor-web/example-retail-investigation eval:replay
+```
+
+That command is the offline CI gate. It fails if the scorecard drifts from [held-out/v1/expected-scorecard.json](held-out/v1/expected-scorecard.json). To score another capture of the same corpus without treating it as the gate, pass `--capture path/to/capture.json`. Add `--input-usd-per-million` and `--output-usd-per-million` only when both prices are known integers. A scripted score, this replay, or a small local-versus-hosted pilot is not broad model-quality evidence.

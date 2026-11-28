@@ -1,0 +1,1202 @@
+{
+  "schemaVersion": 1,
+  "corpus": {
+    "id": "retail-investigation-held-out",
+    "revision": "1"
+  },
+  "pricing": null,
+  "attempts": [
+    {
+      "attemptId": "shelf-tag-ok",
+      "caseId": "shelf-tag",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 3,
+      "usage": {
+        "inputTokens": 1200,
+        "outputTokens": 180
+      },
+      "latencyMs": 1400,
+      "outcome": {
+        "status": "accepted",
+        "assessment": {
+          "status": "supported",
+          "findings": [
+            {
+              "kind": "promotion",
+              "explanation": "A recorded campaign and a lower unit price coincide with the spike. This is not a causal estimate.",
+              "evidence": ["read_sales", "read_promotions"]
+            }
+          ],
+          "limitations": [
+            "Coincidence does not separate the campaign from other unread explanations."
+          ],
+          "nextQuestion": "Did matched stores without the campaign show the same increase?",
+          "causation": "not-established"
+        },
+        "observations": [
+          {
+            "source": "read_sales",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_sales",
+                "id": "shelf-tag-sales-0",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_sales",
+                "id": "shelf-tag-sales-1",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_sales",
+                "id": "shelf-tag-sales-2",
+                "units": 90,
+                "unitPrice": 12,
+                "revenue": 1080,
+                "channel": "store"
+              }
+            ]
+          },
+          {
+            "source": "read_promotions",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_promotions",
+                "id": "shelf-tag-campaign",
+                "campaignId": "C-77",
+                "discountPercent": 30,
+                "audience": "Weekend shoppers"
+              }
+            ]
+          },
+          {
+            "source": "read_weather",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_weather",
+                "id": "shelf-tag-weather-0",
+                "conditions": "Light rain",
+                "precipitationMm": 1,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_weather",
+                "id": "shelf-tag-weather-1",
+                "conditions": "Light rain",
+                "precipitationMm": 1,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_weather",
+                "id": "shelf-tag-weather-2",
+                "conditions": "Light rain",
+                "precipitationMm": 1,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "attemptId": "cloudburst-ok",
+      "caseId": "cloudburst",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 4,
+      "usage": {
+        "inputTokens": 1500,
+        "outputTokens": 200
+      },
+      "latencyMs": 2100,
+      "outcome": {
+        "status": "accepted",
+        "assessment": {
+          "status": "supported",
+          "findings": [
+            {
+              "kind": "weather-association",
+              "explanation": "Spike-day rainfall exceeds three times the supplied daily reference. A demand mechanism is unknown.",
+              "evidence": ["read_sales", "read_weather"]
+            }
+          ],
+          "limitations": ["No campaign was recorded. Comparison suitability is unknown."],
+          "nextQuestion": "Did nearby stores with less rainfall show the same spike?",
+          "causation": "not-established"
+        },
+        "observations": [
+          {
+            "source": "read_sales",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_sales",
+                "id": "cloudburst-sales-0",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_sales",
+                "id": "cloudburst-sales-1",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_sales",
+                "id": "cloudburst-sales-2",
+                "units": 90,
+                "unitPrice": 18,
+                "revenue": 1620,
+                "channel": "store"
+              }
+            ]
+          },
+          {
+            "source": "read_promotions",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": []
+          },
+          {
+            "source": "read_weather",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_weather",
+                "id": "cloudburst-weather-0",
+                "conditions": "Light rain",
+                "precipitationMm": 1,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_weather",
+                "id": "cloudburst-weather-1",
+                "conditions": "Light rain",
+                "precipitationMm": 1,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_weather",
+                "id": "cloudburst-weather-2",
+                "conditions": "Heavy rain",
+                "precipitationMm": 48,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "attemptId": "tag-and-rain-partial",
+      "caseId": "tag-and-rain",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v3-fixed",
+      "calls": 1,
+      "usage": {
+        "inputTokens": 900,
+        "outputTokens": 160
+      },
+      "latencyMs": 800,
+      "outcome": {
+        "status": "accepted",
+        "assessment": {
+          "status": "supported",
+          "findings": [
+            {
+              "kind": "promotion",
+              "explanation": "A recorded campaign and a lower unit price coincide with the spike. This is not a causal estimate.",
+              "evidence": ["read_sales", "read_promotions"]
+            }
+          ],
+          "limitations": [
+            "Coincidence does not separate the campaign from other unread explanations."
+          ],
+          "nextQuestion": "Did matched stores without the campaign show the same increase?",
+          "causation": "not-established"
+        },
+        "observations": [
+          {
+            "source": "read_sales",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_sales",
+                "id": "tag-and-rain-sales-0",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_sales",
+                "id": "tag-and-rain-sales-1",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_sales",
+                "id": "tag-and-rain-sales-2",
+                "units": 90,
+                "unitPrice": 12,
+                "revenue": 1080,
+                "channel": "store"
+              }
+            ]
+          },
+          {
+            "source": "read_promotions",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_promotions",
+                "id": "tag-and-rain-campaign",
+                "campaignId": "C-81",
+                "discountPercent": 15,
+                "audience": "Loyalty members"
+              }
+            ]
+          },
+          {
+            "source": "read_weather",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_weather",
+                "id": "tag-and-rain-weather-0",
+                "conditions": "Light rain",
+                "precipitationMm": 1,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_weather",
+                "id": "tag-and-rain-weather-1",
+                "conditions": "Light rain",
+                "precipitationMm": 1,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_weather",
+                "id": "tag-and-rain-weather-2",
+                "conditions": "Heavy rain",
+                "precipitationMm": 48,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "attemptId": "closed-ledger-abstain",
+      "caseId": "closed-ledger",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v3-rules",
+      "calls": 1,
+      "usage": {
+        "inputTokens": 700,
+        "outputTokens": 120
+      },
+      "latencyMs": 600,
+      "outcome": {
+        "status": "accepted",
+        "assessment": {
+          "status": "insufficient-evidence",
+          "findings": [],
+          "limitations": [
+            "Checked records do not support a finding. Unavailable or unread sources are unknown, not negative evidence."
+          ],
+          "nextQuestion": "Which unavailable source should be restored first?",
+          "causation": "not-established"
+        },
+        "observations": [
+          {
+            "source": "read_sales",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_sales",
+                "id": "closed-ledger-sales-0",
+                "units": 40,
+                "unitPrice": 16,
+                "revenue": 640,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_sales",
+                "id": "closed-ledger-sales-1",
+                "units": 40,
+                "unitPrice": 16,
+                "revenue": 640,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_sales",
+                "id": "closed-ledger-sales-2",
+                "units": 90,
+                "unitPrice": 16,
+                "revenue": 1440,
+                "channel": "store"
+              }
+            ]
+          },
+          {
+            "source": "read_promotions",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "unavailable",
+            "reason": "Records were not retained for the requested period.",
+            "records": []
+          }
+        ]
+      }
+    },
+    {
+      "attemptId": "quiet-week-false-order",
+      "caseId": "quiet-week",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 5,
+      "usage": {
+        "inputTokens": 2000,
+        "outputTokens": 240
+      },
+      "latencyMs": 3200,
+      "outcome": {
+        "status": "accepted",
+        "assessment": {
+          "status": "supported",
+          "findings": [
+            {
+              "kind": "order-concentration",
+              "explanation": "One order accounts for the additional units.",
+              "evidence": ["read_sales", "read_orders"]
+            }
+          ],
+          "limitations": ["The order rows were read. Other explanations were not established."],
+          "nextQuestion": "Which order identifier accounts for the increase?",
+          "causation": "not-established"
+        },
+        "observations": [
+          {
+            "source": "read_sales",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_sales",
+                "id": "quiet-week-sales-0",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_sales",
+                "id": "quiet-week-sales-1",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_sales",
+                "id": "quiet-week-sales-2",
+                "units": 90,
+                "unitPrice": 18,
+                "revenue": 1620,
+                "channel": "store"
+              }
+            ]
+          },
+          {
+            "source": "read_orders",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-10-0",
+                "orderId": "quiet-week-order-2025-06-10-0",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-10-1",
+                "orderId": "quiet-week-order-2025-06-10-1",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-10-2",
+                "orderId": "quiet-week-order-2025-06-10-2",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-10-3",
+                "orderId": "quiet-week-order-2025-06-10-3",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-11-0",
+                "orderId": "quiet-week-order-2025-06-11-0",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-11-1",
+                "orderId": "quiet-week-order-2025-06-11-1",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-11-2",
+                "orderId": "quiet-week-order-2025-06-11-2",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-11-3",
+                "orderId": "quiet-week-order-2025-06-11-3",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-0",
+                "orderId": "quiet-week-order-2025-06-12-0",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-1",
+                "orderId": "quiet-week-order-2025-06-12-1",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-2",
+                "orderId": "quiet-week-order-2025-06-12-2",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-3",
+                "orderId": "quiet-week-order-2025-06-12-3",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-4",
+                "orderId": "quiet-week-order-2025-06-12-4",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-5",
+                "orderId": "quiet-week-order-2025-06-12-5",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-6",
+                "orderId": "quiet-week-order-2025-06-12-6",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-7",
+                "orderId": "quiet-week-order-2025-06-12-7",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-8",
+                "orderId": "quiet-week-order-2025-06-12-8",
+                "units": 10,
+                "cancelled": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "attemptId": "shelf-tag-rejected",
+      "caseId": "shelf-tag",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 2,
+      "usage": {
+        "inputTokens": 800,
+        "outputTokens": 90
+      },
+      "latencyMs": 500,
+      "outcome": {
+        "status": "rejected",
+        "code": "taskMismatch"
+      }
+    },
+    {
+      "attemptId": "cloudburst-rejected",
+      "caseId": "cloudburst",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay"
+      },
+      "promptRevision": "retail-investigation-v4-adaptive",
+      "calls": 1,
+      "usage": null,
+      "latencyMs": 40,
+      "outcome": {
+        "status": "rejected",
+        "code": "LLM_PROVIDER_UNAVAILABLE"
+      }
+    },
+    {
+      "attemptId": "quiet-week-abstain",
+      "caseId": "quiet-week",
+      "model": {
+        "provider": "captured",
+        "model": "fixture-replay-synthesis"
+      },
+      "promptRevision": "retail-synthesis-v2-rule-only",
+      "calls": 1,
+      "usage": {
+        "inputTokens": 640,
+        "outputTokens": 110
+      },
+      "latencyMs": 550,
+      "outcome": {
+        "status": "accepted",
+        "assessment": {
+          "status": "insufficient-evidence",
+          "findings": [],
+          "limitations": [
+            "Checked records do not support a finding. Unavailable or unread sources are unknown, not negative evidence."
+          ],
+          "nextQuestion": "What treated comparison would distinguish a campaign from weather?",
+          "causation": "not-established"
+        },
+        "observations": [
+          {
+            "source": "read_sales",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_sales",
+                "id": "quiet-week-sales-0",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_sales",
+                "id": "quiet-week-sales-1",
+                "units": 40,
+                "unitPrice": 18,
+                "revenue": 720,
+                "channel": "store"
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_sales",
+                "id": "quiet-week-sales-2",
+                "units": 90,
+                "unitPrice": 18,
+                "revenue": 1620,
+                "channel": "store"
+              }
+            ]
+          },
+          {
+            "source": "read_promotions",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": []
+          },
+          {
+            "source": "read_weather",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_weather",
+                "id": "quiet-week-weather-0",
+                "conditions": "Light rain",
+                "precipitationMm": 4,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_weather",
+                "id": "quiet-week-weather-1",
+                "conditions": "Light rain",
+                "precipitationMm": 4,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_weather",
+                "id": "quiet-week-weather-2",
+                "conditions": "Light rain",
+                "precipitationMm": 4,
+                "referenceDailyPrecipitationMm": 4,
+                "referencePeriod": "Synthetic prior 30 days",
+                "temperatureC": 21
+              }
+            ]
+          },
+          {
+            "source": "read_orders",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-10-0",
+                "orderId": "quiet-week-order-2025-06-10-0",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-10-1",
+                "orderId": "quiet-week-order-2025-06-10-1",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-10-2",
+                "orderId": "quiet-week-order-2025-06-10-2",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-10-3",
+                "orderId": "quiet-week-order-2025-06-10-3",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-11-0",
+                "orderId": "quiet-week-order-2025-06-11-0",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-11-1",
+                "orderId": "quiet-week-order-2025-06-11-1",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-11-2",
+                "orderId": "quiet-week-order-2025-06-11-2",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-11-3",
+                "orderId": "quiet-week-order-2025-06-11-3",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-0",
+                "orderId": "quiet-week-order-2025-06-12-0",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-1",
+                "orderId": "quiet-week-order-2025-06-12-1",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-2",
+                "orderId": "quiet-week-order-2025-06-12-2",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-3",
+                "orderId": "quiet-week-order-2025-06-12-3",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-4",
+                "orderId": "quiet-week-order-2025-06-12-4",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-5",
+                "orderId": "quiet-week-order-2025-06-12-5",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-6",
+                "orderId": "quiet-week-order-2025-06-12-6",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-7",
+                "orderId": "quiet-week-order-2025-06-12-7",
+                "units": 10,
+                "cancelled": false
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_orders",
+                "id": "quiet-week-order-2025-06-12-8",
+                "orderId": "quiet-week-order-2025-06-12-8",
+                "units": 10,
+                "cancelled": false
+              }
+            ]
+          },
+          {
+            "source": "read_inventory",
+            "scope": {
+              "productId": "P118",
+              "storeId": "S014",
+              "startDate": "2025-06-10",
+              "endDate": "2025-06-12"
+            },
+            "availability": "available",
+            "reason": null,
+            "records": [
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-10",
+                "kind": "read_inventory",
+                "id": "quiet-week-inventory-0",
+                "closingUnits": 200,
+                "receivedUnits": 40,
+                "stockoutHours": 0
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-11",
+                "kind": "read_inventory",
+                "id": "quiet-week-inventory-1",
+                "closingUnits": 200,
+                "receivedUnits": 40,
+                "stockoutHours": 0
+              },
+              {
+                "productId": "P118",
+                "storeId": "S014",
+                "date": "2025-06-12",
+                "kind": "read_inventory",
+                "id": "quiet-week-inventory-2",
+                "closingUnits": 200,
+                "receivedUnits": 90,
+                "stockoutHours": 0
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

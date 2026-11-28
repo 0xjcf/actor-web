@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit --module node16 --target es2022 --strict --skipLibCheck demo.ts && tsup demo.ts --format esm --platform node --out-dir dist",
+    "build": "tsc --noEmit --module node16 --target es2022 --strict --skipLibCheck demo.ts held-out/replay.ts held-out/v1/capture.ts && tsup demo.ts held-out/replay.ts --format esm --platform node --out-dir dist",
     "demo": "pnpm build && node dist/demo.js",
     "evaluate": "pnpm build && node dist/demo.js --compare",
+    "eval:replay": "pnpm build && node dist/held-out/replay.js",
     "live": "pnpm build && node --env-file=../../.env.local dist/demo.js --live",
     "evaluate:live": "pnpm build && node --env-file=../../.env.local dist/demo.js --compare --live"
   },

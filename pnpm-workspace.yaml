@@ -1,9 +1,12 @@
 packages:
   - 'packages/*'
   - 'docs/site'
+  - 'examples/policy-retrieval'
+  - 'examples/policy-retrieval-lab'
   - 'examples/portable-specialist'
   - 'examples/retail-analyst'
   - 'examples/retail-investigation'
+  - 'examples/support-capstone'
 
 onlyBuiltDependencies:
   - '@biomejs/biome'
