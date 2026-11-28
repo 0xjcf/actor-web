@@ -3,9 +3,11 @@ import { parse } from '@actor-web/runtime';
 import { createActorReadModelSource } from '@actor-web/runtime/browser';
 import { expect, test, vi } from 'vitest';
 import { matchesCandidateBytes, reviewHandoff } from './check-protocol.js';
-import { expectOk, roles } from './definitions.js';
-import { allocateDemoTeams, publishDemoDefinitions } from './scenario.js';
-import { scriptedReview } from './stages.js';
+import { expectOk, registerDefaults, roles } from './definitions.js';
+import { allocateDemoTeams, checkout, publishDemoDefinitions } from './scenario.js';
+import { stageSessions } from './stage-sessions.js';
+import { buildLabel, planLabel, scriptedReview } from './stages.js';
+import { openAttempt } from './team-attempt.js';
 import { type StageProgress, startTeams } from './teams.js';
 
 const local = { workspaceId: 'checkout-workspace', executorId: 'local', executorGeneration: 2 };
@@ -93,11 +95,86 @@ test.each([0, 1] as const)(
       });
       expect(duplicate.ok).toBe(false);
       expect(createActorReadModelSource(owner).snapshot().phase).toBe('reviewReady');
+
+      const document = completed.report.stages.at(-1);
+      const plan = completed.report.stages[0];
+      if (!document || !plan) throw new Error('Expected Plan and Document records');
+      document.fact = plan.fact;
+      expect(attempt.readStages()).toEqual({ reviewSessions: 1, documented: true });
+      completed.report.stages.length = 0;
+      expect(attempt.readStages()).toEqual({ reviewSessions: 1, documented: true });
     } finally {
       await app.stop();
     }
   }
 );
+
+test.each(['STAGE_FAILED', 'STAGE_TIMEOUT'] as const)(
+  'Test setup ending in %s closes the attempt without blocking its peer',
+  async (reason) => {
+    let releaseTest = () => {};
+    const delayedTest = new Promise<void>((resolve) => {
+      releaseTest = resolve;
+    });
+    const events: StageProgress[] = [];
+    const app = await startTeams({
+      observeStage: (event) => events.push(event),
+      async paceStage(role, task) {
+        if (role !== 'test' || task.taskId !== checkout.id) return;
+        if (reason === 'STAGE_FAILED') throw new Error('Test setup failed');
+        await delayedTest;
+      },
+    });
+    try {
+      const baseline = (await app.system.listActors()).sort();
+      const [failed, peer] = await allocateDemoTeams(app, publishDemoDefinitions(app.registry));
+      const [attempt, report] = await Promise.all([
+        app.beginAttempt(failed.address, local),
+        app.runTeam(peer.address),
+      ]);
+      expect(attempt).toEqual({ ok: false, reason });
+      expect(expectOk(report).stages.map((stage) => stage.role)).toEqual(roles);
+      expect(await app.beginAttempt(failed.address, local)).toEqual({
+        ok: false,
+        reason: 'NOT_A_READY_TEAM',
+      });
+      expect((await app.system.listActors()).sort()).toEqual(baseline);
+
+      // A late local reply cannot add evidence or start Review.
+      releaseTest();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const checkoutEvents = events.filter((event) => event.taskId === checkout.id);
+      expect(checkoutEvents.filter((event) => event.role === 'test')).toMatchObject([
+        { status: 'running' },
+        { status: 'refused', reason },
+      ]);
+      expect(checkoutEvents.map((event) => event.role)).not.toContain('review');
+    } finally {
+      releaseTest();
+      await app.stop();
+    }
+  }
+);
+
+test('a failed attempt checkpoint releases the check owner before returning the error', async () => {
+  const app = await startTeams();
+  try {
+    const baseline = (await app.system.listActors()).sort();
+    const assignment = expectOk(app.registry.pin(checkout, registerDefaults(app.registry)));
+    const id = 'checkpoint-test';
+    const sessions = stageSessions(app.system, assignment, id, () => {});
+    const candidate = buildLabel(planLabel(checkout), 'candidate', false);
+    const failure = new Error('Could not save attempt');
+    await expect(
+      openAttempt(app.system, sessions, id, checkout, candidate, local, () => {
+        throw failure;
+      })
+    ).rejects.toBe(failure);
+    expect((await app.system.listActors()).sort()).toEqual(baseline);
+  } finally {
+    await app.stop();
+  }
+});
 
 test('a matching failed check stops even if a later receipt claims a pass', async () => {
   const review = vi.fn(scriptedReview);
