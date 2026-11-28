@@ -62,6 +62,13 @@ input {
   gap: 16px;
 }
 
+.example-lessons {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding-inline-start: 32px;
+}
+
 .example-link {
   display: grid;
   gap: 6px;

@@ -76,5 +76,7 @@ const counter = defineBehavior<CounterMessage>()
 
 - [Subscriptions & events](/concepts/subscriptions-and-events) — let another
   actor react to `COUNT_CHANGED`.
-- More to come: wiring a topology, running a local runtime, and consuming an
-  actor from a UI.
+- [Topology and local runtime](/getting-started/topology-and-runtime) — wire
+  behaviors into a runnable application.
+- [Examples gallery](/guides/examples-gallery) — continue from two actors
+  to model calls, tools, evaluation, and recovery.

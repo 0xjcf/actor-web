@@ -1,4 +1,5 @@
 import { bindSpec, trackResult } from './bound-spec.js';
+import type { AgentValidationCheckReporter } from './trace.js';
 
 type ExampleJson =
   | null
@@ -50,7 +51,8 @@ export interface FocusedAgent<Content, Task, Purpose extends string = string>
 /** Can also validate text already produced by a session, without starting another run. */
 export interface AgentOutput<Content, Task> {
   readonly instructions?: string;
-  readonly parse: (raw: string, task: Task) => Content;
+  /** The host may supply a reporter for non-sensitive validation diagnostics. */
+  readonly parse: (raw: string, task: Task, reportCheck?: AgentValidationCheckReporter) => Content;
 }
 
 export type AgentSpec<Content, Task, Purpose extends string = string> = AgentMethod<Purpose> &

@@ -30,16 +30,17 @@ npm install @actor-web/runtime
 import { createActorSystem, defineBehavior } from '@actor-web/runtime';
 
 // Define an actor with the unified API
-const counterActor = defineBehavior<{ type: 'INCREMENT' | 'GET_COUNT' }>()
+type CounterMessage = { type: 'INCREMENT'; timestamp: number } | { type: 'GET_COUNT' };
+const counterActor = defineBehavior<CounterMessage>()
   .withContext({ count: 0 })
   .onMessage(({ message, actor }) => {
     const { count } = actor.getSnapshot().context;
-    
+
     switch (message.type) {
       case 'INCREMENT':
         return {
           context: { count: count + 1 },
-          emit: [{ type: 'COUNT_CHANGED', newValue: count + 1 }]
+          emit: [{ type: 'COUNT_CHANGED', newValue: count + 1, timestamp: message.timestamp }],
         };
         
       case 'GET_COUNT':
@@ -50,13 +51,15 @@ const counterActor = defineBehavior<{ type: 'INCREMENT' | 'GET_COUNT' }>()
 
 // Create and use the actor system
 const system = await createActorSystem({ nodeAddress: 'localhost:0' });
-await system.start();
-
-const counter = await system.spawn(counterActor, { id: 'counter-1' });
-
-await counter.send({ type: 'INCREMENT' });
-const { count } = await counter.ask({ type: 'GET_COUNT' });
-console.log(count); // 1
+try {
+  await system.start();
+  const counter = await system.spawn(counterActor, { id: 'counter-1' });
+  await counter.send({ type: 'INCREMENT', timestamp: Date.now() });
+  const { count } = await counter.ask<{ count: number }>({ type: 'GET_COUNT' });
+  console.log(count); // 1
+} finally {
+  await system.stop();
+}
 ```
 
 ## ReAct system prompts for agent runners
@@ -88,6 +91,17 @@ Keep enforcement in the runner, not the prompt: this example grants two tools
 and allows at most one call per batch, two tool attempts, and three model turns.
 From the workspace root, run `pnpm examples:logistics:prompt` to preview the
 outgoing system message, assignment, and tool descriptions without a live model.
+
+For retrieval-augmented generation, the [support policy example](./examples/policy-retrieval/README.md)
+filters documents by role, store, and effective date before ranking, then checks cited
+review recommendations against the retrieved evidence. Run `pnpm examples:policy-retrieval`.
+
+## Examples gallery
+
+Follow the [examples guide](./docs/site/guides/examples-gallery.md) from actor
+messages and a single model call through tool grants, business gates, evaluation,
+and recovery. Run `pnpm examples:dev:local` to open the
+[local gallery](http://127.0.0.1:4173/).
 
 ## 📖 Current Runtime Docs
 
@@ -180,7 +194,7 @@ Built-in utilities for deterministic testing:
 system.enableTestMode();
 
 // Send messages - processed immediately!
-await actor.send({ type: 'INCREMENT' });
+await actor.send({ type: 'INCREMENT', timestamp: 1 });
 
 // Or wait for all actors to process messages
 await system.flush();
@@ -247,6 +261,8 @@ const trafficLightActor = defineBehavior<{ type: 'TIMER' | 'EMERGENCY' }>()
 ### Ask Pattern (Request/Response)
 
 ```typescript
+import { createActorSystem, defineBehavior } from '@actor-web/runtime';
+
 // IMPORTANT: External resources (DB, APIs) must be wrapped in dedicated actors
 // This maintains actor isolation and enables location transparency
 
@@ -338,42 +354,41 @@ const databaseActor = defineBehavior<
   });
 
 // Usage: Database operations through actor messages
+type QueryReply =
+  | { error: string }
+  | { rows: { id: number; name: string }[]; rowCount: number };
+
 const system = await createActorSystem({ nodeAddress: 'localhost:0' });
-await system.start();
+try {
+  await system.start();
+  const dbActor = await system.spawn(databaseActor, { id: 'database' });
 
-const dbActor = await system.spawn(databaseActor, { id: 'database' });
+  // Initialize the database connection
+  await dbActor.send({
+    type: 'INIT_POOL',
+    config: { host: 'localhost', database: 'myapp', max: 20 },
+  });
 
-// Initialize the database connection
-await dbActor.send({ 
-  type: 'INIT_POOL',
-  config: { 
-    host: 'localhost',
-    database: 'myapp',
-    max: 20 
+  const queryResult = await dbActor.ask<QueryReply>({
+    type: 'QUERY',
+    sql: 'SELECT * FROM users WHERE active = $1',
+    params: [true],
+  });
+  if ('error' in queryResult) {
+    console.error('Query failed:', queryResult.error);
+  } else {
+    console.log('Active users:', queryResult.rows);
   }
-});
 
-// Query data using ask pattern
-const queryResult = await dbActor.ask({ 
-  type: 'QUERY', 
-  sql: 'SELECT * FROM users WHERE active = $1',
-  params: [true]
-});
-
-if ('error' in queryResult) {
-  console.error('Query failed:', queryResult.error);
-} else {
-  console.log('Active users:', queryResult.rows);
+  const newUser = await dbActor.ask({
+    type: 'INSERT',
+    table: 'users',
+    data: { name: 'Charlie', email: 'charlie@example.com' },
+  });
+  console.log('Created user:', newUser);
+} finally {
+  await system.stop();
 }
-
-// Insert data
-const newUser = await dbActor.ask({
-  type: 'INSERT',
-  table: 'users',
-  data: { name: 'Charlie', email: 'charlie@example.com' }
-});
-
-console.log('Created user:', newUser);
 ```
 
 ## 📦 Packages
@@ -447,30 +462,43 @@ const actor = defineBehavior()
 
 ## 🧪 Testing
 
+Reuse `counterActor` from Quick Start in this Vitest test. The fixed timestamp
+keeps the fixture deterministic and lets the legacy event collector recognize
+the emitted message.
+
 ```typescript
-import { createActorSystem, createEventCollectorBehavior } from '@actor-web/runtime';
+import {
+  createActorSystem,
+  createEventCollectorBehavior,
+  type EventCollectorResponse,
+} from '@actor-web/runtime';
+import { describe, expect, it } from 'vitest';
 
 describe('Counter Actor', () => {
   it('should increment and emit events', async () => {
-    const system = await createActorSystem();
-    system.enableTestMode(); // Synchronous processing
-    
-    const counter = await system.spawn(counterActor);
-    const collector = await system.spawn(createEventCollectorBehavior());
-    
-    await system.subscribe(counter, {
-      subscriber: collector,
-      events: ['COUNT_CHANGED']
-    });
-    
-    await counter.send({ type: 'INCREMENT' });
-    
-    const events = await collector.ask({ type: 'GET_EVENTS' });
-    expect(events.collectedEvents).toHaveLength(1);
-    expect(events.collectedEvents[0]).toMatchObject({
-      type: 'COUNT_CHANGED',
-      newValue: 1
-    });
+    const system = await createActorSystem({ nodeAddress: 'localhost:0' });
+    try {
+      await system.start();
+      system.enableTestMode();
+      const counter = await system.spawn(counterActor);
+      const collector = await system.spawn(createEventCollectorBehavior());
+      await system.subscribe(counter, {
+        subscriber: collector,
+        events: ['COUNT_CHANGED'],
+      });
+
+      await counter.send({ type: 'INCREMENT', timestamp: 1 });
+      await system.flush();
+
+      const events = await collector.ask<EventCollectorResponse>({ type: 'GET_EVENTS' });
+      expect(events.collectedEvents).toHaveLength(1);
+      expect(events.collectedEvents[0]).toMatchObject({
+        type: 'COUNT_CHANGED',
+        newValue: 1,
+      });
+    } finally {
+      await system.stop();
+    }
   });
 });
 ```

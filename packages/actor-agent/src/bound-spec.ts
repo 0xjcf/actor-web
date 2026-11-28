@@ -1,4 +1,4 @@
-import type { AgentContext, AgentRunRequest, AgentSpec } from './portable.js';
+import type { AgentContext, AgentOutput, AgentRunRequest, AgentSpec } from './portable.js';
 
 /** Private binding shared by the portable and built-in factories. */
 export function bindSpec<Content, Task extends object, Purpose extends string>(
@@ -10,9 +10,12 @@ export function bindSpec<Content, Task extends object, Purpose extends string>(
     tools,
     systemPrompt: output?.instructions ? `${systemPrompt}\n${output.instructions}` : systemPrompt,
   };
+  const parseOutput: AgentOutput<Content, Task>['parse'] = output
+    ? output.parse.bind(output)
+    : spec.parse;
   return {
     method,
-    parse: output ? output.parse.bind(output) : spec.parse,
+    parse: output ? parseOutput : (raw: string, task: Task) => parseOutput(raw, task),
     request({ signal, ...assignment }: AgentContext<Task>): AgentRunRequest<Task, Purpose> {
       // TypeScript cannot reconstruct Task after removing the reserved signal.
       return { ...method, task: assignment as Task, signal };

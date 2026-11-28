@@ -148,6 +148,14 @@ export interface AgentTraceFailure {
   readonly code: string;
 }
 
+/** Host-owned diagnostic identifiers only, never candidate data or exception text. */
+export type AgentTraceValidationCheck = { readonly id: string } & (
+  | { readonly outcome: 'passed' }
+  | { readonly outcome: 'failed' | 'skipped'; readonly code: string }
+);
+
+export type AgentValidationCheckReporter = (check: AgentTraceValidationCheck) => void;
+
 /**
  * Canonical agent diagnostic facts. Applications retain their own business
  * events and evaluator records; this map does not confer execution authority.
@@ -195,6 +203,8 @@ export type AgentTraceEventMap = {
   'output.validated': {
     readonly modelCallId: string;
     readonly validator: { readonly id: string; readonly revision: string };
+    /** Ordered checks reported by the host parser. Absence means no check details were recorded. */
+    readonly checks?: readonly AgentTraceValidationCheck[];
   } & (
     | { readonly outcome: 'passed'; readonly output: AgentTraceCapture<JsonValue> }
     | { readonly outcome: 'failed'; readonly failure: AgentTraceFailure }

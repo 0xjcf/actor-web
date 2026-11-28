@@ -69,8 +69,9 @@ built-in durable storage.
   `modelCallId` and `toolCallId`, never by tool name. Execution attempts carry an
   `attempt` number.
 - `output.validated` identifies the validator and revision, with either a passed
-  parsed output or a failed code. Raw final candidate text remains in the model
-  response. Validation is not a quality score or workflow acceptance.
+  parsed output or a failed code. Optional `checks` record individual host
+  outcomes in order. Raw final candidate text remains in the model response.
+  Validation is not a quality score or workflow acceptance.
 - `run.completed`, `run.failed`, and `run.cancelled` describe raw runner execution,
   not whether an evaluator considers the answer correct. `run.completed` carries
   raw text and precedes host validation; an invalid final answer can have
@@ -170,6 +171,28 @@ trace metadata, not another parser or a switch that enables evidence collection.
 Without an evidence binding, the result is still parsed, but no validation receipt
 is recorded. Raw runner handles still support `handle.validateOutput(parse, { id, revision })`
 when the host chooses its parser after starting the assignment.
+
+An evidence-bound agent passes an optional check reporter to
+`spec.output.parse(raw, task, reportCheck)`. If you select the parser on a raw
+handle, use the object form to receive the reporter:
+
+```ts
+await handle.validateOutput({
+  id: 'source-review',
+  revision: '1',
+  parse: (raw, reportCheck) => reviewOutput.parse(raw, assignment, reportCheck),
+});
+```
+
+The reporter accepts `{ id, outcome }` for a pass and `{ id, outcome, code }`
+for a failure or skip. Use stable, non-sensitive tokens rather than data or
+exception messages. Enabled traces, including metadata-only traces, retain up
+to 32 distinct check IDs per validation. Invalid, duplicate, and excess reports
+mark the trace incomplete without changing the parser's result. An absent
+`checks` field means no details were retained, not that checks passed or were
+skipped. Parsers must enforce the same rules without a reporter or retained
+events. An eval can score the verdict against independent expectations or
+record a separate replay under a different validator revision.
 
 Limits default to 256 events, 1 MiB total compact event JSON, and 64 KiB per
 content field (`maxEvents`, `maxBytes`, `maxContentBytes`). A full event buffer
@@ -475,6 +498,10 @@ imports Zod.
 Use a synchronous, JSON-representable schema. Its input schema supplies response
 instructions once at construction; after JSON and schema validation, an optional
 `check` receives the typed content and the assignment. Return a reason to reject.
+For separately identified rules, supply ordered `checks: [{ id, code, check }]`.
+When `parse(raw, task, reportCheck)` receives a reporter, it records JSON parsing,
+schema validation, and each configured check; later checks are marked skipped
+after the first failure. Schema constraints are reported as one schema result.
 
 ```ts
 import { createAgent, type AgentRunner } from '@actor-web/agent/portable';
@@ -522,6 +549,67 @@ unchanged. No implicit retry, repair, or phase transition occurs.
 For a non-JSON protocol use `parse(raw, task)` **instead of** `output`, or pass
 `output: { parse: existingParser }` to reuse the decoder separately. No schema
 instructions are appended in either case unless an output supplies `instructions`.
+
+### Gate a prompt chain
+
+<!-- Stage contracts and handoff from ../../examples/portable-specialist/gated-chain.ts; demo command from ../../examples/portable-specialist/package.json#scripts. -->
+
+The [gated prompt chain](../../examples/portable-specialist/gated-chain.ts)
+runs two fresh, tool-free sessions. The first validates JSON and checks that
+the quote occurs in the assigned document revision. Only the parsed quote and
+its identity go to the second session. The second must return a nonempty
+explanation and preserve the accepted quote and revision. These checks do not
+prove that the explanation is accurate.
+
+The host returns `rejected` with the failing stage and validation code, or
+`failed` for runner errors. It never calls the next stage after rejection.
+This is a host-owned handoff, not a global runner policy.
+
+<!-- Root gated-chain example aliases from ../../package.json#scripts. -->
+
+After building the workspace runtime and agent packages as shown above, run
+`pnpm examples:gated-chain`. The scripted provider demonstrates a successful
+two-call chain and a rejected first output that uses just one call. No live
+model is required.
+
+<!-- Live flags, endpoint, and model selection from ../../examples/portable-specialist/gated-chain-demo.ts; environment loading from ../../examples/portable-specialist/package.json#scripts. -->
+
+For a live run, reuse `OPENAI_API_KEY` in the root `.env.local`, as with
+the [retail analyst](../../examples/retail-analyst/README.md#run):
+
+```sh
+pnpm examples:gated-chain:live
+```
+
+The default is OpenAI Chat Completions with `gpt-4.1-mini`.
+`OPENAI_ANALYST_MODEL` overrides the model. Codex model IDs such as
+`gpt-5.3-codex` automatically use the Responses API; add `--responses` to
+select that API explicitly for other model IDs. This uses an OpenAI API
+key with access to the selected model, not a Codex CLI login.
+If the key is already exported, `pnpm examples:gated-chain --live` also
+works without an environment file.
+
+Live mode sends one synthetic assignment and makes at most two paid API
+calls, with no retries. A rejection or runner failure exits nonzero.
+
+<!-- Evaluation capture and validator IDs from ../../examples/portable-specialist/gated-chain.ts; CLI trace sink and switches from ../../examples/portable-specialist/gated-chain-demo.ts; labels from src/terminal.ts. -->
+
+Both modes show the shared terminal trace on stderr, separately from the JSON
+results on stdout. Look for `MODEL INPUT` → `FINAL CANDIDATE` → `VALIDATION`.
+The candidate is the model's action; the observation is the host's actual
+versioned gate verdict (`gated-chain.extract` or `gated-chain.explain`).
+`CHECK` lines show JSON, schema, and the individual provenance checks.
+There are no tool observations in this example. Successful extraction starts
+an `:explain` run with the same chain ID; `EXPLAIN SKIPPED` means the chain
+stopped before it could make a second model call.
+Use `--no-trace` to turn off content capture and terminal traces.
+When piping the JSON Lines output, use `pnpm --silent examples:gated-chain --no-trace`
+to suppress pnpm's script banners.
+
+With a compatible reasoning model on the Responses API, use
+`pnpm examples:gated-chain:live --reasoning-summary` to request a native
+summary. The reporter displays it only if the provider returns it. It is
+not hidden chain-of-thought and is not forwarded into the next prompt.
 
 ## LLM provider
 

@@ -44,12 +44,18 @@ import {
   traceFailureCode,
   traceMessage,
   traceUsage,
+  traceValidationCheck,
 } from './runner-trace.js';
 import type {
   AgentRunTraceSnapshot,
   AgentTraceConfiguration,
   AgentTraceEventMap,
+  AgentTraceValidationCheck,
+  AgentValidationCheckReporter,
 } from './trace.js';
+
+type ValidatorIdentity = AgentTraceEventMap['output.validated']['validator'];
+const defaultValidator: ValidatorIdentity = { id: 'host-output', revision: 'unversioned' };
 
 export interface AgentToolHandler<Task> {
   readonly name: string;
@@ -160,7 +166,7 @@ export type CreateAgentOptions<Content, Task extends object, Purpose extends str
 > & {
   readonly spec: AgentSpec<Content, Task, Purpose>;
   /** Trace identity of the spec parser on evidence-bound starts; does not enable tracing. */
-  readonly validator?: AgentTraceEventMap['output.validated']['validator'];
+  readonly validator?: ValidatorIdentity;
 };
 
 /** Bind one spec and parser. Each start returns a typed handle for one assignment. */
@@ -174,22 +180,23 @@ export function createAgent<Content, Task extends object, Purpose extends string
 } {
   const runner = createAgentRunner(options);
   const { method, request: makeRequest, parse: parseOutput } = bindSpec(options.spec);
-  const validator = options.validator && {
-    id: options.validator.id,
-    revision: options.validator.revision,
-  };
+  const validator = options.validator
+    ? { id: options.validator.id, revision: options.validator.revision }
+    : defaultValidator;
   return {
     ...method,
     start(context, evidence) {
       const request = makeRequest(context);
       const observed = evidence === undefined ? undefined : runner.start(request, evidence);
       const handle = observed ?? runner.start(request);
-      const parse = (raw: string) => parseOutput(raw, request.task);
       const validated = observed
-        ? observed.validateOutput(parse, validator)
+        ? observed.validateOutput({
+            ...validator,
+            parse: (raw, reportCheck) => parseOutput(raw, request.task, reportCheck),
+          })
         : handle.result.then((raw) => {
             request.signal.throwIfAborted();
-            return parse(raw);
+            return parseOutput(raw, request.task);
           });
       return {
         result: trackResult(
@@ -238,14 +245,25 @@ export interface AgentRunEvidenceSnapshot {
   readonly truncated: boolean;
 }
 
+export interface AgentOutputValidation<Content> extends ValidatorIdentity {
+  /** Report at most 32 distinct, non-sensitive check IDs and outcomes. */
+  readonly parse: (
+    raw: string,
+    reportCheck: AgentValidationCheckReporter
+  ) => Content | Promise<Content>;
+}
+
 export interface ObservedAgentRunHandle extends AgentRunHandle {
   /** A detached snapshot, or undefined if this invocation has no recorded local session attempt. */
   readonly readEvidence: () => AgentRunEvidenceSnapshot | undefined;
   /** Runs one host parser on this invocation's result. Validation is not workflow acceptance. */
-  readonly validateOutput: <Content>(
-    parse: (raw: string) => Content | Promise<Content>,
-    validator?: AgentTraceEventMap['output.validated']['validator']
-  ) => Promise<Content>;
+  readonly validateOutput: {
+    <Content>(
+      parse: (raw: string) => Content | Promise<Content>,
+      validator?: ValidatorIdentity
+    ): Promise<Content>;
+    <Content>(validator: AgentOutputValidation<Content>): Promise<Content>;
+  };
 }
 
 export interface InProcessAgentRunner<Task, Purpose extends string = string>
@@ -1519,7 +1537,10 @@ export function createAgentRunner<Task, Purpose extends string>(
       readTrace,
       readCounts,
       readEvidence: () => evidence.read(),
-      async validateOutput(parse, validator = { id: 'host-output', revision: 'unversioned' }) {
+      async validateOutput<Content>(
+        input: ((raw: string) => Content | Promise<Content>) | AgentOutputValidation<Content>,
+        validator = defaultValidator
+      ): Promise<Content> {
         if (requested) {
           throw new AgentRunnerError(
             'VALIDATION_ALREADY_REQUESTED',
@@ -1530,24 +1551,44 @@ export function createAgentRunner<Task, Purpose extends string>(
         const raw = await result;
         const signal = observation.signal;
         signal?.throwIfAborted();
+        const checks: AgentTraceValidationCheck[] = [];
+        let collecting = trace !== undefined;
+        const reportCheck: AgentValidationCheckReporter = (reported) => {
+          if (!collecting || !trace) return;
+          const check = traceValidationCheck(reported);
+          if (!check || checks.length >= 32 || checks.some(({ id }) => id === check.id)) {
+            trace.captureFailed();
+            return;
+          }
+          checks.push(check);
+        };
+        const identity =
+          typeof input === 'function' ? validator : { id: input.id, revision: input.revision };
+        const checkFacts = () => (checks.length ? { checks } : {});
         try {
-          const content = await parse(raw);
+          // Do not pass the reporter to legacy parsers such as JSON.parse.
+          const content =
+            typeof input === 'function' ? await input(raw) : await input.parse(raw, reportCheck);
+          collecting = false;
           signal?.throwIfAborted();
           evidence.validation('passed');
           trace?.emit({
             type: 'output.validated',
             modelCallId: trace.modelCall.modelCallId,
-            validator,
+            validator: identity,
+            ...checkFacts(),
             outcome: 'passed',
             output: trace.capture('output', content as JsonValue),
           });
           return content;
         } catch (cause) {
+          collecting = false;
           evidence.validation(signal?.aborted ? 'interrupted' : 'failed');
           trace?.emit({
             type: 'output.validated',
             modelCallId: trace.modelCall.modelCallId,
-            validator,
+            validator: identity,
+            ...checkFacts(),
             outcome: 'failed',
             failure: {
               code: traceFailureCode(cause, signal?.aborted ? 'RUN_ABORTED' : 'OUTPUT_INVALID'),
