@@ -98,6 +98,41 @@ describe('portable specialist example', () => {
     expect(provider).toHaveBeenCalledTimes(2);
   });
 
+  it('rejects an exact citation without a read in the current run', async () => {
+    const citation = { path, excerpt: source };
+    const final = reply(JSON.stringify(citation));
+    const reader = vi
+      .fn<ActorAgentLlmProvider>()
+      .mockReturnValueOnce(requestTool())
+      .mockReturnValueOnce(final);
+    await expect(startSourceReview(assignment, { provider: reader }).result).resolves.toEqual(
+      citation
+    );
+
+    const provider = vi.fn<ActorAgentLlmProvider>().mockReturnValueOnce(final);
+    const onTool = vi.fn();
+    await expect(startSourceReview(assignment, { provider, onTool }).result).rejects.toMatchObject({
+      name: 'AgentOutputError',
+      code: 'taskMismatch',
+    });
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(onTool).not.toHaveBeenCalled();
+  });
+
+  it('rejects citing an unread path even if its text matches the observed excerpt', async () => {
+    const unread = 'src/unread.ts';
+    const provider = vi
+      .fn<ActorAgentLlmProvider>()
+      .mockReturnValueOnce(requestTool())
+      .mockReturnValueOnce(reply(JSON.stringify({ path: unread, excerpt: source })));
+    await expect(
+      startSourceReview(
+        { ...assignment, files: [...assignment.files, { path: unread, source }] },
+        { provider }
+      ).result
+    ).rejects.toMatchObject({ name: 'AgentOutputError', code: 'taskMismatch' });
+  });
+
   it('records actual citation verdicts without exposing source, findings, or diagnostics', async () => {
     const script = (excerpt: string) =>
       vi

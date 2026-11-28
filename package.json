@@ -73,10 +73,14 @@
     "examples:analyst:live": "pnpm --filter @actor-web/example-retail-analyst live",
     "examples:investigation": "pnpm --filter @actor-web/example-retail-investigation demo",
     "examples:investigation:evaluate": "pnpm --filter @actor-web/example-retail-investigation evaluate",
+    "examples:investigation:replay": "pnpm --filter @actor-web/example-retail-investigation eval:replay",
     "examples:gated-chain": "pnpm --filter @actor-web/example-portable-specialist demo:gate",
     "examples:gated-chain:live": "pnpm --filter @actor-web/example-portable-specialist demo:gate:live",
     "examples:policy-retrieval": "pnpm --filter @actor-web/example-policy-retrieval demo",
-    "examples:policy-retrieval:live": "pnpm --filter @actor-web/example-policy-retrieval live"
+    "examples:policy-retrieval:live": "pnpm --filter @actor-web/example-policy-retrieval live",
+    "examples:policy-retrieval-lab": "pnpm --filter @actor-web/example-policy-retrieval-lab evaluate",
+    "examples:support-capstone": "pnpm --filter @actor-web/example-support-capstone demo",
+    "examples:support-capstone:faults": "pnpm --filter @actor-web/example-support-capstone faults"
   },
   "keywords": [
     "actor-model",

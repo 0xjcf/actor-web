@@ -1,0 +1,11 @@
+{
+  "name": "@actor-web/example-support-capstone",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "demo": "pnpm build && node dist/demo.js",
+    "faults": "pnpm build && node dist/demo.js --faults"
+  }
+}

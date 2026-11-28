@@ -20,7 +20,20 @@ with `reset`, or the `./portable`, `./runner` and `./zod` entry points.
 
 ## Public API
 
-<!-- Public exports from src/index.ts, src/portable.ts, and src/runner.ts. -->
+For an application that runs one typed assignment, start with
+[`createAgent({ spec, ...options })`](#in-process-agent-runner) from
+`@actor-web/agent/runner` and await `agent.start(context).result`. The handle
+lets hosts opt into diagnostics and evidence without a second execution method.
+Use `@actor-web/agent/zod` for optional `structured()` output and `defineTool()`
+contracts; neither is required to write a spec.
+
+Use `@actor-web/agent/portable` when providing a custom backend. Its
+`AgentRunner.run(request)` returns raw text to the binding, not to the bound
+agent's caller. Use the raw `createAgentRunner`, the observation journal, or
+trace serialization/reporting only when implementing host or evaluation policy.
+If a long-lived actor owns the interaction, use the root agent loop instead.
+
+<!-- Public exports from src/index.ts, src/portable.ts, src/runner.ts, src/terminal.ts, and src/zod.ts. -->
 
 | Export | Use for |
 | --- | --- |
@@ -39,8 +52,9 @@ with `reset`, or the `./portable`, `./runner` and `./zod` entry points.
 | `AgentSpec<Content, Task, Purpose>` from `@actor-web/agent/portable` | Purpose, instructions, requested tools, and output contract |
 | `createAgent({ spec, ...options })`, `CreateAgentOptions` from `@actor-web/agent/runner` | Typed agent with a built-in fresh-session runner |
 | `createAgent(runner, spec)` from `@actor-web/agent/portable` | Portable binding for a custom runner |
-| `createAgentRunner(options)` from `@actor-web/agent/runner` | Local runner implementing the portable `AgentRunner` contract |
+| `createAgentRunner(options)` from `@actor-web/agent/runner` | Advanced host API for raw output or choosing a parser per invocation |
 | `createRunObservations<Key, Value>()` from `@actor-web/agent/runner` | Per-assignment journal of attempted reads and explicitly accepted JSON observations, including host reads before model startup |
+| `structured(schema, options?)`, `defineTool(options)` from `@actor-web/agent/zod` | Optional Zod output contract and typed tool declaration/handler pair |
 
 ## Evaluation trace schema
 

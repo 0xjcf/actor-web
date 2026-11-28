@@ -18,8 +18,8 @@ the narrowest one that fits — browser code should not pull in Node entry point
 | `@actor-web/runtime/node` | [`serveNode`](/api/runtimes), HTTP ingress — server only. |
 | `@actor-web/agent` | `createAgentLoopBehavior` and provider-facing tools (`ModelToolDefinition`, `createLlmToolRegistry`). |
 | `@actor-web/agent/portable` | `AgentSpec` and `createAgent(runner, spec)` for binding to a custom `AgentRunner`. |
-| `@actor-web/agent/runner` | `createAgent({ spec, ...options })` for typed assignments in fresh in-process actor sessions; `createAgentRunner` for direct execution handles. |
-| `@actor-web/agent/zod` | Optional structured output parsing and assignment-aware validation. |
+| `@actor-web/agent/runner` | Start here for typed assignments: `createAgent({ spec, ...options })` and `agent.start(context).result`. |
+| `@actor-web/agent/zod` | Optional `structured` and `defineTool` helpers for output and tool contracts. |
 | `@actor-web/agent/terminal` | `createTerminalTraceReporter` for opt-in human-readable `trace.onEvent` output; `formatTerminalTraceEvent` to format a single event without writing. |
 | `@actor-web/testing` | [State-machine analysis](/api/testing) test helpers. |
 
@@ -60,11 +60,14 @@ execution and typed output parsing. Construction starts no actor; each admitted
 `waitForSettlement(timeoutMs)`. Pass `{ assignmentId, revision }` to `start` as
 a second argument to record evidence, including the spec parser's verdict.
 
-For a custom execution backend, use `createAgent(runner, spec)` from
+**Extension boundary.** For a custom execution backend, use `createAgent(runner, spec)` from
 `@actor-web/agent/portable`. Its `start(context)` guarantees only a typed
 `result` promise. Preview callers should replace `await agent.run(context)` with
-`await agent.start(context).result`; custom backends still implement `run(request)`
-and return raw text. Use `createAgentRunner` directly when you need raw output.
+`await agent.start(context).result`; `AgentRunner.run(request)` returns raw text
+and belongs to backend implementations, not bound agents.
+
+**Advanced host controls.** Use `createAgentRunner` directly only when the host
+needs raw output or selects the validator per invocation.
 To identify the spec parser in an observed `output.validated` trace event, set
 `validator: { id, revision }` on the built-in `createAgent` factory.
 
@@ -73,7 +76,8 @@ even with tracing off. Enabled traces default to the provider's `modelMetadata`;
 `createLlmProvider` supplies it without connection details. To record application
 observations before or during the model session, allocate `createRunObservations`
 from the runner entry once per assignment. The application decides when a read
-is authorized and its result is valid; a tool receipt alone is not evidence.
+is authorized and its result is valid; a receipt alone does not establish
+business acceptance.
 
 `actor(...)` declares a topology entry; `system.spawn(behavior)` starts a live
 actor. The deprecated `createActor(behavior)` only returns its argument. Pass

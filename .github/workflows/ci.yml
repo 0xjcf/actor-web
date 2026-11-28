@@ -39,6 +39,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Check project references before package bundlers replace their source-shaped declarations.
+      - name: Typecheck
+        run: pnpm typecheck
       # Workspace packages export from dist/, so tests importing
       # @actor-web/* need built artifacts first.
       - name: Build workspace packages
@@ -49,9 +52,13 @@ jobs:
         run: pnpm exec biome check . --error-on-warnings
       - name: Markdown lint
         run: pnpm lint:md
-      - name: Typecheck
-        run: pnpm typecheck
       - name: Test
         run: pnpm test:all
+      - name: Retail investigation held-out replay
+        run: pnpm examples:investigation:replay
+      - name: Policy retrieval lab
+        run: pnpm examples:policy-retrieval-lab
+      - name: Support capstone fault walkthrough
+        run: pnpm examples:support-capstone:faults
       - name: Architecture boundaries
         run: pnpm architecture:check

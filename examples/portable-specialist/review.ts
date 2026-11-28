@@ -3,6 +3,7 @@ import {
   type AgentRunEvidenceBinding,
   AgentRunnerError,
   createAgent,
+  createRunObservations,
 } from '@actor-web/agent/runner';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
@@ -32,6 +33,7 @@ export function startSourceReview(
   if (Object.keys(sources).length !== paths.length) {
     throw new AgentRunnerError('INVALID_ASSIGNMENT', 'Assigned paths must be unique.');
   }
+  const reads = createRunObservations<'read_source', { path: string; source: string }>();
 
   const readSource = defineTool({
     name: 'read_source',
@@ -44,21 +46,31 @@ export function startSourceReview(
       }
     },
     execute({ path }) {
+      const accept = reads.attempt('read_source', 'model');
       onTool?.('read_source');
-      return sources[path];
+      signal.throwIfAborted();
+      const source = sources[path];
+      accept({ path, source });
+      return source;
     },
   });
   const task = { request, paths };
   const agent = createAgent({
     spec: {
       purpose: 'review',
-      systemPrompt: 'Review the supplied sources and cite the relevant excerpt.',
+      systemPrompt: 'Read a source with read_source and cite an exact excerpt from its result.',
       tools: [readSource.declaration],
       output: structured(citation, {
-        check: ({ path, excerpt }, { paths }: typeof task) =>
-          paths.includes(path) && sources[path].includes(excerpt)
-            ? undefined
-            : 'The citation is not in the assigned inventory.',
+        checks: [
+          {
+            id: 'evidence.citation-match',
+            code: 'CITATION_NOT_OBSERVED',
+            check: ({ path, excerpt }) =>
+              reads.observations.some((read) => read.path === path && read.source.includes(excerpt))
+                ? undefined
+                : 'The citation does not match a source read in this run.',
+          },
+        ],
       }),
     },
     provider,

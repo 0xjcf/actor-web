@@ -40,7 +40,8 @@ Run `pnpm --filter @actor-web/example-portable-specialist demo`. Follow one
 source review from assignment to granted read to typed citation. The
 [review tests](https://github.com/0xjcf/actor-web/blob/HEAD/examples/portable-specialist/review.test.ts)
 show an ungranted tool and an out-of-scope path rejected before either executes.
-Citation validation checks the assigned inventory, not proof of a prior read.
+A citation must match text returned by `read_source` in that run, not merely
+text present in the assigned inventory.
 
 ### 4. Gated Chain
 
@@ -64,12 +65,23 @@ shows the separate human-approval simulation; it does not issue a refund.
 ### 6. Retail Investigation
 
 Run `pnpm examples:investigation:evaluate`. Compare fixed, rule-directed, and
-adaptive strategies by reads, model calls, and fixture checks. The
+adaptive strategies by reads, model calls, and fixture checks. Run
+`pnpm examples:investigation:replay` to score a versioned held-out capture
+without inference. A scripted pass or replay checks scoring and wiring, not
+model quality or the accuracy of free-form explanations. The
 [recorded experiments](https://github.com/0xjcf/actor-web/blob/HEAD/examples/retail-investigation/README.md)
-include live runs and offline replay. A scripted pass verifies the wiring, not
-model quality or the accuracy of free-form explanations.
+include the earlier live comparisons.
 
-### 7. Mesh Pong
+### 7. Policy Retrieval Lab
+
+Run `pnpm examples:policy-retrieval-lab`. The
+[retrieval lab](https://github.com/0xjcf/actor-web/blob/HEAD/examples/policy-retrieval-lab/README.md)
+compares lexical and deterministic dense retrieval on one versioned corpus.
+The offline gate reports authorized recall and checks for unauthorized hits,
+stale revisions, and claims supported only by instructions embedded in the
+documents. It is not a neural retrieval benchmark or a refund approval.
+
+### 8. Mesh Pong
 
 Start `pnpm examples:dev:local` and open [Mesh Pong](http://127.0.0.1:4173/mesh-pong/ui/).
 Compare human and deterministic reflex play before trying the optional local
@@ -79,15 +91,16 @@ latency and authority exercise, not a model accuracy benchmark.
 
 ## Integration, deployment, and recovery
 
-### 8. Ignite Headless Host
+### 9. Ignite Headless Host
 
 Run `pnpm examples:logistics`. Follow a shipment from REST ingress to the
 actor-owned lifecycle and browser projection. The
 [Logistics walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/ignite-element-host.md)
-separates the server, routing worker, and UI. For the model prompt and tool
-definitions only, run `pnpm examples:logistics:prompt`; it makes no model call.
+separates the server, routing worker, and UI. Run `pnpm examples:logistics:prompt`
+to preview the prompt and tools with scripted replies. No live model is used;
+the host checks the JSON answer against this run's tool receipts.
 
-### 9. Parallel SDLC Teams
+### 10. Parallel SDLC Teams
 
 Run `pnpm examples:parallel-teams --fail-checkout`. One lane stops at its failed
 check while the other finishes. Then follow the
@@ -96,7 +109,7 @@ with `pnpm examples:parallel-teams:loopback`. A missing receipt stays unknown;
 recovery looks up the original attempt. This is a scripted, single-machine
 proof, not a production deployment.
 
-### 10. Actor Workflow Dashboard
+### 11. Actor Workflow Dashboard
 
 Start `pnpm examples:dev:local` and open the
 [workflow dashboard](http://127.0.0.1:4173/fas-agent-loop/). The
@@ -104,6 +117,15 @@ Start `pnpm examples:dev:local` and open the
 compare coordinator-led and artifact-driven workflows. The dashboard projects
 workflow state; it does not own the workflow. Treat this as an integration
 reference, not the starting point for a new agent app.
+
+### 12. Support approval capstone
+
+Run `pnpm examples:support-capstone:faults`. The
+[capstone](https://github.com/0xjcf/actor-web/blob/HEAD/examples/support-capstone/README.md)
+separates a store-scoped policy recommendation, a durable approval, and a
+simulated refund write. A timeout reconciles the original attempt; it does not
+imply failure or authorize another write. No live model or payment integration
+is used, and the example does not claim exactly-once execution.
 
 For a separate operator application, see the
 [agent-starter Queue Board walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#3-agent-starter-queue-board-operator-policy).
