@@ -72,7 +72,11 @@
     "examples:analyst": "pnpm --filter @actor-web/example-retail-analyst demo",
     "examples:analyst:live": "pnpm --filter @actor-web/example-retail-analyst live",
     "examples:investigation": "pnpm --filter @actor-web/example-retail-investigation demo",
-    "examples:investigation:evaluate": "pnpm --filter @actor-web/example-retail-investigation evaluate"
+    "examples:investigation:evaluate": "pnpm --filter @actor-web/example-retail-investigation evaluate",
+    "examples:gated-chain": "pnpm --filter @actor-web/example-portable-specialist demo:gate",
+    "examples:gated-chain:live": "pnpm --filter @actor-web/example-portable-specialist demo:gate:live",
+    "examples:policy-retrieval": "pnpm --filter @actor-web/example-policy-retrieval demo",
+    "examples:policy-retrieval:live": "pnpm --filter @actor-web/example-policy-retrieval live"
   },
   "keywords": [
     "actor-model",

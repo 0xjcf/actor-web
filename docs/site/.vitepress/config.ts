@@ -30,6 +30,7 @@ export default defineConfig({
       },
       { text: 'Getting Started', link: '/getting-started/your-first-actor' },
       { text: 'Concepts', link: '/concepts/actors-and-behaviors' },
+      { text: 'Examples', link: '/guides/examples-gallery' },
       { text: 'Guides', link: '/guides/ignite-element' },
       { text: 'API', link: '/api/' },
       { text: 'Community', link: '/community' },
@@ -64,6 +65,7 @@ export default defineConfig({
       {
         text: 'Guides',
         items: [
+          { text: 'Examples gallery', link: '/guides/examples-gallery' },
           { text: 'Ignite Element integration', link: '/guides/ignite-element' },
           { text: 'Headless agent runtime', link: '/guides/agent-runtime' },
           { text: 'Using XState machines', link: '/guides/xstate-transitions' },

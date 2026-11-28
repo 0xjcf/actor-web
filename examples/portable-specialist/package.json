@@ -4,7 +4,10 @@
   "type": "module",
   "scripts": {
     "demo": "tsc --module node16 --target es2022 --strict --skipLibCheck --outDir dist demo.ts && node dist/demo.js",
-    "demo:planner": "tsc --module node16 --target es2022 --strict --skipLibCheck --outDir dist planner-read.ts && node --experimental-import-meta-resolve --test planner-read-demo.mjs"
+    "demo:planner": "tsc --module node16 --target es2022 --strict --skipLibCheck --outDir dist planner-read.ts && node --experimental-import-meta-resolve --test planner-read-demo.mjs",
+    "build:gate": "tsc --module node16 --target es2022 --strict --skipLibCheck --outDir dist gated-chain-demo.ts",
+    "demo:gate": "pnpm build:gate && node dist/gated-chain-demo.js",
+    "demo:gate:live": "pnpm build:gate && node --env-file=../../.env.local dist/gated-chain-demo.js --live"
   },
   "dependencies": {
     "@actor-web/agent": "workspace:*",

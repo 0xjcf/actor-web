@@ -1,6 +1,7 @@
 packages:
   - 'packages/*'
   - 'docs/site'
+  - 'examples/policy-retrieval'
   - 'examples/portable-specialist'
   - 'examples/retail-analyst'
   - 'examples/retail-investigation'

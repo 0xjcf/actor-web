@@ -1,0 +1,111 @@
+---
+title: Examples gallery
+description: Learn Actor-Web from one actor and one model call to evaluated agents, multi-process workflows, and recovery.
+---
+
+# Examples gallery
+
+Start with one message and one model call. Then add tools, host-owned gates,
+comparative evals, and finally deployment and recovery. The examples are ordered
+by the concepts they introduce, not by how much code they contain.
+
+From a repository checkout, run `pnpm install` and `pnpm build` once. Run the
+commands below from the workspace root. To open the interactive gallery, run
+`pnpm examples:dev:local` and visit [127.0.0.1:4173](http://127.0.0.1:4173/).
+Start with the scripted or local modes below; optional live model commands in
+the linked READMEs may require credentials and incur charges.
+
+## Foundations
+
+### 1. Ping/Pong
+
+Follow the [two-actor walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#pingpong-behaviors-only).
+Trace one `START` message and one `PING` / `PONG` exchange. No topology, model, or
+tools are involved. If actor handlers are new to you, start with
+[Your first actor](/getting-started/your-first-actor).
+
+### 2. Retail Analyst
+
+Run `pnpm examples:analyst`. Compare the host-calculated sales spike with the
+model's advisory hypotheses. The application owns the reads and arithmetic;
+the model never establishes causation. The
+[analyst README](https://github.com/0xjcf/actor-web/blob/HEAD/examples/retail-analyst/README.md)
+also compares this single-call design with a tool-directed baseline.
+
+## Bounded agent workflows
+
+### 3. Portable Specialist
+
+Run `pnpm --filter @actor-web/example-portable-specialist demo`. Follow one
+source review from assignment to granted read to typed citation. The
+[review tests](https://github.com/0xjcf/actor-web/blob/HEAD/examples/portable-specialist/review.test.ts)
+show an ungranted tool and an out-of-scope path rejected before either executes.
+Citation validation checks the assigned inventory, not proof of a prior read.
+
+### 4. Gated Chain
+
+Run `pnpm examples:gated-chain`. Compare the successful extract-and-explain path
+with the rejected extraction: look for `EXPLAIN SKIPPED` and one model call
+instead of two. The
+[chain guide](https://github.com/0xjcf/actor-web/blob/HEAD/packages/actor-agent/README.md#gate-a-prompt-chain)
+explains why preserving a verbatim quote does not validate the explanation.
+
+### 5. Support Policy Retrieval
+
+Run `pnpm examples:policy-retrieval --summary --trace`. Compare the late and
+on-time tickets: the same citation supports the proposed route, but only the
+late delivery is eligible for review. Notice that a cross-store caller gets no
+ticket details and makes no model calls. The
+[policy README](https://github.com/0xjcf/actor-web/blob/HEAD/examples/policy-retrieval/README.md)
+shows the separate human-approval simulation; it does not issue a refund.
+
+## Evaluation and local inference
+
+### 6. Retail Investigation
+
+Run `pnpm examples:investigation:evaluate`. Compare fixed, rule-directed, and
+adaptive strategies by reads, model calls, and fixture checks. The
+[recorded experiments](https://github.com/0xjcf/actor-web/blob/HEAD/examples/retail-investigation/README.md)
+include live runs and offline replay. A scripted pass verifies the wiring, not
+model quality or the accuracy of free-form explanations.
+
+### 7. Mesh Pong
+
+Start `pnpm examples:dev:local` and open [Mesh Pong](http://127.0.0.1:4173/mesh-pong/ui/).
+Compare human and deterministic reflex play before trying the optional local
+model. The [Mesh Pong README](https://github.com/0xjcf/actor-web/blob/HEAD/examples/mesh-pong/README.md)
+shows how to observe stale planner results, fallback, and contention. This is a
+latency and authority exercise, not a model accuracy benchmark.
+
+## Integration, deployment, and recovery
+
+### 8. Ignite Headless Host
+
+Run `pnpm examples:logistics`. Follow a shipment from REST ingress to the
+actor-owned lifecycle and browser projection. The
+[Logistics walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/ignite-element-host.md)
+separates the server, routing worker, and UI. For the model prompt and tool
+definitions only, run `pnpm examples:logistics:prompt`; it makes no model call.
+
+### 9. Parallel SDLC Teams
+
+Run `pnpm examples:parallel-teams --fail-checkout`. One lane stops at its failed
+check while the other finishes. Then follow the
+[loopback recovery walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#sprint-2-lose-a-process-not-the-task-identity)
+with `pnpm examples:parallel-teams:loopback`. A missing receipt stays unknown;
+recovery looks up the original attempt. This is a scripted, single-machine
+proof, not a production deployment.
+
+### 10. Actor Workflow Dashboard
+
+Start `pnpm examples:dev:local` and open the
+[workflow dashboard](http://127.0.0.1:4173/fas-agent-loop/). The
+[integration notes](https://github.com/0xjcf/actor-web/blob/HEAD/examples/fas-agent-loop/README.md)
+compare coordinator-led and artifact-driven workflows. The dashboard projects
+workflow state; it does not own the workflow. Treat this as an integration
+reference, not the starting point for a new agent app.
+
+For a separate operator application, see the
+[agent-starter Queue Board walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#3-agent-starter-queue-board-operator-policy).
+For real deployment responsibilities beyond these demos, see
+[Production operations](/operations/production).

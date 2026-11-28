@@ -89,6 +89,17 @@ and allows at most one call per batch, two tool attempts, and three model turns.
 From the workspace root, run `pnpm examples:logistics:prompt` to preview the
 outgoing system message, assignment, and tool descriptions without a live model.
 
+For retrieval-augmented generation, the [support policy example](./examples/policy-retrieval/README.md)
+filters documents by role, store, and effective date before ranking, then checks cited
+review recommendations against the retrieved evidence. Run `pnpm examples:policy-retrieval`.
+
+## Examples gallery
+
+Follow the [examples guide](./docs/site/guides/examples-gallery.md) from actor
+messages and a single model call through tool grants, business gates, evaluation,
+and recovery. Run `pnpm examples:dev:local` to open the
+[local gallery](http://127.0.0.1:4173/).
+
 ## 📖 Current Runtime Docs
 
 - [API reference](./docs/API.md) documents the public runtime surface, including the runtime gateway API.

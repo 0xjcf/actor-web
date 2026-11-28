@@ -42,6 +42,8 @@ export {
   type AgentTraceRunSummary,
   type AgentTraceToolCall,
   type AgentTraceToolReference,
+  type AgentTraceValidationCheck,
+  type AgentValidationCheckReporter,
   serializeAgentTraceJsonl,
 } from './trace.js';
 

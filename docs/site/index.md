@@ -13,6 +13,9 @@ hero:
       text: Your first actor
       link: /getting-started/your-first-actor
     - theme: alt
+      text: Examples gallery
+      link: /guides/examples-gallery
+    - theme: alt
       text: Transport status
       link: https://github.com/0xjcf/actor-web/blob/main/docs/spikes/actor-web-external-transport-design.md
 

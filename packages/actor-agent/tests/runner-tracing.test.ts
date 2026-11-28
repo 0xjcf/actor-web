@@ -5,6 +5,7 @@ import {
   AGENT_TRACE_SCHEMA_VERSION,
   type AgentTraceConfiguration,
   type AgentTraceOptions,
+  type AgentValidationCheckReporter,
   serializeAgentTraceJsonl,
 } from '../src/index.js';
 import type { AgentRunRequest } from '../src/portable.js';
@@ -142,6 +143,7 @@ describe('runner evaluation instrumentation', () => {
     expect(events.at(-1)).toMatchObject({
       payload: { outcome: 'passed', output: { value: { answer: 3 } } },
     });
+    expect(events.at(-1)?.payload).not.toHaveProperty('checks');
     await expect(run.validateOutput(JSON.parse)).rejects.toMatchObject({
       code: 'VALIDATION_ALREADY_REQUESTED',
     });
@@ -160,6 +162,83 @@ describe('runner evaluation instrumentation', () => {
         payload: { outcome: 'failed', failure: { code: 'OUTPUT_INVALID' } },
       },
     ]);
+  });
+
+  it('serializes host check outcomes with their validator in metadata mode, even after rejection', async () => {
+    const run = setup(() => reply('private-candidate'), {
+      ...traceMetadata,
+      profile: 'metadata',
+    }).start(request(), { assignmentId: 'test', revision: 1 });
+    const reason = new Error('private rejection details');
+    const parser = vi.fn((raw: string, report: AgentValidationCheckReporter) => {
+      expect(raw).toBe('private-candidate');
+      const check = { id: 'shape.valid', outcome: 'passed', note: raw } as const;
+      report(check);
+      report({ id: 'quote.exact', outcome: 'failed', code: 'QUOTE_MISMATCH' });
+      report({ id: 'revision.valid', outcome: 'skipped', code: 'PREREQUISITE_FAILED' });
+      throw reason;
+    });
+    await expect(run.validateOutput({ id: 'quote', revision: '3', parse: parser })).rejects.toBe(
+      reason
+    );
+    expect(parser).toHaveBeenCalledTimes(1);
+    const snapshot = run.readTrace();
+    if (!snapshot) throw new Error('Trace was not captured.');
+    const jsonl = serializeAgentTraceJsonl(snapshot);
+    expect(jsonl).not.toContain('private-');
+    const validation = JSON.parse(jsonl.trim().split('\n').at(-2) ?? '');
+    expect(validation).toMatchObject({
+      type: 'output.validated',
+      payload: {
+        modelCallId: `${snapshot.runId}:model:1`,
+        validator: { id: 'quote', revision: '3' },
+        outcome: 'failed',
+        checks: [
+          { id: 'shape.valid', outcome: 'passed' },
+          { id: 'quote.exact', outcome: 'failed', code: 'QUOTE_MISMATCH' },
+          { id: 'revision.valid', outcome: 'skipped', code: 'PREREQUISITE_FAILED' },
+        ],
+      },
+    });
+    expect(snapshot.completeness).toEqual({ status: 'complete' });
+  });
+
+  it('bounds and detaches diagnostics without letting malformed reports replace the verdict', async () => {
+    const run = setup(() => reply('answer')).start(request(), {
+      assignmentId: 'test',
+      revision: 1,
+    });
+    const accessor = vi.fn(() => 'not-used');
+    await expect(
+      run.validateOutput({
+        id: 'bounded',
+        revision: '1',
+        parse(raw, report) {
+          const check = { id: 'first', outcome: 'passed' as const };
+          report(check);
+          check.id = 'changed';
+          report({ id: 'first', outcome: 'failed', code: 'DUPLICATE' });
+          report({
+            get id() {
+              return accessor();
+            },
+            outcome: 'passed',
+          });
+          report({ id: 'bad-code', outcome: 'failed', code: 'private failure details' });
+          for (let i = 0; i < 40; i++) report({ id: `test.${i}`, outcome: 'passed' });
+          return raw;
+        },
+      })
+    ).resolves.toBe('answer');
+    expect(accessor).not.toHaveBeenCalled();
+    const snapshot = run.readTrace();
+    const validation = snapshot?.events.find((event) => event.type === 'output.validated');
+    expect(validation?.payload.outcome).toBe('passed');
+    expect(validation?.payload.checks?.map(({ id }) => id)).toEqual([
+      'first',
+      ...Array.from({ length: 31 }, (_, i) => `test.${i}`),
+    ]);
+    expect(snapshot?.completeness).toEqual({ status: 'incomplete', reasons: ['capture-failed'] });
   });
 
   it('defaults to metadata capture and keeps unknown usage unknown without invoking getters', async () => {
