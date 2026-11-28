@@ -9,6 +9,28 @@ export type FasTaskPhase =
 
 export type FasAgentRole = 'supervisor' | 'planner' | 'implementer' | 'verifier' | 'reviewer';
 
+export interface SubmitFasTaskInput {
+  readonly taskId: string;
+  readonly title: string;
+  readonly prompt: string;
+}
+
+export interface FasTaskIdConflict {
+  readonly ok: false;
+  readonly code: 'TASK_ID_CONFLICT';
+  readonly taskId: string;
+}
+
+export type FasTaskResult<T> = { readonly ok: true; readonly value: T } | FasTaskIdConflict;
+
+export function sameFasTaskInput(a: SubmitFasTaskInput, b: SubmitFasTaskInput): boolean {
+  return a.taskId === b.taskId && a.title === b.title && a.prompt === b.prompt;
+}
+
+export function fasTaskIdConflict(taskId: string): FasTaskIdConflict {
+  return { ok: false, code: 'TASK_ID_CONFLICT', taskId };
+}
+
 export interface FasPlan {
   readonly summary: string;
   readonly steps: readonly string[];
@@ -46,10 +68,7 @@ export interface FasTimelineEntry {
   readonly detail: string;
 }
 
-export interface FasTaskSummary {
-  readonly taskId: string;
-  readonly title: string;
-  readonly prompt: string;
+export interface FasTaskSummary extends SubmitFasTaskInput {
   readonly phase: FasTaskPhase;
   readonly activeAgent: FasAgentRole;
   readonly plan: FasPlan | null;
@@ -87,7 +106,7 @@ export interface FasTaskDashboardView extends Readonly<Record<string, unknown>> 
 }
 
 export type FasTaskCommand =
-  | { type: 'SUBMIT_TASK'; taskId: string; title: string; prompt: string }
+  | { type: 'START_TASK' }
   | { type: 'REQUEST_PLAN'; plan: FasPlan }
   | { type: 'REQUEST_IMPLEMENTATION'; patch: FasPatch; toolCall: FasToolInvocation }
   | { type: 'REQUEST_VALIDATION'; result: FasValidationResult; toolCall: FasToolInvocation }
@@ -97,7 +116,7 @@ export type FasTaskCommand =
   | { type: 'GET_TASK' };
 
 export type FasTaskBoardCommand =
-  | { type: 'SUBMIT_TASK'; taskId: string; title: string; prompt: string }
+  | ({ type: 'SUBMIT_TASK' } & SubmitFasTaskInput)
   | { type: 'UPSERT_TASK_SUMMARY'; task: FasTaskSummary }
   | { type: 'GET_DASHBOARD' };
 
@@ -177,11 +196,7 @@ export function createInitialTaskBoardContext(): FasTaskBoardContext {
   };
 }
 
-export function createInitialTaskContext(input: {
-  taskId: string;
-  title: string;
-  prompt: string;
-}): FasTaskContext {
+export function createInitialTaskContext(input: SubmitFasTaskInput): FasTaskContext {
   return {
     taskId: input.taskId,
     title: input.title,
