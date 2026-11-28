@@ -22,6 +22,11 @@ Both hosts run the same task loop.
 One coordinator owns ordering, timeouts, retries, and the progress projected to
 the dashboard.
 
+Each task ID is bound to its original title and prompt for the life of the
+runtime. Identical requests share an in-flight run or return its existing
+completed or blocked result. Editing the input requires a new ID. The task actor
+accepts the start only once, before the coordinator calls any specialists.
+
 The example now points at the neutral CLI v3 conformance surface in
 `@actor-web/testing` rather than treating this topology as the runtime contract
 itself. Consumers should prove their adapter against

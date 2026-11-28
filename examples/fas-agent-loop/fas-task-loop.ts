@@ -1,4 +1,9 @@
-import type { ActorRef, ClosableSource, StartedNode } from '@actor-web/runtime/browser';
+import type {
+  ActorRef,
+  ActorTransitionErrorValue,
+  ClosableSource,
+  StartedNode,
+} from '@actor-web/runtime/browser';
 import {
   type FasPatch,
   type FasPlan,
@@ -8,27 +13,43 @@ import {
   type FasTaskCommand,
   type FasTaskContext,
   type FasTaskEvent,
+  type FasTaskResult,
   type FasTaskSummary,
   type FasToolInvocation,
   type FasValidationResult,
+  fasTaskIdConflict,
   type ImplementerAgentCommand,
   type PlannerAgentCommand,
   type ReviewerAgentCommand,
+  type SubmitFasTaskInput,
+  sameFasTaskInput,
   taskContextToSummary,
   type VerifierAgentCommand,
 } from './fas-contract';
 import { createFasTaskDashboard } from './fas-dashboard';
 import type { fasOrchestration } from './fas-orchestration-topology';
 
-export interface SubmitFasTaskInput {
-  readonly taskId: string;
-  readonly title: string;
-  readonly prompt: string;
+export type { SubmitFasTaskInput } from './fas-contract';
+
+async function transitionTask(
+  task: TaskRunRef,
+  command: Exclude<FasTaskCommand, { type: 'GET_TASK' }>
+): Promise<void> {
+  const result = await task.ask<FasTaskSummary | ActorTransitionErrorValue>(command, 500);
+  if ('ok' in result && !result.ok) {
+    throw new Error(`${result.error.code}: ${command.type} in ${result.error.state}`);
+  }
 }
 
 type TaskRunRef = ActorRef<FasTaskContext, FasTaskCommand>;
 type FasStartedNode = StartedNode<typeof fasOrchestration>;
 type FasTaskBoardSource = ClosableSource<FasTaskBoardContext, FasTaskBoardCommand, FasTaskEvent>;
+
+interface TaskRunEntry {
+  readonly input: SubmitFasTaskInput;
+  readonly admission: Promise<FasTaskResult<TaskRunRef>>;
+  completion?: Promise<FasTaskResult<FasTaskSummary>>;
+}
 
 export interface FasAgentPorts {
   readonly planner: ActorRef<unknown, PlannerAgentCommand>;
@@ -91,7 +112,7 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
   const { coordinator, agents } = host;
   const nodes = host;
   const taskBoard = coordinator.requireActor('taskBoard');
-  const taskRuns = new Map<string, TaskRunRef>();
+  const taskRuns = new Map<string, TaskRunEntry>();
   const taskBoardSources = new Set<FasTaskBoardSource>();
   const createTrackedTaskBoardSource = (): FasTaskBoardSource => {
     const source = host.createTaskBoardSource();
@@ -111,10 +132,18 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
     return trackedSource;
   };
 
-  const submitTask = async (input: SubmitFasTaskInput): Promise<TaskRunRef> => {
-    const existing = taskRuns.get(input.taskId);
-    if (existing) {
-      return existing;
+  const admitTask = async (input: SubmitFasTaskInput): Promise<FasTaskResult<TaskRunRef>> => {
+    const submitted = await taskBoard.ask<FasTaskResult<FasTaskSummary>>(
+      { type: 'SUBMIT_TASK', ...input },
+      500
+    );
+    if (!submitted.ok) {
+      return submitted;
+    }
+
+    const taskRun = await coordinator.actors.taskRun.instance(input);
+    if (!sameFasTaskInput(taskRun.getSnapshot().context, input)) {
+      return fasTaskIdConflict(input.taskId);
     }
 
     await coordinator.requireActor('supervisor').ask(
@@ -124,63 +153,93 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
       },
       500
     );
-    await taskBoard.ask({ type: 'SUBMIT_TASK', ...input }, 500);
-    const taskRun = await coordinator.actors.taskRun.instance(input);
-    taskRuns.set(input.taskId, taskRun);
-    await upsertBoard(nodes, taskRun);
-    return taskRun;
+    return { ok: true, value: taskRun };
   };
 
-  const runTaskToCompletion = async (input: SubmitFasTaskInput): Promise<FasTaskSummary> => {
-    const taskRun = await submitTask(input);
+  const reserveTask = (input: SubmitFasTaskInput): FasTaskResult<TaskRunEntry> => {
+    const existing = taskRuns.get(input.taskId);
+    if (existing) {
+      return sameFasTaskInput(existing.input, input)
+        ? { ok: true, value: existing }
+        : fasTaskIdConflict(input.taskId);
+    }
+
+    const taskInput = { ...input };
+    const admission = Promise.resolve()
+      .then(() => admitTask(taskInput))
+      .then(
+        (result) => {
+          if (!result.ok) taskRuns.delete(taskInput.taskId);
+          return result;
+        },
+        (error: unknown) => {
+          taskRuns.delete(taskInput.taskId);
+          throw error;
+        }
+      );
+    const entry: TaskRunEntry = { input: taskInput, admission };
+    taskRuns.set(taskInput.taskId, entry);
+    return { ok: true, value: entry };
+  };
+
+  const submitTask = async (input: SubmitFasTaskInput): Promise<FasTaskResult<TaskRunRef>> => {
+    const reserved = reserveTask(input);
+    return reserved.ok ? reserved.value.admission : reserved;
+  };
+
+  const executeTask = async (taskRun: TaskRunRef): Promise<FasTaskSummary> => {
+    const context = taskRun.getSnapshot().context;
+    const { taskId, title, prompt, phase } = context;
+    if (phase === 'completed' || phase === 'blocked') {
+      return taskContextToSummary(context);
+    }
+
+    // Claim the run before calling any specialists. A refused claim must not block its owner.
+    await transitionTask(taskRun, { type: 'START_TASK' });
 
     try {
       const { plan } = await agents.planner.ask<{ plan: FasPlan }>(
         {
           type: 'PLAN_TASK',
-          ...input,
+          taskId,
+          title,
+          prompt,
         },
         500
       );
-      await taskRun.ask({ type: 'REQUEST_PLAN', plan }, 500);
+      await transitionTask(taskRun, { type: 'REQUEST_PLAN', plan });
       await upsertBoard(nodes, taskRun);
 
       for (let attempt = taskRun.getSnapshot().context.attempts + 1; attempt <= 3; attempt += 1) {
         const implementation = await agents.implementer.ask<PatchAgentReply>(
           {
             type: 'IMPLEMENT_TASK',
-            taskId: input.taskId,
+            taskId,
             plan,
             attempt,
           },
           500
         );
-        await taskRun.ask(
-          {
-            type: 'REQUEST_IMPLEMENTATION',
-            patch: implementation.patch,
-            toolCall: implementation.toolCall,
-          },
-          500
-        );
+        await transitionTask(taskRun, {
+          type: 'REQUEST_IMPLEMENTATION',
+          patch: implementation.patch,
+          toolCall: implementation.toolCall,
+        });
         await upsertBoard(nodes, taskRun);
 
         const verification = await agents.verifier.ask<ValidationAgentReply>(
           {
             type: 'VERIFY_TASK',
-            taskId: input.taskId,
+            taskId,
             patch: implementation.patch,
           },
           500
         );
-        await taskRun.ask(
-          {
-            type: 'REQUEST_VALIDATION',
-            result: verification.result,
-            toolCall: verification.toolCall,
-          },
-          500
-        );
+        await transitionTask(taskRun, {
+          type: 'REQUEST_VALIDATION',
+          result: verification.result,
+          toolCall: verification.toolCall,
+        });
         await upsertBoard(nodes, taskRun);
 
         if (!verification.result.ok) {
@@ -190,44 +249,32 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
         const review = await agents.reviewer.ask<ReviewAgentReply>(
           {
             type: 'REVIEW_TASK',
-            taskId: input.taskId,
+            taskId,
             patch: implementation.patch,
             validation: verification.result,
           },
           500
         );
-        await taskRun.ask(
-          {
-            type: 'REQUEST_REVIEW',
-            result: review.result,
-            toolCall: review.toolCall,
-          },
-          500
-        );
+        await transitionTask(taskRun, {
+          type: 'REQUEST_REVIEW',
+          result: review.result,
+          toolCall: review.toolCall,
+        });
         const summary = await upsertBoard(nodes, taskRun);
         if (summary.phase === 'completed') {
           return summary;
         }
       }
 
-      await taskRun.ask(
-        {
-          type: 'BLOCK_TASK',
-          reason: 'Workflow reached its retry limit.',
-        },
-        500
-      );
+      await transitionTask(taskRun, {
+        type: 'BLOCK_TASK',
+        reason: 'Workflow reached its retry limit.',
+      });
       return upsertBoard(nodes, taskRun);
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Unknown deterministic tool failure';
       try {
-        await taskRun.ask(
-          {
-            type: 'BLOCK_TASK',
-            reason,
-          },
-          500
-        );
+        await transitionTask(taskRun, { type: 'BLOCK_TASK', reason });
         return upsertBoard(nodes, taskRun);
       } catch {
         throw error;
@@ -235,15 +282,41 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
     }
   };
 
+  const runTaskToCompletion = async (
+    input: SubmitFasTaskInput
+  ): Promise<FasTaskResult<FasTaskSummary>> => {
+    const reserved = reserveTask(input);
+    if (!reserved.ok) return reserved;
+
+    const entry = reserved.value;
+    entry.completion ??= entry.admission
+      .then(async (admitted): Promise<FasTaskResult<FasTaskSummary>> => {
+        return admitted.ok ? { ok: true, value: await executeTask(admitted.value) } : admitted;
+      })
+      .finally(() => {
+        delete entry.completion;
+      });
+    return entry.completion;
+  };
+
   return {
     taskBoard,
     submitTask,
     runTaskToCompletion,
-    getTask: async (taskId: string) => taskRuns.get(taskId),
+    getTask: async (taskId: string) => {
+      const admitted = await taskRuns.get(taskId)?.admission;
+      return admitted?.ok ? admitted.value : undefined;
+    },
     createTaskBoardSource: createTrackedTaskBoardSource,
     createDashboard: () => {
       const source = createTrackedTaskBoardSource();
       return createFasTaskDashboard(source, {
+        async submitTask(input) {
+          const admitted = await submitTask(input);
+          return admitted.ok
+            ? { ok: true, value: taskContextToSummary(admitted.value.getSnapshot().context) }
+            : admitted;
+        },
         runTask: runTaskToCompletion,
       });
     },

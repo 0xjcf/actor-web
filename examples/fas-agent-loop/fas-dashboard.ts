@@ -5,40 +5,26 @@ import type {
   FasTaskBoardContext,
   FasTaskDashboardView,
   FasTaskEvent,
+  FasTaskResult,
+  FasTaskSummary,
+  SubmitFasTaskInput,
 } from './fas-contract';
 import { dashboardViewFromContext } from './fas-contract';
 
-export interface FasDashboardTaskInput {
-  readonly taskId: string;
-  readonly title: string;
-  readonly prompt: string;
-}
+type TaskCommand = (input: SubmitFasTaskInput) => Promise<FasTaskResult<FasTaskSummary>>;
 
 export type FasDashboardCommands = {
-  readonly submitTask: (input: FasDashboardTaskInput) => Promise<unknown>;
-  readonly runTask: (input: FasDashboardTaskInput) => Promise<unknown>;
+  readonly submitTask: TaskCommand;
+  readonly runTask: TaskCommand;
 } & Readonly<Record<string, (...args: readonly never[]) => unknown>>;
-
-export interface FasDashboardRuntimeOptions {
-  readonly runTask?: (input: FasDashboardTaskInput) => Promise<unknown>;
-}
 
 export function createFasTaskDashboard(
   source: ClosableSource<FasTaskBoardContext, FasTaskBoardCommand, FasTaskEvent>,
-  options: FasDashboardRuntimeOptions = {}
+  commands: FasDashboardCommands
 ) {
   return igniteCore({
     source,
     view: ({ snapshot }): FasTaskDashboardView => dashboardViewFromContext(snapshot.context),
-    commands: ({ actor }): FasDashboardCommands => ({
-      submitTask(input) {
-        return actor.send({ type: 'SUBMIT_TASK', ...input });
-      },
-      runTask(input) {
-        return options.runTask
-          ? options.runTask(input)
-          : actor.send({ type: 'SUBMIT_TASK', ...input });
-      },
-    }),
+    commands: () => commands,
   });
 }
