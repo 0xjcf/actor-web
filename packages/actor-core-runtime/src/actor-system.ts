@@ -16,6 +16,7 @@ import type { ActorInstance } from './actor-instance.js';
 import type { ActorRef, SpawnedActorRef, TypedActorAddress } from './actor-ref.js';
 import type { ActorToolbox, ActorToolRegistry, UntypedActorToolRegistry } from './actor-tools.js';
 import type { UniversalTemplate } from './create-actor.js';
+import type { ask } from './request-reply.js';
 import type { JsonValue, Message } from './types.js';
 import { Address, parse } from './utils/factories.js';
 
@@ -83,7 +84,7 @@ export type CorrelationId = string;
  * Internal actor dependencies injected by the runtime.
  *
  * Public `defineBehavior(...)` and `ActorBehavior` handlers should use `message`,
- * `context`, `tools`, and advanced `actor` access instead of depending on this
+ * `context`, `tools`, `ask`, and advanced `actor` access instead of depending on this
  * plumbing directly.
  * Enhanced for pure actor model with machine + dependencies pattern
  */
@@ -280,12 +281,14 @@ export interface ActorBehavior<
    * @param params.message - The incoming message to process
    * @param params.actor - Actor instance for state access and transitions
    * @param params.tools - Tool ports assigned to this actor by the topology/node runner
+   * @param params.ask - Ask another actor from the current turn using its typed protocol
    * @returns MessagePlan describing communication intentions, or void for no action
    */
   readonly onMessage: (params: {
     readonly message: TMessage;
     readonly actor: ActorInstance;
     readonly tools: ActorToolbox<TTools>;
+    readonly ask: typeof ask;
   }) => MessagePlan<TEmitted> | Promise<MessagePlan<TEmitted>> | void | Promise<void>;
 
   /**

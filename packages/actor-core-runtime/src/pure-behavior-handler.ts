@@ -22,6 +22,7 @@ import type { MessagePlanProcessor } from './message-plan-processor.js';
 import { OTPMessagePlanProcessor } from './otp-message-plan-processor.js';
 import type { ActorHandlerResult } from './otp-types.js';
 import { isActorHandlerResult } from './otp-types.js';
+import type { ask } from './request-reply.js';
 import { isMessagePlan } from './utils/validation.js';
 
 const log = Logger.namespace('PURE_BEHAVIOR_HANDLER');
@@ -36,6 +37,7 @@ export type PureMessageHandler<TMessage, TDomainEvent = DomainEvent> = (params: 
   readonly actor: ActorInstance;
   readonly dependencies: ActorDependencies;
   readonly tools: ActorToolbox;
+  readonly ask: typeof ask;
 }) => MessagePlan<TDomainEvent> | Promise<MessagePlan<TDomainEvent>> | void | Promise<void>;
 
 /**
@@ -136,6 +138,7 @@ export class PureActorBehaviorHandler {
         actor,
         dependencies,
         tools: dependencies.tools,
+        ask: dependencies.ask,
       });
 
       log.debug('🔍 BEHAVIOR HANDLER: Behavior returned result', {

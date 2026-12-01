@@ -15,7 +15,7 @@ import type { ActorToolbox, ActorToolRegistry, UntypedActorToolRegistry } from '
 import { registerMachineWithBehavior } from './machine-registry.js';
 import type { DomainEvent, MessagePlan } from './message-plan.js';
 import type { ActorHandlerResult } from './otp-types.js';
-import type { ActorReplyFor } from './request-reply.js';
+import type { ActorReplyFor, ask } from './request-reply.js';
 import type { TypedActorInstance } from './typed-actor-instance.js';
 
 /**
@@ -37,6 +37,8 @@ export type UnifiedMessageHandler<
   readonly context: TCtx;
   readonly actor: TypedActorInstance<TCtx>;
   readonly tools: ActorToolbox<TTools>;
+  /** Ask another actor from this handler's turn, inferring types from the target ref. */
+  readonly ask: typeof ask;
 }) =>
   | ActorHandlerResult<TCtx, TReply>
   | DomainEvent

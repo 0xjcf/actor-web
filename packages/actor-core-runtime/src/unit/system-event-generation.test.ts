@@ -92,7 +92,7 @@ describe('Layer 1: System Event Generation', () => {
         // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
         const emitSystemEventSpy = vi.spyOn(system as any, 'emitSystemEvent');
         // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
-        const enqueueMessageSpy = vi.spyOn(system as any, 'enqueueMessage');
+        const enqueueMessageSpy = vi.spyOn(system as any, 'enqueueLifecycleNotification');
 
         // Directly call emitSystemEvent
         // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
@@ -134,7 +134,7 @@ describe('Layer 1: System Event Generation', () => {
 
     it('should use system* prefixed fields, not regular fields', async () => {
       // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
-      const enqueueMessageSpy = vi.spyOn(system as any, 'enqueueMessage');
+      const enqueueMessageSpy = vi.spyOn(system as any, 'enqueueLifecycleNotification');
 
       // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
       await (system as any).emitSystemEvent({
@@ -294,7 +294,7 @@ describe('Layer 1: System Event Generation', () => {
   describe('Message Routing', () => {
     it('should route system events to correct actor address', async () => {
       // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
-      const enqueueMessageSpy = vi.spyOn(system as any, 'enqueueMessage');
+      const enqueueMessageSpy = vi.spyOn(system as any, 'enqueueLifecycleNotification');
 
       // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
       await (system as any).emitSystemEvent({

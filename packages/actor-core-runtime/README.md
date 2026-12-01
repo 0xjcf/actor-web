@@ -193,8 +193,19 @@ Message delivery is **at-most-once**: a send enqueues to the target mailbox
 once and is never retried or acknowledged by the runtime. Per-actor ordering
 is FIFO. For request/response confirmation use `ask` with a timeout; for
 stronger guarantees build an application-level acknowledgement protocol.
+Mail waiting for a stopped actor is not delivered to a replacement at the
+same address. Stopping does not cancel handler code that is already running.
+Await `stop()` before respawning at the same address; `spawn()` rejects while
+the previous actor's teardown is still in progress.
 Actor restarts begin from the behavior's initial context — durable state
 belongs in external stores, re-derived in `onStart`.
+
+<!-- Message handler's ask contract from src/unified-actor-builder.ts and src/request-reply.ts. -->
+From a `defineBehavior()` message handler, use the injected `ask(ref, message,
+timeout?)` to await another actor. It infers the reply from the target ref's
+command protocol and binds the request to the current turn. Use it within that
+handler, rather than saving it for later. Outside a handler, use `ref.ask(...)`
+or the exported `ask(...)` helper.
 
 ## Part of Actor-Web
 

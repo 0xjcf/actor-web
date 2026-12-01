@@ -346,7 +346,7 @@ export function createComponent(config: CreateComponentConfig): ComponentClass {
     dependencies: config.dependencies,
     onMessage: config.behavior?.onMessage
       ? // Integrate pure actor behavior with component message handling
-        async ({ message, context, machine }) => {
+        async ({ message, context, machine, ask }) => {
           // Convert ComponentActorMessage to flat ActorMessage format for pure actor behavior
           // Build message that satisfies { type: string; [key: string]: unknown }
           const actorMessage = (() => {
@@ -416,6 +416,7 @@ export function createComponent(config: CreateComponentConfig): ComponentClass {
                 message: actorMessage,
                 actor: actorInstanceAdapter,
                 tools: actorDependencies.tools,
+                ask,
               });
             } catch (error) {
               // Log any errors from the pure actor behavior but don't break component flow

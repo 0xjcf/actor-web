@@ -360,22 +360,25 @@ describe('per-actor supervision policies (behavioral)', () => {
 
   it('system-event actor failure path keeps default restart behavior', async () => {
     // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
-    const address = (system as any).systemEventActorAddress as ActorAddress;
+    const internal = system as any;
+    const address = internal.systemEventActorAddress as ActorAddress;
     expect(address).toBeDefined();
 
     // Drive the failure path directly: the system-event actor's handler is
     // total over its message union, so a behavioral crash cannot be staged
     // through messages. This pins that a failure still restarts it under
     // the system defaults instead of silently opting it out.
-    // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
-    await (system as any).applySupervisionStrategy(
+    await internal.applySupervisionStrategy(
       address,
+      {
+        actorInstance: internal.actorInstances.get(address),
+        mailbox: internal.actorMailboxes.get(address),
+      },
       new Error('induced system actor failure')
     );
 
     expect(eventsFor(emitSystemEventSpy, 'actorRestarted', address)).toHaveLength(1);
-    // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
-    expect((system as any).actorMailboxes.has(address)).toBe(true);
+    expect(internal.actorMailboxes.has(address)).toBe(true);
 
     // The restarted system-event actor still receives system events.
     emitSystemEventSpy.mockClear();
