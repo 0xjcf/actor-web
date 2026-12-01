@@ -231,3 +231,61 @@ describe('gated-chain live demo', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+describe('gated-chain local demo', () => {
+  it('uses local chat for both steps and traces the configured model even with hosted defaults set', async () => {
+    const baseUrl = 'http://127.0.0.1:8000/v1';
+    const model = 'local-codex-test';
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(chatReply(quote))
+      .mockResolvedValueOnce(chatReply(explanation));
+    const events: AgentTraceEvent[] = [];
+    const result = await runGatedChainDemo(
+      ['--local'],
+      {
+        ...env,
+        OPENAI_ANALYST_MODEL: 'gpt-5.3-codex',
+        ACTOR_WEB_LOCAL_BASE_URL: baseUrl,
+        ACTOR_WEB_LOCAL_MODEL: model,
+      },
+      { fetch, onTrace: (event) => void events.push(event) }
+    );
+    expect(result).toEqual({
+      exitCode: 0,
+      reports: [{ result: { status: 'completed', output: explanation }, modelCalls: 2 }],
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [url, request] of fetch.mock.calls) {
+      expect(url).toBe(`${baseUrl}/chat/completions`);
+      expect(request).toMatchObject({
+        redirect: 'error',
+        headers: { 'content-type': 'application/json' },
+      });
+      expect(new Headers(request?.headers).has('authorization')).toBe(false);
+      const body = JSON.parse(String(request?.body));
+      expect(body).toMatchObject({ model, messages: expect.any(Array) });
+      expect(body).not.toHaveProperty('input');
+    }
+    const requests = events.filter((event) => event.type === 'model.requested');
+    expect(requests).toHaveLength(2);
+    for (const event of requests) {
+      expect(event.payload.model).toMatchObject({
+        provider: 'local',
+        model,
+        settings: { value: { api: 'chat-completions' } },
+      });
+    }
+  });
+
+  it.each(['--live', '--responses', '--reasoning-summary'])(
+    'rejects --local with %s',
+    async (flag) => {
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      await expect(runGatedChainDemo(['--local', flag], env, { fetch })).rejects.toThrow(
+        '--local cannot be combined'
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  );
+});

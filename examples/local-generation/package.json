@@ -1,0 +1,11 @@
+{
+  "name": "@actor-web/example-local-generation",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  }
+}

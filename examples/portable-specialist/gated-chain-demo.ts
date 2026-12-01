@@ -6,6 +6,7 @@ import {
   createLlmProvider,
 } from '@actor-web/agent';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
+import { resolveLocalGeneration } from '@actor-web/example-local-generation';
 import {
   type GatedChainOptions,
   type GatedChainResult,
@@ -34,10 +35,7 @@ function scriptedProvider(...candidates: object[]): ActorAgentLlmProvider {
 }
 
 type Report = { result: GatedChainResult; modelCalls: number };
-type DemoEnvironment = {
-  readonly OPENAI_API_KEY?: string;
-  readonly OPENAI_ANALYST_MODEL?: string;
-};
+type DemoEnvironment = Readonly<Record<string, string | undefined>>;
 
 async function run(
   provider: ActorAgentLlmProvider,
@@ -67,17 +65,20 @@ export async function runGatedChainDemo(
   } = {}
 ): Promise<{ reports: Report[]; exitCode: number }> {
   const live = args.includes('--live');
+  const local = args.includes('--local');
   const explicitResponses = args.includes('--responses');
   const summary = args.includes('--reasoning-summary');
-  const flags = ['--live', '--responses', '--reasoning-summary', '--no-trace'];
+  if (local && (live || explicitResponses || summary))
+    throw new Error('--local cannot be combined with --live, --responses, or --reasoning-summary.');
+  const flags = ['--local', '--live', '--responses', '--reasoning-summary', '--no-trace'];
   if (args.some((arg) => !flags.includes(arg)) || ((explicitResponses || summary) && !live)) {
     throw new Error(
-      'Usage: gated-chain-demo [--no-trace] [--live [--responses] [--reasoning-summary]]'
+      'Usage: gated-chain-demo [--no-trace] [--local | --live [--responses] [--reasoning-summary]]'
     );
   }
   const traceFor = (model: AgentTraceModel): GatedChainOptions['trace'] =>
     onTrace && !args.includes('--no-trace') ? { model, onEvent: onTrace } : undefined;
-  if (!live) {
+  if (!local && !live) {
     // Exercise first-pass acceptance, successful repair, and exhausted repair offline.
     const trace = traceFor({
       provider: 'scripted',
@@ -94,27 +95,34 @@ export async function runGatedChainDemo(
     };
   }
 
-  if (!env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required for --live.');
-  const model = env.OPENAI_ANALYST_MODEL ?? 'gpt-4.1-mini';
-  if (summary && model.startsWith('gpt-4.1')) {
+  if (live && !env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required for --live.');
+  const localGeneration = local ? resolveLocalGeneration(env) : undefined;
+  const model = localGeneration
+    ? localGeneration.model
+    : (env.OPENAI_ANALYST_MODEL ?? 'gpt-4.1-mini');
+  if (live && summary && model.startsWith('gpt-4.1')) {
     throw new Error('Select a reasoning-capable model for --reasoning-summary.');
   }
-  const responses = summary || explicitResponses || /(?:^|-)codex(?:-|$)/i.test(model);
+  const responses = live && (summary || explicitResponses || /(?:^|-)codex(?:-|$)/i.test(model));
   const provider = createLlmProvider({
-    endpoint: responses
-      ? 'https://api.openai.com/v1/responses'
-      : 'https://api.openai.com/v1/chat/completions',
+    endpoint: localGeneration
+      ? localGeneration.endpoint
+      : responses
+        ? 'https://api.openai.com/v1/responses'
+        : 'https://api.openai.com/v1/chat/completions',
     model,
-    headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` },
+    ...(live ? { headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` } } : {}),
     timeoutMs: 30_000,
     parallelToolCalls: false,
     ...(summary ? { reasoningSummary: 'auto' as const } : {}),
-    fetch,
+    fetch: local
+      ? (url, init) => (fetch ?? globalThis.fetch)(url, { ...init, redirect: 'error' })
+      : fetch,
   });
   const report = await run(
     provider,
     traceFor({
-      provider: 'openai',
+      provider: local ? 'local' : 'openai',
       model,
       settings: {
         status: 'captured',
@@ -130,28 +138,23 @@ export async function runGatedChainDemo(
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
-  const { OPENAI_API_KEY, OPENAI_ANALYST_MODEL } = process.env;
   const render = createTerminalTraceReporter({
     color: process.env.NO_COLOR === undefined && Boolean(process.stderr.isTTY),
     writeLine: (line) => console.error(line),
   });
-  const { reports, exitCode } = await runGatedChainDemo(
-    args,
-    { OPENAI_API_KEY, OPENAI_ANALYST_MODEL },
-    {
-      onTrace(event) {
-        render(event);
-        if (
-          event.type === 'output.validated' &&
-          event.payload.validator.id === 'gated-chain.explain'
-        ) {
-          console.error(
-            'EXPLAIN GATE SCOPE · Format and quote provenance only; factual support is not checked.'
-          );
-        }
-      },
-    }
-  );
+  const { reports, exitCode } = await runGatedChainDemo(args, process.env, {
+    onTrace(event) {
+      render(event);
+      if (
+        event.type === 'output.validated' &&
+        event.payload.validator.id === 'gated-chain.explain'
+      ) {
+        console.error(
+          'EXPLAIN GATE SCOPE · Format and quote provenance only; factual support is not checked.'
+        );
+      }
+    },
+  });
   for (const report of reports) {
     if (
       !args.includes('--no-trace') &&

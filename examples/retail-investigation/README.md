@@ -34,6 +34,25 @@ For machine output, `--json` prints one single-run JSON summary to stdout. `--co
 
 Archived `evals/*-live.json` reports retain the bytes written by the runner; the repository formatter does not rewrite them.
 
+## Use local generation
+
+<!-- Local CLI mode and controls from demo.ts; local scripts from package.json and ../../package.json. -->
+
+For an already running loopback OpenAI-compatible server, export
+`ACTOR_WEB_LOCAL_BASE_URL` (for example, `http://127.0.0.1:8000/v1`) and
+`ACTOR_WEB_LOCAL_MODEL`, then run:
+
+```sh
+pnpm examples:investigation:local --case bulk-order --strategy fixed
+pnpm examples:investigation:evaluate:local --trace-terminal --output /tmp/investigation-local.json
+```
+
+`--local` uses Chat Completions without a cloud key, redirects, or provider
+fallback. It cannot be combined with `--live` or hosted Responses options.
+Case, strategy, read and call budgets, comparison modes, and tracing controls
+are unchanged. Strategies that offer reads to the model require tool calling
+support; `fixed` does not.
+
 ## Tools and mock cases
 
 <!-- Scoped record schemas from evidence.ts; data generation from createDataset in fixtures.ts. -->

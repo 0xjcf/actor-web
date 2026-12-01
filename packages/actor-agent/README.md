@@ -627,12 +627,9 @@ require. It does not import a provider SDK.
 import { createActorAgentTools, createLlmProvider } from '@actor-web/agent';
 
 const llm = createLlmProvider({
-  endpoint: 'http://127.0.0.1:11434/v1/chat/completions',
-  model: 'qwen2.5',
+  endpoint: 'http://127.0.0.1:8000/v1/chat/completions',
+  model: 'Inkling-2-Mini-4bit',
   timeoutMs: 15_000,
-  headers: {
-    authorization: `Bearer ${token}`,
-  },
   credentials: 'omit',
 });
 
@@ -676,8 +673,8 @@ server. It is skipped by default and is not part of CI. The configured model
 must support tool calling.
 
 ```bash
-ACTOR_AGENT_OPENAI_COMPAT_ENDPOINT=http://127.0.0.1:11434/v1/chat/completions \
-ACTOR_AGENT_OPENAI_COMPAT_MODEL=qwen2.5 \
+ACTOR_AGENT_OPENAI_COMPAT_ENDPOINT=http://127.0.0.1:8000/v1/chat/completions \
+ACTOR_AGENT_OPENAI_COMPAT_MODEL=Inkling-2-Mini-4bit \
 pnpm --filter @actor-web/agent test:live:openai-compatible
 ```
 

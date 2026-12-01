@@ -5091,13 +5091,22 @@ describe('Mesh Pong transport parity', () => {
     expect(uiEntrypoint).toContain('hydrateCurrentSession(candidateRuntime, nextRefs, {');
     expect(uiEntrypoint).toContain('invalidateSwitchGeneration(generation)');
     expect(uiEntrypoint).toContain(
-      '() =>\n    isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)'
-    );
-    expect(uiEntrypoint).toContain(
       'if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow))'
     );
     expect(uiEntrypoint).toContain('renderLobby(nextMatch);');
     expect(uiEntrypoint).not.toContain('lobbyChannel?.postMessage');
+
+    const startMatchSection = uiEntrypoint.slice(
+      uiEntrypoint.indexOf('async function startMatch('),
+      uiEntrypoint.indexOf('export function bootstrapMeshPongUI(')
+    );
+    const startGuard =
+      'if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow))';
+    const afterHandoff = startMatchSection.indexOf("currentWorkflow.send({ type: 'BEGIN_MATCH'");
+    const coordinatorStart = startMatchSection.indexOf('currentRefs.matchCoordinator.ask(');
+    const projectStarted = startMatchSection.indexOf('applyProjectedMatch(result.match)');
+    expect(startMatchSection.slice(afterHandoff, coordinatorStart)).toContain(startGuard);
+    expect(startMatchSection.slice(coordinatorStart, projectStarted)).toContain(startGuard);
 
     const returnToRoomSection = uiEntrypoint.slice(
       uiEntrypoint.indexOf('async function returnToRoom(): Promise<void> {'),

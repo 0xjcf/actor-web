@@ -13,6 +13,7 @@ import {
   createInitialScore,
   createPlayerSessionInput,
   DEFAULT_PONG_SEED,
+  isPongMatchMode,
   movePaddle,
   type PaddleCommand,
   type PaddleEvent,
@@ -23,7 +24,6 @@ import {
   type PongLobbyEvent,
   type PongMatchCommand,
   type PongMatchEvent,
-  type PongMatchMode,
   type PongPlayerSessionParams,
   type PongScoreState,
   type PongSide,
@@ -50,22 +50,6 @@ function isPongControllerType(value: unknown): value is 'human' | 'mlx' {
 
 function isPongSide(value: unknown): value is PongSide {
   return value === 'left' || value === 'right';
-}
-
-function isPongMatchMode(value: unknown): value is PongMatchMode {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-  const mode = value as {
-    readonly playerCount?: unknown;
-    readonly controllers?: { readonly left?: unknown; readonly right?: unknown };
-  };
-  return (
-    (mode.playerCount === 1 || mode.playerCount === 2) &&
-    Boolean(mode.controllers) &&
-    isPongControllerType(mode.controllers?.left) &&
-    isPongControllerType(mode.controllers?.right)
-  );
 }
 
 function invalidMatchCommand() {
@@ -337,7 +321,8 @@ export const matchCoordinatorBehavior = defineBehavior<PongMatchCommand, PongMat
               context,
               message.requestSessionId,
               message.expectedGeneration,
-              message.mode
+              message.mode,
+              message.roster
             )
           : invalidMatchCommand();
         break;

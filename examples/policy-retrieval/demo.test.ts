@@ -300,4 +300,78 @@ describe('policy demo', () => {
     );
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it('uses credential-free local chat independently from embeddings and preserves approval', async () => {
+    const baseUrl = 'http://127.0.0.1:8000/v1';
+    const model = 'local-policy-fixture';
+    const chatEndpoints: string[] = [];
+    const events: AgentTraceEvent[] = [];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url, request) => {
+      const body = JSON.parse(String(request?.body));
+      expect(request?.redirect).toBe('error');
+      expect(new Headers(request?.headers).has('authorization')).toBe(false);
+      if (url === localEnv.POLICY_EMBEDDING_URL) {
+        expect(body.model).toBe(localEnv.POLICY_EMBEDDING_MODEL);
+        expect(body.input).toBeInstanceOf(Array);
+        return Response.json({
+          data: body.input.map((_: string, index: number) => ({ index, embedding: [1, 0] })),
+        });
+      }
+      chatEndpoints.push(String(url));
+      expect(body).toMatchObject({ model, messages: expect.any(Array) });
+      const decision = chatEndpoints.length === 1 ? standard : exception;
+      return Response.json({
+        choices: [{ message: { role: 'assistant', content: JSON.stringify(decision) } }],
+      });
+    });
+    const { reports, exitCode } = await runPolicyDemo(
+      ['--local', '--embeddings', '--simulate-approval'],
+      {
+        ...localEnv,
+        ...openAiEnv,
+        OPENAI_ANALYST_MODEL: 'gpt-5.3-codex',
+        ACTOR_WEB_LOCAL_BASE_URL: baseUrl,
+        ACTOR_WEB_LOCAL_MODEL: model,
+      },
+      { fetch, onTrace: (event) => void events.push(event) }
+    );
+    expect(exitCode).toBe(0);
+    expect(chatEndpoints).toEqual(Array(2).fill(`${baseUrl}/chat/completions`));
+    expect(reports).toMatchObject([
+      { approval: { status: 'approved' }, embeddingCalls: 1, modelCalls: 1 },
+      { approval: { status: 'pending' }, embeddingCalls: 1, modelCalls: 1 },
+      { result: { reason: 'ticket-unavailable' }, embeddingCalls: 0, modelCalls: 0 },
+    ]);
+    const requests = events.filter((event) => event.type === 'model.requested');
+    expect(requests).toHaveLength(2);
+    for (const event of requests) {
+      expect(event.payload.model).toMatchObject({
+        provider: 'local',
+        model,
+        settings: { value: { api: 'chat-completions', retrieval: 'cosine' } },
+      });
+    }
+    expect(policyOutputProjection(['--local'])).toEqual({ format: 'summary', trace: true });
+  });
+
+  it('fails closed on an empty or remote local generation endpoint override', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    for (const baseUrl of ['', 'https://api.openai.com/v1']) {
+      await expect(
+        runPolicyDemo(
+          ['--local'],
+          {
+            ...openAiEnv,
+            ACTOR_WEB_LOCAL_BASE_URL: baseUrl,
+            ACTOR_WEB_LOCAL_MODEL: 'inkling-test',
+          },
+          { fetch }
+        )
+      ).rejects.toThrow();
+    }
+    await expect(runPolicyDemo(['--local', '--responses'], openAiEnv, { fetch })).rejects.toThrow(
+      '--local cannot be combined'
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

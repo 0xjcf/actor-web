@@ -13,7 +13,7 @@ console.log(analysis.advisory); // Model hypotheses, not established causes.
 
 ## Run
 
-<!-- Build, demo, live, and evaluation scripts from package.json; CLI flags from demo.ts and evaluate.ts. -->
+<!-- Build, demo, local, live, and evaluation scripts from package.json; CLI flags from demo.ts and evaluate.ts. -->
 
 From the Actor-Web root, install the workspace and build the public packages:
 
@@ -25,6 +25,19 @@ pnpm examples:analyst
 ```
 
 The default is a scripted provider with no network or credentials. Its final result is January 12, 2024: 114 to 342 units, a 200% increase. It demonstrates execution, not model quality.
+
+To use an already running loopback OpenAI-compatible server, export its base URL
+as `ACTOR_WEB_LOCAL_BASE_URL` (for example, `http://127.0.0.1:8000/v1`) and its
+generation model ID as `ACTOR_WEB_LOCAL_MODEL`, then run:
+
+```sh
+pnpm examples:analyst:local
+```
+
+This selects `--local`: Chat Completions only, with no cloud key, redirects, or
+provider fallback. Do not combine it with `--live`, `--responses`, or
+`--reasoning-summary`. `--baseline`, trace settings, and output flags also work
+in local mode; the baseline needs a model that supports tool calls.
 
 For a bounded live run, reuse the existing `OPENAI_API_KEY` in the root `.env.local`:
 
@@ -62,12 +75,14 @@ Run from the repository root:
 
 ```sh
 pnpm --filter @actor-web/example-retail-analyst evaluate
+pnpm examples:analyst:evaluate:local
 pnpm --filter @actor-web/example-retail-analyst evaluate:live
 ```
 
 The live command makes paid API calls. Each comparison runs three pairs in alternating order, with the same fixtures, `gpt-4.1-mini` alias, temperature 0, disabled parallel tool calls, and 600 maximum completion tokens per response. It allows at most 39 API calls, with no retries. The model alias is intentionally fixed for this comparison; the demo's model override does not change it. Results are written after every attempt, including failures. Each file records source/fixture hashes, prompts, responses, usage, observations, structural checks, and an unfilled semantic-review field.
 
-Default output files are `edge-evaluation-scripted.json` and `edge-evaluation-live.json` in the example directory; rerunning replaces that mode's report. To preserve a new trial separately, run the built CLI with `--output /path/to/new-report.json`. Do not silently combine a rerun with the recorded results.
+Local evaluation uses the configured model with the same call and token bounds.
+Default output files are `edge-evaluation-scripted.json`, `edge-evaluation-local.json`, and `edge-evaluation-live.json` in the example directory; rerunning replaces that mode's report. To preserve a new trial separately, run the built CLI with `--output /path/to/new-report.json`. Do not silently combine a rerun with the recorded results.
 
 The recorded live pilot used 15 calls total. All three runs per variant were accepted, numerically correct, and completed both reads and the calculation:
 
@@ -121,7 +136,7 @@ Compare the date, quantities, percentage, tool sequence, model calls, tokens, an
 - `evidence.ts`: pure product/date checks, fact assembly, advisory schema, and reference validation.
 - `baseline-analyst.ts`, `baseline-scripted-provider.ts`, and `baseline-analyst.test.ts`: preserved v4 implementation, offline provider, and regression suite.
 - `sales-analysis.ts`: pure maximum-increase calculation and explicit edge-case outcomes.
-- `demo.ts`: Node environment access, provider configuration, console output, and baseline/candidate/live/scripted selection.
+- `demo.ts` and `demo.test.ts`: Node provider selection (scripted, local, or hosted), baseline/candidate selection, and console output plus CLI regression coverage.
 - `scripted-provider.ts`: deterministic advisory response for offline protocol verification, not model-quality evidence.
 - `evaluate.ts`: bounded paired comparison CLI and result capture.
 - `evaluation.ts` and `evaluation.test.ts`: fixed-fixture oracle, mechanical indicators, and declared qualitative rubric.

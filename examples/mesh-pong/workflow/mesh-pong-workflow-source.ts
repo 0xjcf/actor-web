@@ -2,11 +2,13 @@ import type { ActorRef } from '@actor-web/runtime';
 import { ask } from '@actor-web/runtime/browser';
 import type { ActorWebSource } from 'ignite-element/actor-web';
 import { igniteCore } from 'ignite-element/actor-web';
-import type {
-  PongControllerType,
-  PongMatchCommand,
-  PongMatchState,
-  PongSide,
+import {
+  isPongMatchMode,
+  type PongControllerType,
+  type PongMatchCommand,
+  type PongMatchMode,
+  type PongMatchState,
+  type PongSide,
 } from '../pong-contract';
 import type {
   PongRoomCommand,
@@ -34,7 +36,7 @@ type WorkflowCommandInput =
   | { readonly type: 'RELEASE_SEAT' }
   | { readonly type: 'SET_CONTROLLER'; readonly controller: PongControllerType }
   | { readonly type: 'SET_READY'; readonly ready: boolean }
-  | { readonly type: 'BEGIN_MATCH' }
+  | { readonly type: 'BEGIN_MATCH'; readonly mode?: PongMatchMode }
   | { readonly type: 'PROJECT_CONNECTION'; readonly state: MeshPongConnectionState }
   | { readonly type: 'REFRESH' };
 
@@ -96,7 +98,9 @@ function canSendWorkflowCommand(context: MeshPongWorkflowState, event: unknown):
     case 'SET_READY':
       return openMember && (!('ready' in event) || event.ready === false || member.side !== null);
     case 'BEGIN_MATCH':
-      return projectMeshPongWorkflow(context).canStart;
+      return 'mode' in event && event.mode !== undefined
+        ? isPongMatchMode(event.mode) && projectMeshPongWorkflow(context, event.mode).canStart
+        : projectMeshPongWorkflow(context).canStart;
     default:
       return false;
   }
@@ -155,7 +159,12 @@ function roomCommand(
     case 'SET_READY':
       return { type: 'SET_READY', requestSessionId, expectedRevision, ready: input.ready };
     case 'BEGIN_MATCH':
-      return { type: 'BEGIN_MATCH', requestSessionId, expectedRevision };
+      return {
+        type: 'BEGIN_MATCH',
+        requestSessionId,
+        expectedRevision,
+        ...(input.mode === undefined ? {} : { mode: input.mode }),
+      };
   }
 }
 
@@ -297,7 +306,9 @@ export function createMeshPongWorkflowRuntime(source: MeshPongWorkflowSource) {
       setReady: command((input: { readonly ready: boolean }) =>
         actor.send({ type: 'SET_READY', ...input })
       ),
-      beginMatch: command(() => actor.send({ type: 'BEGIN_MATCH' })),
+      beginMatch: command((mode?: PongMatchMode) =>
+        actor.send({ type: 'BEGIN_MATCH', ...(mode === undefined ? {} : { mode }) })
+      ),
       projectConnection: command((input: { readonly state: MeshPongConnectionState }) =>
         actor.send({ type: 'PROJECT_CONNECTION', ...input })
       ),

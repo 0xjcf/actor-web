@@ -5,6 +5,13 @@ import {
   createActorAgentTools,
 } from '@actor-web/agent';
 import type { ActorToolRegistry } from '@actor-web/runtime/browser';
+import {
+  DEFAULT_LOCAL_BASE_URL,
+  DEFAULT_LOCAL_MODEL,
+  resolveLocalGeneration,
+} from '../local-generation/index.js';
+
+declare const __MESH_LOCAL_PROFILE__: ReturnType<typeof resolveLocalGeneration> | null;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -32,8 +39,8 @@ export interface OpenAiChatCompletionResponse {
 export const MESH_PONG_MLX_ENABLED_KEY = 'actor-web.mesh-pong.mlx.enabled';
 export const MESH_PONG_MLX_ENDPOINT_KEY = 'actor-web.mesh-pong.mlx.endpoint';
 export const MESH_PONG_MLX_MODEL_KEY = 'actor-web.mesh-pong.mlx.model';
-export const DEFAULT_MESH_PONG_MLX_ENDPOINT = 'http://127.0.0.1:8080/v1';
-export const DEFAULT_MESH_PONG_MLX_MODEL = 'mlx-community/Llama-3.2-3B-Instruct-4bit';
+export const DEFAULT_MESH_PONG_MLX_ENDPOINT = DEFAULT_LOCAL_BASE_URL;
+export const DEFAULT_MESH_PONG_MLX_MODEL = DEFAULT_LOCAL_MODEL;
 export const DEFAULT_MESH_PONG_MLX_TIMEOUT_MS = 20_000;
 export const DEFAULT_MESH_PONG_MLX_MAX_TOKENS = 24;
 
@@ -65,6 +72,10 @@ function normalizeEndpoint(endpoint: string): string {
 }
 
 export function resolveBrowserMlxProviderConfig(storage?: StorageLike): MeshPongMlxProviderConfig {
+  const shared =
+    typeof __MESH_LOCAL_PROFILE__ === 'undefined'
+      ? resolveLocalGeneration({})
+      : __MESH_LOCAL_PROFILE__;
   return {
     enabled: parseEnabled(
       readStorageValue(storage, MESH_PONG_MLX_ENABLED_KEY) ??
@@ -73,12 +84,14 @@ export function resolveBrowserMlxProviderConfig(storage?: StorageLike): MeshPong
     endpoint: normalizeEndpoint(
       readStorageValue(storage, MESH_PONG_MLX_ENDPOINT_KEY) ??
         readEnvValue('VITE_MESH_PONG_MLX_ENDPOINT') ??
-        DEFAULT_MESH_PONG_MLX_ENDPOINT
+        shared?.endpoint.replace(/\/chat\/completions$/, '') ??
+        ''
     ),
     model:
       readStorageValue(storage, MESH_PONG_MLX_MODEL_KEY) ??
       readEnvValue('VITE_MESH_PONG_MLX_MODEL') ??
-      DEFAULT_MESH_PONG_MLX_MODEL,
+      shared?.model ??
+      '',
   };
 }
 
@@ -140,6 +153,15 @@ export function createBrowserMlxLlmProvider(
     if (typeof fetchImpl !== 'function') {
       return unavailableResult('Fetch is unavailable in this runtime.');
     }
+    let target: ReturnType<typeof resolveLocalGeneration>;
+    try {
+      target = resolveLocalGeneration({
+        ACTOR_WEB_LOCAL_BASE_URL: config.endpoint,
+        ACTOR_WEB_LOCAL_MODEL: config.model,
+      });
+    } catch {
+      return unavailableResult('Check the local model ID and loopback endpoint.');
+    }
 
     const abortController = new AbortController();
     let timedOut = false;
@@ -159,14 +181,16 @@ export function createBrowserMlxLlmProvider(
     }
 
     try {
-      const response = await fetchImpl(`${config.endpoint}/chat/completions`, {
+      const response = await fetchImpl(target.endpoint, {
         method: 'POST',
+        credentials: 'omit',
+        redirect: 'error',
         signal: abortController.signal,
         headers: {
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          model: config.model,
+          model: target.model,
           messages: requestMessages(request),
           temperature: 0,
           max_tokens: DEFAULT_MESH_PONG_MLX_MAX_TOKENS,

@@ -8,10 +8,13 @@
     "evaluate": "pnpm build && node dist/demo.js --compare",
     "eval:replay": "pnpm build && node dist/held-out/replay.js",
     "live": "pnpm build && node --env-file=../../.env.local dist/demo.js --live",
-    "evaluate:live": "pnpm build && node --env-file=../../.env.local dist/demo.js --compare --live"
+    "local": "pnpm build && node --import ../local-generation/load-env.js dist/demo.js --local",
+    "evaluate:live": "pnpm build && node --env-file=../../.env.local dist/demo.js --compare --live",
+    "evaluate:local": "pnpm build && node --import ../local-generation/load-env.js dist/demo.js --compare --local"
   },
   "dependencies": {
     "@actor-web/agent": "workspace:*",
+    "@actor-web/example-local-generation": "workspace:*",
     "@actor-web/runtime": "workspace:*",
     "zod": "4.6.7"
   }

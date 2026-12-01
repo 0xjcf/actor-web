@@ -82,11 +82,16 @@ importers:
         specifier: ^3.5.13
         version: 3.5.35(typescript@5.8.3)
 
+  examples/local-generation: {}
+
   examples/policy-retrieval:
     dependencies:
       '@actor-web/agent':
         specifier: workspace:*
         version: link:../../packages/actor-agent
+      '@actor-web/example-local-generation':
+        specifier: workspace:*
+        version: link:../local-generation
       '@actor-web/runtime':
         specifier: workspace:*
         version: link:../../packages/actor-core-runtime
@@ -101,6 +106,9 @@ importers:
       '@actor-web/agent':
         specifier: workspace:*
         version: link:../../packages/actor-agent
+      '@actor-web/example-local-generation':
+        specifier: workspace:*
+        version: link:../local-generation
       '@actor-web/runtime':
         specifier: workspace:*
         version: link:../../packages/actor-core-runtime
@@ -113,6 +121,9 @@ importers:
       '@actor-web/agent':
         specifier: workspace:*
         version: link:../../packages/actor-agent
+      '@actor-web/example-local-generation':
+        specifier: workspace:*
+        version: link:../local-generation
       '@actor-web/runtime':
         specifier: workspace:*
         version: link:../../packages/actor-core-runtime
@@ -125,6 +136,9 @@ importers:
       '@actor-web/agent':
         specifier: workspace:*
         version: link:../../packages/actor-agent
+      '@actor-web/example-local-generation':
+        specifier: workspace:*
+        version: link:../local-generation
       '@actor-web/runtime':
         specifier: workspace:*
         version: link:../../packages/actor-core-runtime

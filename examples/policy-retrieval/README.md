@@ -36,12 +36,12 @@ The out-of-store case never starts an agent session.
 The trace shows the scoped assignment, candidate, and structured
 `output.validated` checks. In the on-time case,
 `citation.supports-route` passes but `policy.missed-delivery-promise` fails with
-`DELIVERED_ON_TIME`. With no output flags, the live command
-`pnpm examples:policy-retrieval:live` displays the full trace and a formatted
+`DELIVERED_ON_TIME`. With no output flags, the live and local generation
+commands display the full trace and a formatted
 **Policy review results** section. The section shows each case's eligibility,
 approval, available policy and delivery details, and call counts.
 
-In either mode, use `--summary` for the formatted report without traces, or
+In any mode, use `--summary` for the formatted report without traces, or
 `--json` (also `--no-trace`) for JSON Lines without traces. Add `--trace` to
 `--summary` or `--json` to see the full trace alongside that output.
 
@@ -63,6 +63,8 @@ decisions in memory; it has no login, durable approval store, or refund tool.
 
 ### Opt-in providers
 
+<!-- Generation and retrieval switches in demo.ts; commands from package.json and ../../package.json. -->
+
 - `pnpm examples:policy-retrieval:live` uses `OPENAI_API_KEY` and
   `OPENAI_ANALYST_MODEL` from the workspace `.env.local`, like the retail example.
   It defaults to `gpt-4.1-mini` via Chat Completions. Codex model IDs select
@@ -70,12 +72,19 @@ decisions in memory; it has no login, durable approval store, or refund tool.
   This sends eligible synthetic evidence to OpenAI and can incur charges.
   Live mode omits the intentionally wrong scripted control; use the offline
   demo to reproduce the matched pass and block.
+- `pnpm examples:policy-retrieval:local` uses an already running loopback
+  OpenAI-compatible server. Export `ACTOR_WEB_LOCAL_BASE_URL` (for example,
+  `http://127.0.0.1:8000/v1`) and `ACTOR_WEB_LOCAL_MODEL`. Local generation uses
+  Chat Completions, sends no cloud key, and permits neither redirects nor
+  provider fallback. `--local` cannot be combined with `--live` or hosted
+  Responses options. Like hosted generation, it omits the scripted control.
 - For local semantic search, start an OpenAI-compatible embedding server, set
   `POLICY_EMBEDDING_URL` (e.g. `http://127.0.0.1:8000/v1/embeddings`) and
   `POLICY_EMBEDDING_MODEL` in the shell, then run
   `pnpm examples:policy-retrieval --embeddings`. Generation remains scripted.
-  The adapter only accepts loopback URLs and sends no API key. The `:live`
-  command also accepts `--embeddings` to combine local search and live generation.
+  The adapter only accepts loopback URLs and sends no API key. Both the `:live`
+  and `:local` commands also accept `--embeddings`; generation and embedding
+  settings are independent.
 
 ## What the example enforces
 

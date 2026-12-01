@@ -5,6 +5,7 @@ import {
   createLlmProvider,
 } from '@actor-web/agent';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
+import { resolveLocalGeneration } from '@actor-web/example-local-generation';
 import { openRefundReview, type RefundApproval } from './approval.js';
 import { answerPolicy, type PolicyAssignment, type PolicyResult } from './assistant.js';
 import { localEmbeddings } from './embeddings.js';
@@ -127,19 +128,15 @@ export function formatPolicySummary(reports: readonly Report[]): string {
   ].join('\n\n');
 }
 
-type DemoEnvironment = {
-  readonly OPENAI_API_KEY?: string;
-  readonly OPENAI_ANALYST_MODEL?: string;
-  readonly POLICY_EMBEDDING_URL?: string;
-  readonly POLICY_EMBEDDING_MODEL?: string;
-};
+type DemoEnvironment = Readonly<Record<string, string | undefined>>;
 
 export function policyOutputProjection(args: readonly string[]) {
   const summary = args.includes('--summary');
   const json = args.includes('--json');
   const noTrace = args.includes('--no-trace');
+  const generated = args.includes('--local') || args.includes('--live');
   return {
-    format: summary || (args.includes('--live') && !json && !noTrace) ? 'summary' : 'jsonl',
+    format: summary || (generated && !json && !noTrace) ? 'summary' : 'jsonl',
     trace: !noTrace && (args.includes('--trace') || (!summary && !json)),
   } as const;
 }
@@ -156,8 +153,12 @@ export async function runPolicyDemo(
   } = {}
 ): Promise<{ reports: Report[]; exitCode: number }> {
   const live = args.includes('--live');
+  const local = args.includes('--local');
+  if (local && (live || args.includes('--responses') || args.includes('--reasoning-summary')))
+    throw new Error('--local cannot be combined with --live, --responses, or --reasoning-summary.');
   const simulateApproval = args.includes('--simulate-approval');
   const flags = [
+    '--local',
     '--live',
     '--responses',
     '--embeddings',
@@ -174,23 +175,32 @@ export async function runPolicyDemo(
     (args.includes('--trace') && args.includes('--no-trace'))
   ) {
     throw new Error(
-      'Usage: policy-retrieval [--trace | --no-trace] [--json | --summary] [--embeddings] [--simulate-approval] [--live [--responses]]'
+      'Usage: policy-retrieval [--trace | --no-trace] [--json | --summary] [--embeddings] [--simulate-approval] [--local | --live [--responses]]'
     );
   }
-  const key = env.OPENAI_API_KEY;
-  if (live && !key) throw new Error('OPENAI_API_KEY is required for --live.');
-  const model = live ? (env.OPENAI_ANALYST_MODEL ?? 'gpt-4.1-mini') : 'policy-fixture';
-  const responses = args.includes('--responses') || /(?:^|-)codex(?:-|$)/i.test(model);
-  const provider = live
+  if (live && !env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required for --live.');
+  const localGeneration = local ? resolveLocalGeneration(env) : undefined;
+  const model = localGeneration
+    ? localGeneration.model
+    : live
+      ? (env.OPENAI_ANALYST_MODEL ?? 'gpt-4.1-mini')
+      : 'policy-fixture';
+  const responses = live && (args.includes('--responses') || /(?:^|-)codex(?:-|$)/i.test(model));
+  const generated = local || live;
+  const provider = generated
     ? createLlmProvider({
-        endpoint: responses
-          ? 'https://api.openai.com/v1/responses'
-          : 'https://api.openai.com/v1/chat/completions',
+        endpoint: localGeneration
+          ? localGeneration.endpoint
+          : responses
+            ? 'https://api.openai.com/v1/responses'
+            : 'https://api.openai.com/v1/chat/completions',
         model,
-        headers: { authorization: `Bearer ${key}` },
+        ...(live ? { headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` } } : {}),
         timeoutMs: 30_000,
         parallelToolCalls: false,
-        fetch,
+        fetch: local
+          ? (url, init) => (fetch ?? globalThis.fetch)(url, { ...init, redirect: 'error' })
+          : fetch,
       })
     : scriptedProvider;
 
@@ -209,12 +219,12 @@ export async function runPolicyDemo(
       ? {
           onEvent: onTrace,
           model: {
-            provider: live ? 'openai' : 'scripted',
+            provider: local ? 'local' : live ? 'openai' : 'scripted',
             model,
             settings: {
               status: 'captured' as const,
               value: {
-                api: live ? (responses ? 'responses' : 'chat-completions') : 'fixture',
+                api: generated ? (responses ? 'responses' : 'chat-completions') : 'fixture',
                 retrieval: embed ? 'cosine' : 'lexical',
               },
             },
@@ -223,8 +233,8 @@ export async function runPolicyDemo(
       : undefined;
   const reports: Report[] = [];
   for (const { id: caseId, caller, request } of cases) {
-    // A live model may correctly abstain; do not charge for or manufacture an intentional error.
-    if (live && caseId === 'on-time-control') continue;
+    // A real model may correctly abstain; the intentional error only belongs in the fixture.
+    if (generated && caseId === 'on-time-control') continue;
     let modelCalls = 0;
     let embeddingCalls = 0;
     const result = await answerPolicy(
@@ -280,20 +290,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const args = process.argv.slice(2);
     const projection = policyOutputProjection(args);
-    const { OPENAI_API_KEY, OPENAI_ANALYST_MODEL, POLICY_EMBEDDING_URL, POLICY_EMBEDDING_MODEL } =
-      process.env;
-    const { reports, exitCode } = await runPolicyDemo(
-      args,
-      { OPENAI_API_KEY, OPENAI_ANALYST_MODEL, POLICY_EMBEDDING_URL, POLICY_EMBEDDING_MODEL },
-      {
-        onTrace: projection.trace
-          ? createTerminalTraceReporter({
-              color: process.env.NO_COLOR === undefined && Boolean(process.stderr.isTTY),
-              writeLine: (line) => console.error(line),
-            })
-          : undefined,
-      }
-    );
+    const { reports, exitCode } = await runPolicyDemo(args, process.env, {
+      onTrace: projection.trace
+        ? createTerminalTraceReporter({
+            color: process.env.NO_COLOR === undefined && Boolean(process.stderr.isTTY),
+            writeLine: (line) => console.error(line),
+          })
+        : undefined,
+    });
     if (projection.format === 'jsonl') {
       for (const report of reports) console.log(JSON.stringify(report));
     } else {
