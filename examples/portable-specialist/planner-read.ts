@@ -40,7 +40,7 @@ export function createPlannerReadSample(
     provider,
     toolExampleMode: 'description',
     grants: [read.name],
-    tools: [
+    toolHandlers: [
       {
         name: read.name,
         validateInput(input, task) {

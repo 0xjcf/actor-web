@@ -4,6 +4,8 @@ import portable = require('@actor-web/agent/portable');
 import terminal = require('@actor-web/agent/terminal');
 import codec = require('@actor-web/agent/zod');
 
+import type { ActorSystem } from '@actor-web/runtime' with { 'resolution-mode': 'import' };
+
 import { z } from 'zod';
 
 const llm: 'llm' = agent.LLM_TOOL_NAME;
@@ -12,7 +14,17 @@ const providerOptions: agent.LlmProviderOptions = {
   model: 'test',
 };
 const provider: agent.ActorAgentLlmProvider = agent.createLlmProvider(providerOptions);
-void [llm, provider, agent.createAgentLoopBehavior()];
+void [llm, provider];
+
+declare const system: ActorSystem;
+void system.spawn(agent.createAgentLoopBehavior()).then((loop) => {
+  const steps: number = loop.getSnapshot().context.steps;
+  const reply: Promise<agent.ActorAgentLoopReply> = loop.ask({ type: 'CONTINUE_AGENT' });
+  // @ts-expect-error A spawned loop does not accept unrelated commands.
+  void loop.send({ type: 'RESET' });
+  void [steps, reply];
+});
+
 const publishedTool: agent.ActorAgentToolDefinition = { name: 'inspect', inputSchema: {} };
 const modelTool: agent.ModelToolDefinition = publishedTool;
 const registry: typeof agent.createActorAgentToolRegistry = agent.createLlmToolRegistry;
@@ -24,7 +36,9 @@ const builder = portable.createAgent(runner, {
   purpose: 'build',
   systemPrompt: 'Implement the assignment.',
   tools: [{ name: 'inspect', description: 'Inspect state.', parameters: {}, examples: [sample] }],
-  output: codec.structured(z.strictObject({ summary: z.string() })),
+  output: codec.structured(z.strictObject({ summary: z.string() }), {
+    validator: { id: 'build-output', revision: '1' },
+  }),
 });
 const result: Promise<{ summary: string }> = builder.run({
   request: 'Update the component.',
@@ -33,13 +47,14 @@ const result: Promise<{ summary: string }> = builder.run({
 void result;
 
 declare const runnerOptions: runners.AgentRunnerOptions<{ request: string }, 'build'>;
+const { tools: _tools, ...hostOptions } = runnerOptions;
 const spec = {
   purpose: 'build' as const,
   systemPrompt: 'Implement the assignment.',
   tools: [],
   parse: (raw: string, task: { request: string }) => ({ summary: raw, request: task.request }),
 } satisfies portable.AgentSpec<{ summary: string; request: string }, { request: string }, 'build'>;
-const localAgent = runners.createAgent({ ...runnerOptions, spec });
+const localAgent = runners.createAgent({ ...hostOptions, spec });
 const typedLocal: portable.FocusedAgent<
   { summary: string; request: string },
   { request: string },
@@ -48,6 +63,16 @@ const typedLocal: portable.FocusedAgent<
 void typedLocal;
 // @ts-expect-error The factory preserves the required task shape.
 void localAgent.run({ signal: new AbortController().signal });
+const observedLocal = localAgent.start(
+  { request: 'Update the component.' },
+  {
+    signal: new AbortController().signal,
+    evidence: { assignmentId: 'fixture.1', revision: 0 },
+  }
+);
+const hostedValidated: Promise<{ summary: string; request: string }> =
+  observedLocal.validateOutput();
+void [hostedValidated, observedLocal.readEvidence()];
 const { maxToolAttempts, maxPayloadBytes, ...missingToolAndPayloadLimits } = runnerOptions.limits;
 runners.createAgentRunner({
   ...runnerOptions,

@@ -43,16 +43,17 @@ describe('gated-chain live demo', () => {
       exitCode: 0,
       reports: [
         { result: { status: 'completed', output: expect.any(Object) }, modelCalls: 2 },
+        { result: { status: 'completed', output: expect.any(Object) }, modelCalls: 3 },
         {
           result: { status: 'rejected', stage: 'extract', code: 'taskMismatch' },
-          modelCalls: 1,
+          modelCalls: 2,
         },
       ],
     });
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('renders candidate and gate verdicts in order, with no next stage after rejection', async () => {
+  it('traces each repair separately and does not start Explain after exhausted repair', async () => {
     const events: AgentTraceEvent[] = [];
     const blocks: string[] = [];
     const render = createTerminalTraceReporter({
@@ -82,40 +83,58 @@ describe('gated-chain live demo', () => {
       ['gated-chain.explain', 'passed'],
       'extract-source-quote',
       ['gated-chain.extract', 'failed'],
+      'repair-extract-source-quote',
+      ['gated-chain.extract', 'passed'],
+      'explain-accepted-quote',
+      ['gated-chain.explain', 'passed'],
+      'extract-source-quote',
+      ['gated-chain.extract', 'failed'],
+      'repair-extract-source-quote',
+      ['gated-chain.extract', 'failed'],
     ]);
     const runIds = gateEvents
       .filter((event) => event.type === 'run.started')
       .map((event) => event.runId);
-    expect(runIds[1]).toBe(runIds[0]?.replace(/:extract$/, ':explain'));
-    expect(runIds[2]).not.toBe(runIds[0]);
+    const [first, firstExplain, repaired, repair, repairedExplain, rejected, rejectedRepair] =
+      runIds;
+    expect(firstExplain).toBe(first?.replace(/:extract$/, ':explain'));
+    expect(repair).toBe(`${repaired}:repair`);
+    expect(repairedExplain).toBe(repaired?.replace(/:extract$/, ':explain'));
+    expect(rejectedRepair).toBe(`${rejected}:repair`);
+    expect(new Set(runIds).size).toBe(7);
     expect(events.some((event) => event.type.startsWith('tool.'))).toBe(false);
     const checks = events
       .filter((event) => event.type === 'output.validated')
       .map((event) => event.payload.checks);
+    const extractPrerequisites = [
+      'json.parse',
+      'schema.match',
+      'document.matches-assignment',
+      'revision.matches-assignment',
+    ].map((id) => ({ id, outcome: 'passed' }));
+    const extractPassed = [
+      ...extractPrerequisites,
+      { id: 'quote.verbatim-in-source', outcome: 'passed' },
+    ];
+    const extractFailed = [
+      ...extractPrerequisites,
+      { id: 'quote.verbatim-in-source', outcome: 'failed', code: 'QUOTE_NOT_IN_SOURCE' },
+    ];
+    const explainPassed = [
+      'json.parse',
+      'schema.match',
+      'document.preserved',
+      'revision.preserved',
+      'quote.preserved',
+    ].map((id) => ({ id, outcome: 'passed' }));
     expect(checks).toEqual([
-      [
-        'json.parse',
-        'schema.match',
-        'document.matches-assignment',
-        'revision.matches-assignment',
-        'quote.verbatim-in-source',
-      ].map((id) => ({ id, outcome: 'passed' })),
-      [
-        'json.parse',
-        'schema.match',
-        'document.preserved',
-        'revision.preserved',
-        'quote.preserved',
-      ].map((id) => ({ id, outcome: 'passed' })),
-      [
-        ...[
-          'json.parse',
-          'schema.match',
-          'document.matches-assignment',
-          'revision.matches-assignment',
-        ].map((id) => ({ id, outcome: 'passed' })),
-        { id: 'quote.verbatim-in-source', outcome: 'failed', code: 'QUOTE_NOT_IN_SOURCE' },
-      ],
+      extractPassed,
+      explainPassed,
+      extractFailed,
+      extractPassed,
+      explainPassed,
+      extractFailed,
+      extractFailed,
     ]);
     const transcript = blocks.join('\n');
     expect(transcript).toMatch(/MODEL INPUT[\s\S]*FINAL CANDIDATE[\s\S]*VALIDATION · PASSED/);
@@ -181,23 +200,28 @@ describe('gated-chain live demo', () => {
   it.each([
     { args: ['--live'], model: 'gpt-5.3-codex' },
     { args: ['--live', '--responses'], model: 'gpt-5.4' },
-  ])('uses Responses for $model and stops after a rejected quote', async ({ args, model }) => {
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(responsesReply({ ...quote, quote: 'Orders ship immediately.' }));
-    await expect(
-      runGatedChainDemo(args, { ...env, OPENAI_ANALYST_MODEL: model }, { fetch })
-    ).resolves.toEqual({
-      exitCode: 1,
-      reports: [
-        { result: { status: 'rejected', stage: 'extract', code: 'taskMismatch' }, modelCalls: 1 },
-      ],
-    });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    const [url, request] = fetch.mock.calls[0] ?? [];
-    expect(url).toBe('https://api.openai.com/v1/responses');
-    expect(JSON.parse(String(request?.body))).toMatchObject({ model, input: expect.any(Array) });
-  });
+  ])(
+    'uses Responses for $model and stops after the quote repair fails',
+    async ({ args, model }) => {
+      const rejected = { ...quote, quote: 'Orders ship immediately.' };
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(responsesReply(rejected))
+        .mockResolvedValueOnce(responsesReply(rejected));
+      await expect(
+        runGatedChainDemo(args, { ...env, OPENAI_ANALYST_MODEL: model }, { fetch })
+      ).resolves.toEqual({
+        exitCode: 1,
+        reports: [
+          { result: { status: 'rejected', stage: 'extract', code: 'taskMismatch' }, modelCalls: 2 },
+        ],
+      });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const [url, request] = fetch.mock.calls[0] ?? [];
+      expect(url).toBe('https://api.openai.com/v1/responses');
+      expect(JSON.parse(String(request?.body))).toMatchObject({ model, input: expect.any(Array) });
+    }
+  );
 
   it('does not dispatch a live request without an API key', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>();

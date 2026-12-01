@@ -1,10 +1,11 @@
 import type {
-  ActorBehavior,
+  ActorRequest,
   AgentSessionCheckpointEnvelope,
   AgentSessionCheckpointReadResult,
   AgentSessionCheckpointStore,
   AgentSessionCheckpointWriteResult,
   JsonValue,
+  UnifiedActorBuilder,
 } from '@actor-web/runtime';
 import type {
   ActorToolExecutionContext,
@@ -125,7 +126,7 @@ export type ActorAgentToolRegistry = {
   readonly [LLM_TOOL_NAME]: ActorToolExecutor<ActorAgentLlmRequest, ActorAgentLlmResult>;
 };
 
-export type ActorAgentLoopMessage =
+type ActorAgentStepMessage =
   | {
       readonly type: 'START_AGENT';
       readonly prompt: string;
@@ -141,13 +142,22 @@ export type ActorAgentLoopMessage =
       readonly output: unknown;
       /** Record this receipt without starting another model turn if it completes the batch. */
       readonly deferContinuation?: boolean;
-    }
-  | {
-      readonly type: 'RECONCILE_AGENT_SESSION';
-      readonly receipt: ActorAgentReconciliationReceipt;
-      readonly checkpointState?: ActorAgentLoopCheckpointState;
-    }
-  | { readonly type: 'GET_AGENT_CONTEXT' };
+    };
+
+export type ActorAgentLoopMessage =
+  | ActorRequest<ActorAgentStepMessage, ActorAgentLoopReply>
+  | ActorRequest<
+      {
+        readonly type: 'RECONCILE_AGENT_SESSION';
+        readonly receipt: ActorAgentReconciliationReceipt;
+        readonly checkpointState?: ActorAgentLoopCheckpointState;
+      },
+      ActorAgentLoopReply
+    >
+  | ActorRequest<
+      { readonly type: 'GET_AGENT_CONTEXT' },
+      ActorAgentLoopContext | Extract<ActorAgentLoopReply, { ok: false }>
+    >;
 
 export interface ActorAgentReconciliationReceipt {
   readonly receiptId: string;
@@ -789,9 +799,18 @@ export function createLlmToolRegistry(input: {
 /** @deprecated Use createLlmToolRegistry for typed `llm` registration. */
 export const createActorAgentToolRegistry = createLlmToolRegistry;
 
+type ActorAgentLoopBehavior = ReturnType<
+  UnifiedActorBuilder<
+    ActorAgentLoopMessage,
+    ActorAgentLoopEvent,
+    ActorAgentLoopContext,
+    ActorAgentToolRegistry
+  >['build']
+>;
+
 export function createAgentLoopBehavior(
   options: ActorAgentLoopOptions = {}
-): ActorBehavior<ActorAgentLoopMessage, ActorAgentLoopEvent, ActorAgentToolRegistry> {
+): ActorAgentLoopBehavior {
   const bootstrapCheckpoint = async (
     context: ActorAgentLoopContext
   ): Promise<

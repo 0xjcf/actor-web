@@ -14,6 +14,11 @@ const quote = {
   quote: 'Orders ship within two business days.',
 };
 const explanation = { ...quote, explanation: 'The stated shipping window is two business days.' };
+const traceModel = {
+  provider: 'scripted',
+  model: 'fixture',
+  settings: { status: 'omitted', reason: 'unavailable' },
+} as const;
 
 function reply(content: string) {
   return { ok: true, value: { message: { role: 'assistant', content } } } as const;
@@ -53,13 +58,85 @@ describe('structured prompt-chain gate', () => {
     ],
     ['the wrong document', JSON.stringify({ ...quote, documentId: 'other' }), 'taskMismatch'],
     ['a stale revision', JSON.stringify({ ...quote, revision: 2 }), 'taskMismatch'],
-  ])('never calls the second prompt after %s', async (_label, candidate, code) => {
-    const provider = vi.fn<ActorAgentLlmProvider>().mockReturnValueOnce(reply(candidate));
+  ])(
+    'never calls Explain when extraction still has %s after repair',
+    async (_label, candidate, code) => {
+      const provider = vi
+        .fn<ActorAgentLlmProvider>()
+        .mockReturnValueOnce(reply(candidate))
+        .mockReturnValueOnce(reply(candidate));
+
+      await expect(
+        runGatedPromptChain(task, { provider, signal: new AbortController().signal })
+      ).resolves.toEqual({ status: 'rejected', stage: 'extract', code });
+      expect(provider).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it.each([
+    {
+      candidate: 'not JSON',
+      diagnostic: {
+        code: 'invalidJson',
+        message: 'Agent output is not valid JSON',
+        check: { id: 'json.parse', code: 'INVALID_JSON' },
+      },
+    },
+    {
+      candidate: JSON.stringify({ ...quote, quote: 42 }),
+      diagnostic: {
+        code: 'schemaMismatch',
+        message: 'Agent output does not match the schema',
+        check: { id: 'schema.match', code: 'SCHEMA_MISMATCH' },
+      },
+    },
+    {
+      candidate: JSON.stringify({ ...quote, quote: 'Ships immediately.' }),
+      diagnostic: {
+        code: 'taskMismatch',
+        message: 'The quote must occur in the supplied source.',
+        check: { id: 'quote.verbatim-in-source', code: 'QUOTE_NOT_IN_SOURCE' },
+      },
+    },
+  ])(
+    'repairs extraction after $diagnostic.check.id without tracing',
+    async ({ candidate, diagnostic }) => {
+      const provider = vi
+        .fn<ActorAgentLlmProvider>()
+        .mockReturnValueOnce(reply(candidate))
+        .mockReturnValueOnce(reply(JSON.stringify(quote)))
+        .mockReturnValueOnce(reply(JSON.stringify(explanation)));
+
+      await expect(
+        runGatedPromptChain(task, { provider, signal: new AbortController().signal })
+      ).resolves.toEqual({ status: 'completed', output: explanation });
+      expect(provider).toHaveBeenCalledTimes(3);
+      expect(provider.mock.calls[1]?.[0]).toMatchObject({
+        system: expect.stringContaining('Correct the rejected candidate'),
+        messages: [{ role: 'user', content: JSON.stringify({ task, candidate, diagnostic }) }],
+        tools: [],
+      });
+      expect(provider.mock.calls[2]?.[0]).toMatchObject({
+        system: expect.stringContaining('Briefly explain the accepted quote'),
+        messages: [{ role: 'user', content: JSON.stringify(quote) }],
+        tools: [],
+      });
+    }
+  );
+
+  it('reports a runner failure during repair without attempting another call', async () => {
+    const provider = vi
+      .fn<ActorAgentLlmProvider>()
+      .mockReturnValueOnce(reply('not JSON'))
+      .mockReturnValueOnce({
+        ok: false,
+        error: { code: 'LLM_PROVIDER_UNAVAILABLE', message: 'Scripted provider unavailable.' },
+      });
 
     await expect(
       runGatedPromptChain(task, { provider, signal: new AbortController().signal })
-    ).resolves.toEqual({ status: 'rejected', stage: 'extract', code });
-    expect(provider).toHaveBeenCalledTimes(1);
+    ).resolves.toEqual({ status: 'failed', stage: 'extract', code: 'LLM_PROVIDER_UNAVAILABLE' });
+    expect(provider).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -88,47 +165,57 @@ describe('structured prompt-chain gate', () => {
       skipped: ['quote.verbatim-in-source'],
     },
   ])('logs checks skipped after $failure', async ({ candidate, failure, skipped }) => {
-    const provider = vi.fn<ActorAgentLlmProvider>().mockReturnValueOnce(reply(candidate));
+    const provider = vi
+      .fn<ActorAgentLlmProvider>()
+      .mockReturnValueOnce(reply(candidate))
+      .mockReturnValueOnce(reply(candidate));
     const events: AgentTraceEvent[] = [];
     const result = await runGatedPromptChain(task, {
       provider,
       signal: new AbortController().signal,
       trace: {
-        model: {
-          provider: 'scripted',
-          model: 'fixture',
-          settings: { status: 'omitted', reason: 'unavailable' },
-        },
+        model: traceModel,
         onEvent(event) {
           events.push(event);
         },
       },
     });
     expect(result).toMatchObject({ status: 'rejected', stage: 'extract' });
-    const gate = events.find((event) => event.type === 'output.validated');
-    expect(
-      gate?.payload.checks?.filter(({ outcome }) => outcome === 'failed').map(({ id }) => id)
-    ).toEqual([failure]);
-    expect(gate?.payload.checks?.filter(({ outcome }) => outcome === 'skipped')).toEqual(
-      skipped.map((id) => ({ id, outcome: 'skipped', code: 'PREREQUISITE_FAILED' }))
-    );
-    expect(provider).toHaveBeenCalledTimes(1);
+    const gates = events.filter((event) => event.type === 'output.validated');
+    expect(gates).toHaveLength(2);
+    expect(gates[0]?.evidence?.sessionId).not.toBe(gates[1]?.evidence?.sessionId);
+    for (const gate of gates) {
+      expect(gate.evidence?.sessionId).toEqual(expect.any(String));
+      expect(gate.payload.validator).toEqual({ id: 'gated-chain.extract', revision: '1' });
+      expect(
+        gate.payload.checks?.filter(({ outcome }) => outcome === 'failed').map(({ id }) => id)
+      ).toEqual([failure]);
+      expect(gate.payload.checks?.filter(({ outcome }) => outcome === 'skipped')).toEqual(
+        skipped.map((id) => ({ id, outcome: 'skipped', code: 'PREREQUISITE_FAILED' }))
+      );
+    }
+    expect(provider).toHaveBeenCalledTimes(2);
   });
 
   it('checks against the original assignment even if the caller changes it during generation', async () => {
     const assignment = { ...task };
-    const provider = vi.fn<ActorAgentLlmProvider>().mockImplementationOnce(() => {
-      assignment.revision++;
-      assignment.source = 'Ships immediately.';
-      return reply(
-        JSON.stringify({ ...quote, revision: assignment.revision, quote: assignment.source })
-      );
-    });
+    const changed = reply(JSON.stringify({ ...quote, revision: 4, quote: 'Ships immediately.' }));
+    const provider = vi
+      .fn<ActorAgentLlmProvider>()
+      .mockImplementationOnce(() => {
+        assignment.revision++;
+        assignment.source = 'Ships immediately.';
+        return changed;
+      })
+      .mockReturnValueOnce(changed);
 
     await expect(
       runGatedPromptChain(assignment, { provider, signal: new AbortController().signal })
     ).resolves.toEqual({ status: 'rejected', stage: 'extract', code: 'taskMismatch' });
-    expect(provider).toHaveBeenCalledTimes(1);
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(provider.mock.calls[1]?.[0].messages[0]?.content ?? '')).toMatchObject({
+      task,
+    });
   });
 
   it.each([
@@ -139,16 +226,62 @@ describe('structured prompt-chain gate', () => {
       'taskMismatch',
     ],
     ['an altered revision', { ...explanation, revision: 2 }, 'taskMismatch'],
-  ])('rejects %s in the final output', async (_label, candidate, code) => {
+  ])('rejects %s if still present after Explain repair', async (_label, candidate, code) => {
     const provider = vi
       .fn<ActorAgentLlmProvider>()
       .mockReturnValueOnce(reply(JSON.stringify(quote)))
+      .mockReturnValueOnce(reply(JSON.stringify(candidate)))
       .mockReturnValueOnce(reply(JSON.stringify(candidate)));
 
     await expect(
       runGatedPromptChain(task, { provider, signal: new AbortController().signal })
     ).resolves.toEqual({ status: 'rejected', stage: 'explain', code });
-    expect(provider).toHaveBeenCalledTimes(2);
+    expect(provider).toHaveBeenCalledTimes(3);
+  });
+
+  it('repairs Explain against the accepted quote without forwarding the source', async () => {
+    const candidate = JSON.stringify({ ...explanation, quote: 'Some items ship separately.' });
+    const provider = vi
+      .fn<ActorAgentLlmProvider>()
+      .mockReturnValueOnce(reply(JSON.stringify(quote)))
+      .mockReturnValueOnce(reply(candidate))
+      .mockReturnValueOnce(reply(JSON.stringify(explanation)));
+
+    await expect(
+      runGatedPromptChain(task, { provider, signal: new AbortController().signal })
+    ).resolves.toEqual({ status: 'completed', output: explanation });
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(provider.mock.calls[2]?.[0]).toMatchObject({
+      system: expect.stringContaining('Correct the rejected candidate'),
+      messages: [
+        {
+          role: 'user',
+          content: JSON.stringify({
+            task: quote,
+            candidate,
+            diagnostic: {
+              code: 'taskMismatch',
+              message: 'Accepted quote changed.',
+              check: { id: 'quote.preserved', code: 'QUOTE_CHANGED' },
+            },
+          }),
+        },
+      ],
+      tools: [],
+    });
+  });
+
+  it('does not repair Explain after Extract spent the only retry', async () => {
+    const provider = vi
+      .fn<ActorAgentLlmProvider>()
+      .mockReturnValueOnce(reply('not JSON'))
+      .mockReturnValueOnce(reply(JSON.stringify(quote)))
+      .mockReturnValueOnce(reply(JSON.stringify({ ...explanation, revision: 2 })));
+
+    await expect(
+      runGatedPromptChain(task, { provider, signal: new AbortController().signal })
+    ).resolves.toEqual({ status: 'rejected', stage: 'explain', code: 'taskMismatch' });
+    expect(provider).toHaveBeenCalledTimes(3);
   });
 
   it('distinguishes provider failure from output rejection', async () => {
@@ -186,11 +319,7 @@ describe('structured prompt-chain gate', () => {
         provider,
         signal: controller.signal,
         trace: {
-          model: {
-            provider: 'scripted',
-            model: 'fixture',
-            settings: { status: 'omitted', reason: 'unavailable' },
-          },
+          model: traceModel,
           onEvent: onTrace,
         },
       })
@@ -198,5 +327,24 @@ describe('structured prompt-chain gate', () => {
     expect(provider).toHaveBeenCalledTimes(1);
     expect(onTrace.mock.calls.map(([event]) => event.type)).toContain('run.completed');
     expect(onTrace.mock.calls.map(([event]) => event.type)).not.toContain('output.validated');
+  });
+
+  it('does not start repair if cancelled at the failed gate', async () => {
+    const controller = new AbortController();
+    const provider = vi.fn<ActorAgentLlmProvider>().mockReturnValueOnce(reply('not JSON'));
+
+    await expect(
+      runGatedPromptChain(task, {
+        provider,
+        signal: controller.signal,
+        trace: {
+          model: traceModel,
+          onEvent(event) {
+            if (event.type === 'output.validated') controller.abort();
+          },
+        },
+      })
+    ).resolves.toEqual({ status: 'failed', stage: 'extract', code: 'RUN_ABORTED' });
+    expect(provider).toHaveBeenCalledTimes(1);
   });
 });

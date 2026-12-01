@@ -18,14 +18,14 @@ const task = {
   source: 'Orders ship within two business days.',
 };
 const quote = { documentId: task.documentId, revision: task.revision, quote: task.source };
+const rejectedQuote = { ...quote, quote: 'Orders ship immediately.' };
+const explanation = { ...quote, explanation: 'The stated shipping window is two business days.' };
 
-function scriptedProvider(invalid: boolean): ActorAgentLlmProvider {
+function scriptedProvider(...candidates: object[]): ActorAgentLlmProvider {
   let step = 0;
   return () => {
-    const content =
-      ++step === 1
-        ? { ...quote, quote: invalid ? 'Orders ship immediately.' : quote.quote }
-        : { ...quote, explanation: 'The stated shipping window is two business days.' };
+    const content = candidates[step++];
+    if (!content) throw new Error('Unexpected model call in the gated-chain fixture.');
     return {
       ok: true,
       value: { message: { role: 'assistant', content: JSON.stringify(content) } },
@@ -78,7 +78,7 @@ export async function runGatedChainDemo(
   const traceFor = (model: AgentTraceModel): GatedChainOptions['trace'] =>
     onTrace && !args.includes('--no-trace') ? { model, onEvent: onTrace } : undefined;
   if (!live) {
-    // Exercise an accepted and a rejected output without credentials or network access.
+    // Exercise first-pass acceptance, successful repair, and exhausted repair offline.
     const trace = traceFor({
       provider: 'scripted',
       model: 'delivery-policy-fixture',
@@ -86,8 +86,9 @@ export async function runGatedChainDemo(
     });
     return {
       reports: [
-        await run(scriptedProvider(false), trace),
-        await run(scriptedProvider(true), trace),
+        await run(scriptedProvider(quote, explanation), trace),
+        await run(scriptedProvider(rejectedQuote, quote, explanation), trace),
+        await run(scriptedProvider(rejectedQuote, rejectedQuote), trace),
       ],
       exitCode: 0,
     };
@@ -158,7 +159,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       report.result.stage === 'extract'
     ) {
       console.error(
-        `EXPLAIN SKIPPED · Extract gate rejected the candidate (${report.modelCalls} model call).`
+        `EXPLAIN SKIPPED · Extract gate still rejected after repair (${report.modelCalls} model calls).`
       );
     }
     console.log(JSON.stringify(report));

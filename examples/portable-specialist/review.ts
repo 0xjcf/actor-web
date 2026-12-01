@@ -1,9 +1,8 @@
 import type { ActorAgentLlmProvider } from '@actor-web/agent';
-import { createAgent } from '@actor-web/agent/portable';
 import {
   type AgentRunEvidenceBinding,
   AgentRunnerError,
-  createAgentRunner,
+  createAgent,
 } from '@actor-web/agent/runner';
 import { structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
@@ -80,11 +79,11 @@ function prepareReview(
   const ledger = createReadReceiptLedger();
   const spec = reviewSpec(ledger);
 
-  const runner = createAgentRunner<Assignment, 'review'>({
+  const agent = createAgent({
     spec,
     provider,
     grants: [readSource.name],
-    tools: [
+    toolHandlers: [
       {
         name: readSource.name,
         validateInput(input) {
@@ -116,7 +115,7 @@ function prepareReview(
         },
       },
     ],
-    encodeTask: (task) =>
+    encodeTask: (task: Assignment) =>
       JSON.stringify({ request: task.request, paths: task.files.map(({ path }) => path) }),
     limits: {
       providerTimeoutMs: 500,
@@ -129,7 +128,7 @@ function prepareReview(
       maxPayloadBytes: 64 * 1024,
     },
   });
-  return { runner, agent: createAgent(runner, spec), snapshot, signal, spec };
+  return { agent, snapshot, signal };
 }
 
 export async function runSourceReview(
@@ -148,21 +147,13 @@ export function startSourceReview(
   options: ReviewOptions,
   binding: AgentRunEvidenceBinding
 ) {
-  const {
-    runner,
-    agent: { purpose, systemPrompt, tools },
-    snapshot,
-    signal,
-    spec,
-  } = prepareReview(assignment, options);
-  const handle = runner.start({ purpose, systemPrompt, tools, task: snapshot, signal }, binding);
+  const { agent, snapshot, signal } = prepareReview(assignment, options);
+  const handle = agent.start(snapshot, { signal, evidence: binding });
   // Same per-run ledger as agent.run: spec.output parses against read receipts only.
-  const result = handle
-    .validateOutput((raw) => spec.output.parse(raw, snapshot))
-    .then((finding) => {
-      signal.throwIfAborted();
-      return finding;
-    });
+  const result = handle.validateOutput().then((finding) => {
+    signal.throwIfAborted();
+    return finding;
+  });
   // A host may collect evidence before consuming a rejected citation.
   void result.catch(() => {});
   return { result, readEvidence: handle.readEvidence, waitForSettlement: handle.waitForSettlement };

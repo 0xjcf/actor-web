@@ -1,10 +1,11 @@
 import {
   type ActorAgentLlmProvider,
-  type ActorAgentToolDefinition,
+  type ActorAgentLoopReply,
   AGENT_TRACE_SCHEMA_VERSION,
   type AgentTraceConfiguration,
   type AgentTraceProfile,
   type AgentTraceRecord,
+  createAgentLoopBehavior,
   createLlmProvider,
   createLlmToolRegistry,
   type ModelToolDefinition,
@@ -27,6 +28,7 @@ import {
 } from '@actor-web/agent/runner';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
 import { defineTool, structured } from '@actor-web/agent/zod';
+import type { ActorSystem } from '@actor-web/runtime';
 import { z } from 'zod';
 import './trace-contract.js';
 
@@ -35,8 +37,17 @@ const provider: ActorAgentLlmProvider = createLlmProvider({
   model: 'test',
 });
 const modelTool: ModelToolDefinition = { name: 'read', inputSchema: { type: 'object' } };
-const compatibleTool: ActorAgentToolDefinition = modelTool;
+const compatibleTool: ModelToolDefinition = modelTool;
 void [compatibleTool, createLlmToolRegistry({ llm: provider }).llm];
+
+declare const system: ActorSystem;
+void system.spawn(createAgentLoopBehavior()).then((loop) => {
+  const steps: number = loop.getSnapshot().context.steps;
+  const reply: Promise<ActorAgentLoopReply> = loop.ask({ type: 'CONTINUE_AGENT' });
+  // @ts-expect-error A spawned loop does not accept unrelated commands.
+  void loop.send({ type: 'RESET' });
+  void [steps, reply];
+});
 
 type Task = { allowedPaths: string[] };
 declare const runner: AgentRunner<Task, 'review'>;
@@ -48,6 +59,7 @@ const reviewer = createAgent(runner, {
   output: structured(z.strictObject({ path: z.string() }), {
     check: (finding, task: Task) =>
       task.allowedPaths.includes(finding.path) ? undefined : 'ungranted',
+    validator: { id: 'source-review', revision: '1' },
   }),
 });
 const typed: FocusedAgent<{ path: string }, Task, 'review'> = reviewer;
@@ -64,6 +76,7 @@ const wrong: Promise<string> = reviewer.run({
 void wrong;
 
 declare const runnerOptions: AgentRunnerOptions<Task, 'review'>;
+const { tools: toolHandlers, ...hostOptions } = runnerOptions;
 const spec: AgentSpec<{ path: string }, Task, 'review'> = {
   purpose: 'review',
   systemPrompt: 'Review the supplied files.',
@@ -74,10 +87,10 @@ const spec: AgentSpec<{ path: string }, Task, 'review'> = {
   }),
 };
 const agentOptions: CreateAgentOptions<{ path: string }, Task, 'review'> = {
-  ...runnerOptions,
+  ...hostOptions,
   spec,
 };
-const localAgent = createLocalAgent({ ...runnerOptions, spec });
+const localAgent = createLocalAgent({ ...agentOptions, toolHandlers });
 const typedLocal: FocusedAgent<{ path: string }, Task, 'review'> = localAgent;
 void [agentOptions, typedLocal];
 // @ts-expect-error Factory-inferred assignments require allowed paths.
@@ -88,13 +101,30 @@ const wrongLocal: Promise<string> = localAgent.run({
   signal: new AbortController().signal,
 });
 void wrongLocal;
+const startOptions = { signal: new AbortController().signal };
+const plainLocal = localAgent.start({ allowedPaths: [] }, startOptions);
+const rawLocal: Promise<string> = plainLocal.result;
+const observedLocal = localAgent.start(
+  { allowedPaths: [] },
+  { ...startOptions, evidence: { assignmentId: 'fixture.1', revision: 0 } }
+);
+const plainCandidate: Promise<{ path: string }> = plainLocal.validateOutput();
+const observedCandidate: Promise<{ path: string }> = observedLocal.validateOutput();
+const overridden: Promise<number> = plainLocal.validateOutput((raw) => raw.length);
+void [rawLocal, plainCandidate, observedCandidate, overridden, observedLocal.readEvidence()];
+// @ts-expect-error A start without evidence does not expose local receipts.
+void plainLocal.readEvidence();
+// @ts-expect-error Start preserves the required task shape.
+void localAgent.start({}, startOptions);
 // @ts-expect-error A runner-only spec has no required output parser.
-createLocalAgent(runnerOptions);
+createLocalAgent(hostOptions);
 createLocalAgent({
-  ...runnerOptions,
+  ...hostOptions,
   // @ts-expect-error A spec must choose output or parse, not both.
   spec: { ...spec, parse: (_raw: string, _task: Task) => ({ path: '' }) },
 });
+// @ts-expect-error The hosted factory uses toolHandlers, not top-level tools.
+createLocalAgent({ ...hostOptions, spec, tools: [] });
 const { maxModelTurns, ...missingModelTurns } = runnerOptions.limits;
 const modelTurns: number = maxModelTurns;
 void modelTurns;
@@ -113,6 +143,8 @@ const raw: Promise<string> = portableRunner.run(request);
 const cleanup: Promise<AgentRunSettlement> = local.start(request).waitForSettlement(0);
 const observed = local.start(request, { assignmentId: 'fixture.1', revision: 0 });
 const validated: Promise<number> = observed.validateOutput(async (raw) => raw.length);
+// @ts-expect-error The lower-level runner has no bound output parser.
+void observed.validateOutput();
 void raw;
 void cleanup;
 void observed.readEvidence();

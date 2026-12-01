@@ -20,13 +20,14 @@ import {
   LLM_TOOL_NAME,
   type ModelToolDefinition,
 } from './index.js';
-import {
-  type AgentRunner,
-  type AgentRunRequest,
-  type AgentSpec,
-  type AgentToolExample,
-  createAgent as bindAgent,
-  type FocusedAgent,
+import type {
+  AgentOutput,
+  AgentOutputValidatorIdentity,
+  AgentRunner,
+  AgentRunRequest,
+  AgentSpec,
+  AgentToolExample,
+  FocusedAgent,
 } from './portable.js';
 import { createExecutionEvidence } from './runner-evidence.js';
 import {
@@ -133,7 +134,7 @@ export interface AgentRunnerLimits {
 type ToolExampleMode = 'off' | 'description';
 
 export interface AgentRunnerOptions<Task, Purpose extends string> {
-  /** The trusted portable spec, including any output instructions appended by createAgent. */
+  /** The trusted method. Output instructions, if present, are appended to its system prompt. */
   readonly spec: Pick<AgentRunRequest<Task, Purpose>, 'purpose' | 'systemPrompt' | 'tools'> & {
     readonly output?: { readonly instructions?: string };
   };
@@ -151,16 +152,83 @@ export interface AgentRunnerOptions<Task, Purpose extends string> {
 
 export type CreateAgentOptions<Content, Task extends object, Purpose extends string> = Omit<
   AgentRunnerOptions<Task, Purpose>,
-  'spec'
+  'spec' | 'tools'
 > & {
   readonly spec: AgentSpec<Content, Task, Purpose>;
+  /** Host implementations of application tools. Omit when none are implemented. */
+  readonly toolHandlers?: readonly AgentToolHandler<Task>[];
 };
 
-/** Bind a spec to a fresh-session runner. No actor starts until run is called. */
+export interface AgentAssignment<Task> {
+  readonly task: Task;
+  readonly signal: AbortSignal;
+}
+
+interface AgentStartOptions {
+  readonly signal: AbortSignal;
+}
+
+export interface HostedAgent<Content, Task extends object, Purpose extends string>
+  extends FocusedAgent<Content, Task, Purpose> {
+  /** Start one assignment using the spec fixed when the agent was created. */
+  start(
+    task: Task,
+    options: AgentStartOptions & { readonly evidence: AgentRunEvidenceBinding }
+  ): ObservedHostedAgentRunHandle<Content>;
+  start(task: Task, options: AgentStartOptions): HostedAgentRunHandle<Content>;
+}
+
+/** Bind a spec once. `run` parses the result; `start` leaves that decision to the host. */
 export function createAgent<Content, Task extends object, Purpose extends string>(
   options: CreateAgentOptions<Content, Task, Purpose>
-): FocusedAgent<Content, Task, Purpose> {
-  return bindAgent(createAgentRunner(options), options.spec);
+): HostedAgent<Content, Task, Purpose> {
+  if (!options) invalidConfig('Agent options are required.');
+  if (Object.hasOwn(options, 'tools')) {
+    invalidConfig('Use toolHandlers instead of top-level tools in createAgent options.');
+  }
+  const { toolHandlers = [], ...runnerOptions } = options;
+  const config = bindConfig({ ...runnerOptions, tools: toolHandlers });
+  const { startInvocation } = createInProcessRunner(config);
+  const { output, parse: parseText } = options.spec;
+  const parse: AgentOutput<Content, Task>['parse'] = output ? output.parse.bind(output) : parseText;
+  const { id = 'spec-output', revision = 'unversioned' } = output?.validator ?? {};
+  function start(
+    task: Task,
+    options: AgentStartOptions & { readonly evidence: AgentRunEvidenceBinding }
+  ): ObservedHostedAgentRunHandle<Content>;
+  function start(task: Task, options: AgentStartOptions): HostedAgentRunHandle<Content>;
+  function start(
+    task: Task,
+    { signal, evidence }: AgentStartOptions & { readonly evidence?: AgentRunEvidenceBinding }
+  ): HostedAgentRunHandle<Content> {
+    const invocation = startInvocation({ task, signal }, evidence, {
+      id,
+      revision,
+      parse:
+        output && config.trace
+          ? (raw, reportCheck) => parse(raw, task, reportCheck)
+          : (raw) => parse(raw, task),
+    });
+    if (evidence !== undefined) return invocation;
+    const { readEvidence: _readEvidence, ...plain } = invocation;
+    return plain;
+  }
+
+  return {
+    purpose: config.purpose,
+    systemPrompt: config.systemPrompt,
+    tools: Object.freeze(
+      config.requested.map(({ name, description, inputSchema, examples }) =>
+        Object.freeze({ name, description, parameters: inputSchema, ...(examples && { examples }) })
+      )
+    ),
+    async run({ signal, ...fields }) {
+      // TypeScript cannot reconstruct Task after removing the reserved cancellation field.
+      const task = fields as Task;
+      return start(task, { signal }).validateOutput();
+    },
+    start,
+  };
 }
 
 /** Local cleanup facts for this invocation, not proof of a remote effect outcome. */
@@ -192,9 +260,7 @@ export interface AgentRunEvidenceSnapshot {
   readonly truncated: boolean;
 }
 
-export interface AgentOutputValidation<Content> {
-  readonly id: string;
-  readonly revision: string;
+export interface AgentOutputValidation<Content> extends AgentOutputValidatorIdentity {
   /** The trusted host may report at most 32 distinct, non-sensitive check IDs and outcomes. */
   readonly parse: (
     raw: string,
@@ -202,22 +268,39 @@ export interface AgentOutputValidation<Content> {
   ) => Content | Promise<Content>;
 }
 
+type RawOutputParser<Content> = (raw: string) => Content | Promise<Content>;
+
 export interface ObservedAgentRunHandle extends AgentRunHandle {
   /** A detached snapshot, or undefined if this invocation has no recorded local session attempt. */
   readonly readEvidence: () => AgentRunEvidenceSnapshot | undefined;
   /** Runs one host parser on this invocation's result. Validation is not workflow acceptance. */
   readonly validateOutput: {
     <Content>(
-      parse: (raw: string) => Content | Promise<Content>,
-      validator?: { readonly id: string; readonly revision: string }
+      parse: RawOutputParser<Content>,
+      validator?: AgentOutputValidatorIdentity
     ): Promise<Content>;
     <Content>(validator: AgentOutputValidation<Content>): Promise<Content>;
   };
 }
 
+export interface HostedAgentRunHandle<Content> extends AgentRunHandle {
+  /** Validate once, using the bound spec unless the host supplies a custom validator. */
+  readonly validateOutput: (() => Promise<Content>) & ObservedAgentRunHandle['validateOutput'];
+}
+
+export interface ObservedHostedAgentRunHandle<Content> extends HostedAgentRunHandle<Content> {
+  readonly readEvidence: ObservedAgentRunHandle['readEvidence'];
+}
+
 export interface InProcessAgentRunner<Task, Purpose extends string = string>
   extends AgentRunner<Task, Purpose> {
+  readonly run: {
+    (assignment: AgentAssignment<Task>): Promise<string>;
+    (request: AgentRunRequest<Task, Purpose>): Promise<string>;
+  };
   readonly start: {
+    (assignment: AgentAssignment<Task>): AgentRunHandle;
+    (assignment: AgentAssignment<Task>, evidence: AgentRunEvidenceBinding): ObservedAgentRunHandle;
     (request: AgentRunRequest<Task, Purpose>): AgentRunHandle;
     (
       request: AgentRunRequest<Task, Purpose>,
@@ -299,7 +382,12 @@ function checkToolName(name: unknown): asserts name is string {
   }
 }
 
-type RequestedTool = ModelToolDefinition & { readonly examples?: readonly AgentToolExample[] };
+type RequestedTool = {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: Record<string, JsonValue>;
+  readonly examples?: readonly AgentToolExample[];
+};
 
 function snapshotExamples(entry: object): readonly AgentToolExample[] | undefined {
   if (!Object.hasOwn(entry, 'examples')) return undefined;
@@ -370,7 +458,7 @@ function snapshotRequested(tools: unknown): RequestedTool[] {
           name,
           description,
           inputSchema: snapshotJson(
-            parameters as ModelToolDefinition['inputSchema'],
+            parameters as Record<string, JsonValue>,
             Number.MAX_SAFE_INTEGER,
             true
           ).value,
@@ -936,7 +1024,9 @@ function normalizeProviderStep(
 }
 
 async function driveLoop<Task>(
-  ask: (message: ActorAgentLoopMessage) => Promise<ActorAgentLoopReply>,
+  ask: (
+    message: Exclude<ActorAgentLoopMessage, { type: 'GET_AGENT_CONTEXT' }>
+  ) => Promise<ActorAgentLoopReply>,
   toolbox: ReturnType<typeof createActorToolbox>,
   implementations: ReadonlyMap<string, AgentToolHandler<Task>>,
   scope: ReturnType<typeof createRunScope>,
@@ -1106,11 +1196,23 @@ async function driveLoop<Task>(
   }
 }
 
-/** Create a reusable runner. Each admitted assignment gets its own in-process actor session. */
+function hasPortableMethod<Task, Purpose extends string>(
+  input: AgentAssignment<Task> | AgentRunRequest<Task, Purpose>
+): input is AgentRunRequest<Task, Purpose> {
+  // A request that supplies any method field must match the entire bound method.
+  return 'purpose' in input || 'systemPrompt' in input || 'tools' in input;
+}
+
+/** Create a raw executor bound to one method. Each admitted assignment gets a fresh session. */
 export function createAgentRunner<Task, Purpose extends string>(
   options: AgentRunnerOptions<Task, Purpose>
 ): InProcessAgentRunner<Task, Purpose> {
-  const config = bindConfig(options);
+  return createInProcessRunner(bindConfig(options)).rawRunner;
+}
+
+function createInProcessRunner<Task, Purpose extends string>(
+  config: ReturnType<typeof bindConfig<Task, Purpose>>
+) {
   const implementations = new Map(
     config.effective.map(({ implementation }) => [implementation.name, implementation])
   );
@@ -1119,7 +1221,7 @@ export function createAgentRunner<Task, Purpose extends string>(
 
   const runner = {
     async run(
-      request: AgentRunRequest<Task, Purpose>,
+      request: AgentAssignment<Task> | AgentRunRequest<Task, Purpose>,
       observation?: {
         publish(value: AgentRunSettlement): void;
         evidence: ReturnType<typeof createExecutionEvidence> | undefined;
@@ -1155,7 +1257,7 @@ export function createAgentRunner<Task, Purpose extends string>(
       let startAttempted = false;
       let unconfirmed: 'runtime-start-failed' | 'runtime-stop-failed' | undefined;
       const runOwned = async () => {
-        verifyRunRequest(config, request);
+        if (hasPortableMethod(request)) verifyRunRequest(config, request);
         scope.check();
         const task = request.task;
         if (trace && config.trace) {
@@ -1372,15 +1474,15 @@ export function createAgentRunner<Task, Purpose extends string>(
         let outcome: { ok: true; text: string } | { ok: false; error: unknown };
         try {
           scope.check();
-          const specialist = host.requireActor('specialist');
+          const specialist = host.actors.specialist;
           const toolbox = createActorToolbox(
             applicationTools,
             { actorId: topology.actors.specialist.address, nodeAddress: localNode },
             [...implementations.keys()]
           );
-          const ask = (message: ActorAgentLoopMessage) =>
+          const ask = (message: Exclude<ActorAgentLoopMessage, { type: 'GET_AGENT_CONTEXT' }>) =>
             scope.dispatch('ACTOR_ASK_FAILED', config.limits.askTimeoutMs, () =>
-              specialist.ask<ActorAgentLoopReply>(message, config.limits.askTimeoutMs)
+              specialist.ask(message, config.limits.askTimeoutMs)
             );
           const text = await scope.wait(
             driveLoop(
@@ -1441,15 +1543,30 @@ export function createAgentRunner<Task, Purpose extends string>(
       }
     },
   };
+  function start(assignment: AgentAssignment<Task>): AgentRunHandle;
+  function start(
+    assignment: AgentAssignment<Task>,
+    binding: AgentRunEvidenceBinding
+  ): ObservedAgentRunHandle;
   function start(request: AgentRunRequest<Task, Purpose>): AgentRunHandle;
   function start(
     request: AgentRunRequest<Task, Purpose>,
     binding: AgentRunEvidenceBinding
   ): ObservedAgentRunHandle;
   function start(
-    request: AgentRunRequest<Task, Purpose>,
+    request: AgentAssignment<Task> | AgentRunRequest<Task, Purpose>,
     binding?: AgentRunEvidenceBinding
   ): AgentRunHandle {
+    const invocation = startInvocation(request, binding);
+    if (binding !== undefined) return invocation;
+    const { readEvidence: _readEvidence, validateOutput: _validateOutput, ...raw } = invocation;
+    return raw;
+  }
+  function startInvocation<Content = never>(
+    request: AgentAssignment<Task> | AgentRunRequest<Task, Purpose>,
+    binding?: AgentRunEvidenceBinding,
+    boundValidator?: AgentOutputValidation<Content>
+  ): ObservedHostedAgentRunHandle<Content> {
     const { finish, waitForSettlement } = createSettlementObserver();
     const evidence = binding === undefined ? undefined : bindEvidence(binding);
     const trace = config.trace ? createRunTrace(config.trace) : undefined;
@@ -1477,75 +1594,91 @@ export function createAgentRunner<Task, Purpose extends string>(
     // A host may observe cleanup before awaiting the already-rejected caller result.
     void result.catch(() => {});
     const readTrace = () => trace?.read();
-    if (!evidence) return { result, waitForSettlement, readTrace };
     let requested = false;
-    const handle: ObservedAgentRunHandle = {
+    function validateOutput(): Promise<Content>;
+    function validateOutput<Override>(
+      parse: RawOutputParser<Override>,
+      validator?: AgentOutputValidatorIdentity
+    ): Promise<Override>;
+    function validateOutput<Override>(
+      validator: AgentOutputValidation<Override>
+    ): Promise<Override>;
+    async function validateOutput<Override>(
+      override?: RawOutputParser<Override> | AgentOutputValidation<Override>,
+      validator = { id: 'host-output', revision: 'unversioned' }
+    ): Promise<Content | Override> {
+      if (requested) {
+        throw new AgentRunnerError(
+          'VALIDATION_ALREADY_REQUESTED',
+          'Output validation was already requested for this invocation.'
+        );
+      }
+      const input = override === undefined ? boundValidator : override;
+      if (!input) {
+        throw new AgentRunnerError('VALIDATOR_REQUIRED', 'This invocation has no bound validator.');
+      }
+      requested = true;
+      const raw = await result;
+      const signal = observation.signal;
+      signal?.throwIfAborted();
+      const checks: AgentTraceValidationCheck[] = [];
+      let collecting = trace !== undefined;
+      const reportCheck: AgentValidationCheckReporter = (reported) => {
+        if (!collecting || !trace) return;
+        const check = traceValidationCheck(reported);
+        if (!check || checks.length >= 32 || checks.some(({ id }) => id === check.id)) {
+          trace.captureFailed();
+          return;
+        }
+        checks.push(check);
+      };
+      const identity =
+        typeof input === 'function' ? validator : { id: input.id, revision: input.revision };
+      const checkFacts = () => (checks.length ? { checks } : {});
+      try {
+        // Do not pass the reporter to legacy parsers such as JSON.parse.
+        const content =
+          typeof input === 'function' ? await input(raw) : await input.parse(raw, reportCheck);
+        collecting = false;
+        signal?.throwIfAborted();
+        evidence?.validation('passed');
+        trace?.emit({
+          type: 'output.validated',
+          modelCallId: trace.modelCall.modelCallId,
+          validator: identity,
+          ...checkFacts(),
+          outcome: 'passed',
+          output: trace.capture('output', content as JsonValue),
+        });
+        return content;
+      } catch (cause) {
+        collecting = false;
+        evidence?.validation(signal?.aborted ? 'interrupted' : 'failed');
+        trace?.emit({
+          type: 'output.validated',
+          modelCallId: trace.modelCall.modelCallId,
+          validator: identity,
+          ...checkFacts(),
+          outcome: 'failed',
+          failure: {
+            code: traceFailureCode(cause, signal?.aborted ? 'RUN_ABORTED' : 'OUTPUT_INVALID'),
+          },
+        });
+        throw cause;
+      }
+    }
+    return {
       result,
       waitForSettlement,
       readTrace,
-      readEvidence: () => evidence.read(),
-      async validateOutput<Content>(
-        input: ((raw: string) => Content | Promise<Content>) | AgentOutputValidation<Content>,
-        validator = { id: 'host-output', revision: 'unversioned' }
-      ): Promise<Content> {
-        if (requested) {
-          throw new AgentRunnerError(
-            'VALIDATION_ALREADY_REQUESTED',
-            'Output validation was already requested for this invocation.'
-          );
-        }
-        requested = true;
-        const raw = await result;
-        const signal = observation.signal;
-        signal?.throwIfAborted();
-        const checks: AgentTraceValidationCheck[] = [];
-        let collecting = trace !== undefined;
-        const reportCheck: AgentValidationCheckReporter = (reported) => {
-          if (!collecting || !trace) return;
-          const check = traceValidationCheck(reported);
-          if (!check || checks.length >= 32 || checks.some(({ id }) => id === check.id)) {
-            trace.captureFailed();
-            return;
-          }
-          checks.push(check);
-        };
-        const identity =
-          typeof input === 'function' ? validator : { id: input.id, revision: input.revision };
-        const checkFacts = () => (checks.length ? { checks } : {});
-        try {
-          // Do not pass the reporter to legacy parsers such as JSON.parse.
-          const content =
-            typeof input === 'function' ? await input(raw) : await input.parse(raw, reportCheck);
-          collecting = false;
-          signal?.throwIfAborted();
-          evidence.validation('passed');
-          trace?.emit({
-            type: 'output.validated',
-            modelCallId: trace.modelCall.modelCallId,
-            validator: identity,
-            ...checkFacts(),
-            outcome: 'passed',
-            output: trace.capture('output', content as JsonValue),
-          });
-          return content;
-        } catch (cause) {
-          collecting = false;
-          evidence.validation(signal?.aborted ? 'interrupted' : 'failed');
-          trace?.emit({
-            type: 'output.validated',
-            modelCallId: trace.modelCall.modelCallId,
-            validator: identity,
-            ...checkFacts(),
-            outcome: 'failed',
-            failure: {
-              code: traceFailureCode(cause, signal?.aborted ? 'RUN_ABORTED' : 'OUTPUT_INVALID'),
-            },
-          });
-          throw cause;
-        }
-      },
+      readEvidence: () => evidence?.read(),
+      validateOutput,
     };
-    return handle;
   }
-  return { run: (request) => start(request).result, start };
+  const rawRunner: InProcessAgentRunner<Task, Purpose> = {
+    run: (request: AgentAssignment<Task> | AgentRunRequest<Task, Purpose>) =>
+      startInvocation(request).result,
+    start,
+  };
+  return { rawRunner, startInvocation };
 }

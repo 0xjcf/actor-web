@@ -1,3 +1,5 @@
+import type { AgentValidationCheckReporter } from './trace.js';
+
 type ExampleJson =
   | null
   | boolean
@@ -45,10 +47,17 @@ export interface FocusedAgent<Content, Task, Purpose extends string = string>
   run(context: AgentContext<Task>): Promise<Content>;
 }
 
+export interface AgentOutputValidatorIdentity {
+  readonly id: string;
+  readonly revision: string;
+}
+
 /** Can also validate text already produced by a session, without starting another run. */
 export interface AgentOutput<Content, Task> {
   readonly instructions?: string;
-  readonly parse: (raw: string, task: Task) => Content;
+  /** Stable, non-sensitive identity for hosted validation traces. */
+  readonly validator?: AgentOutputValidatorIdentity;
+  readonly parse: (raw: string, task: Task, reportCheck?: AgentValidationCheckReporter) => Content;
 }
 
 export type AgentSpec<Content, Task, Purpose extends string = string> = AgentMethod<Purpose> &

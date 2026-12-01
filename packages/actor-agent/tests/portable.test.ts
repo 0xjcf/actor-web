@@ -139,14 +139,35 @@ describe('portable agent specs', () => {
 
 describe('structured output', () => {
   it.each([
-    ['not JSON', 'invalidJson', 0],
-    ['{"path":7,"excerpt":"x"}', 'schemaMismatch', 0],
-    ['{"path":"other.tsx","excerpt":"actor.send()"}', 'taskMismatch', 1],
-  ] as const)('rejects %s at the correct validation boundary', (raw, code, checks) => {
-    const checked = vi.fn(check);
-    const output = structured(finding, { check: checked });
-    expect(() => output.parse(raw, task)).toThrowError(expect.objectContaining({ code }));
-    expect(checked).toHaveBeenCalledTimes(checks);
+    ['not JSON', 'invalidJson', 'json.parse', 'INVALID_JSON', 0],
+    ['{"path":7,"excerpt":"x"}', 'schemaMismatch', 'schema.match', 'SCHEMA_MISMATCH', 0],
+    [
+      '{"path":"other.tsx","excerpt":"actor.send()"}',
+      'taskMismatch',
+      'task.check',
+      'TASK_MISMATCH',
+      1,
+    ],
+  ] as const)(
+    'rejects %s with a check diagnostic even without a reporter',
+    (raw, code, id, checkCode, checks) => {
+      const checked = vi.fn(check);
+      const output = structured(finding, { check: checked });
+      expect(() => output.parse(raw, task)).toThrowError(
+        expect.objectContaining({ code, check: { id, code: checkCode } })
+      );
+      expect(checked).toHaveBeenCalledTimes(checks);
+    }
+  );
+
+  it('does not convert exceptions in checks into candidate rejections', () => {
+    const failure = new Error('Validator infrastructure failed.');
+    const output = structured(z.string(), {
+      check() {
+        throw failure;
+      },
+    });
+    expect(() => output.parse('"candidate"', task)).toThrow(failure);
   });
 
   it('decodes already-produced text without a runtime and exposes stable error codes', () => {

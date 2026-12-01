@@ -1,16 +1,24 @@
 import type { ActorToolExecutionContext } from '@actor-web/runtime/browser';
 import { z } from 'zod';
-import type { AgentOutput, AgentToolDeclaration, AgentToolExample } from './portable.js';
+import type {
+  AgentOutput,
+  AgentOutputValidatorIdentity,
+  AgentToolDeclaration,
+  AgentToolExample,
+} from './portable.js';
 import type { AgentToolHandler } from './runner.js';
 import { snapshotJson } from './runner-json.js';
-import type { AgentValidationCheckReporter } from './trace.js';
 
 export type AgentOutputErrorCode = 'invalidJson' | 'schemaMismatch' | 'taskMismatch';
+
+export type AgentOutputFailedCheck = { readonly id: string; readonly code: string };
 
 export class AgentOutputError extends Error {
   constructor(
     readonly code: AgentOutputErrorCode,
-    message: string
+    message: string,
+    /** Failed rule, when known; available independently of tracing. */
+    readonly check?: AgentOutputFailedCheck
   ) {
     super(message);
     this.name = 'AgentOutputError';
@@ -26,15 +34,13 @@ export interface StructuredOutputCheck<Content, Task> {
   readonly check: Check<Content, Task>;
 }
 
-export interface StructuredAgentOutput<Content, Task> extends AgentOutput<Content, Task> {
-  /** A reporter observes the same ordered, fail-fast checks as ordinary parsing. */
-  readonly parse: (raw: string, task: Task, reportCheck?: AgentValidationCheckReporter) => Content;
-}
+export type StructuredAgentOutput<Content, Task> = AgentOutput<Content, Task>;
 
 /** Synchronous JSON output. A check returns a reason on rejection, or nothing on success. */
 export function structured<Schema extends z.ZodType, Task = unknown>(
   schema: Schema,
   options: {
+    readonly validator?: AgentOutputValidatorIdentity;
     readonly check?: Check<z.output<Schema>, Task>;
     /** Checks execute in order after JSON and schema validation. */
     readonly checks?: readonly StructuredOutputCheck<z.output<Schema>, Task>[];
@@ -48,21 +54,28 @@ export function structured<Schema extends z.ZodType, Task = unknown>(
   const ids = ['json.parse', 'schema.match', ...checks.map(({ id }) => id)];
   return {
     instructions: `Return one JSON value matching this schema:\n${JSON.stringify(jsonSchema)}`,
+    ...(options.validator && { validator: options.validator }),
     parse(raw, task, reportCheck) {
       const passed = (id: string) => reportCheck?.({ id, outcome: 'passed' });
       const failed = (index: number, code: string) => {
-        if (!reportCheck) return;
-        reportCheck({ id: ids[index], outcome: 'failed', code });
-        for (let i = index + 1; i < ids.length; i++) {
-          reportCheck({ id: ids[i], outcome: 'skipped', code: 'PREREQUISITE_FAILED' });
+        const check = { id: ids[index], code };
+        if (reportCheck) {
+          reportCheck({ ...check, outcome: 'failed' });
+          for (let i = index + 1; i < ids.length; i++) {
+            reportCheck({ id: ids[i], outcome: 'skipped', code: 'PREREQUISITE_FAILED' });
+          }
         }
+        return check;
       };
       let value: unknown;
       try {
         value = JSON.parse(raw);
       } catch {
-        failed(0, 'INVALID_JSON');
-        throw new AgentOutputError('invalidJson', 'Agent output is not valid JSON');
+        throw new AgentOutputError(
+          'invalidJson',
+          'Agent output is not valid JSON',
+          failed(0, 'INVALID_JSON')
+        );
       }
       passed('json.parse');
       const result = (() => {
@@ -74,8 +87,11 @@ export function structured<Schema extends z.ZodType, Task = unknown>(
         }
       })();
       if (!result.success) {
-        failed(1, 'SCHEMA_MISMATCH');
-        throw new AgentOutputError('schemaMismatch', 'Agent output does not match the schema');
+        throw new AgentOutputError(
+          'schemaMismatch',
+          'Agent output does not match the schema',
+          failed(1, 'SCHEMA_MISMATCH')
+        );
       }
       passed('schema.match');
       for (const [index, { id, code, check }] of checks.entries()) {
@@ -87,8 +103,7 @@ export function structured<Schema extends z.ZodType, Task = unknown>(
           throw cause;
         }
         if (reason !== undefined) {
-          failed(index + 2, code);
-          throw new AgentOutputError('taskMismatch', reason);
+          throw new AgentOutputError('taskMismatch', reason, failed(index + 2, code));
         }
         passed(id);
       }

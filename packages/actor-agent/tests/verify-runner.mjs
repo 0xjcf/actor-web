@@ -26,6 +26,11 @@ assert.deepEqual(await smoke(undefined, undefined, {}, true), {
   status: 'settled',
   evidence: events,
 });
+assert.deepEqual(await smoke(undefined, undefined, {}, 'runner'), {
+  text: 'verified',
+  status: 'settled',
+  evidence: events,
+});
 await assert.rejects(smoke(undefined, undefined, { maxModelTurns: 1 }), {
   name: 'AgentRunnerError',
   code: 'MODEL_TURN_LIMIT',
