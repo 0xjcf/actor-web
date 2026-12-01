@@ -233,20 +233,7 @@ describe('lattice activation lifecycle', () => {
     });
     const runtime = {
       topology,
-      nodes: {
-        local: {
-          getActor: (key: string) => (key === 'workspace' ? workspaceRef : undefined),
-          system: {
-            subscribe: vi.fn(),
-          },
-        },
-      },
-      requireActor: (key: string) => {
-        if (key === 'workspace') {
-          return workspaceRef;
-        }
-        throw new Error(`Unexpected actor ${key}`);
-      },
+      actors: { workspace: workspaceRef },
     };
     let scheduledTask: (() => Promise<void> | void) | undefined;
     const scheduler = {

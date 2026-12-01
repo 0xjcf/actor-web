@@ -109,7 +109,7 @@ export interface RuntimeGatewayReadModelSource {
 
 export interface RuntimeGatewayCommandSource extends RuntimeGatewayReadModelSource {
   send?(message: Message): Promise<void>;
-  ask?<TResponse = unknown>(message: Message, timeoutMs?: number): Promise<TResponse>;
+  ask?(message: Message, timeoutMs?: number): Promise<unknown>;
 }
 
 export type RuntimeGatewaySource = RuntimeGatewayCommandSource;
@@ -183,8 +183,18 @@ export class RuntimeGatewayScopeError extends Error {
   }
 }
 
+type ProjectionRef = Pick<
+  ActorRef,
+  | 'address'
+  | 'getSnapshot'
+  | 'subscribeSnapshot'
+  | 'subscribeEvent'
+  | 'getTransportStatus'
+  | 'subscribeTransportStatus'
+>;
+
 function requireSnapshotSubscription(
-  actorRef: ActorRef<unknown, ActorMessage>
+  actorRef: ProjectionRef
 ): (listener: (snapshot: ReturnType<typeof actorRef.getSnapshot>) => void) => () => void {
   if (typeof actorRef.subscribeSnapshot !== 'function') {
     throw new Error(
@@ -195,12 +205,12 @@ function requireSnapshotSubscription(
   return actorRef.subscribeSnapshot.bind(actorRef);
 }
 
-function getTransportStatus(actorRef: ActorRef<unknown, ActorMessage>): ProjectionTransportStatus {
+function getTransportStatus(actorRef: ProjectionRef): ProjectionTransportStatus {
   return actorRef.getTransportStatus?.() ?? createProjectionTransportStatus('local');
 }
 
 function subscribeTransportStatus(
-  actorRef: ActorRef<unknown, ActorMessage>,
+  actorRef: ProjectionRef,
   listener: (status: ProjectionTransportStatus) => void
 ): () => void {
   if (typeof actorRef.subscribeTransportStatus === 'function') {
@@ -212,7 +222,7 @@ function subscribeTransportStatus(
 }
 
 export function createRuntimeGatewayReadModelSource(
-  actorRef: ActorRef<unknown, ActorMessage>,
+  actorRef: ProjectionRef,
   options: CreateRuntimeGatewaySourceOptions = {}
 ): RuntimeGatewayReadModelSource {
   const subscribeActorSnapshot = requireSnapshotSubscription(actorRef);
@@ -327,8 +337,8 @@ export function createRuntimeGatewayCommandSource(
     async send(message: ActorMessage): Promise<void> {
       await actorRef.send(message);
     },
-    async ask<TResponse = unknown>(message: Message, timeoutMs?: number): Promise<TResponse> {
-      return actorRef.ask<TResponse>(message, timeoutMs);
+    async ask(message: Message, timeoutMs?: number): Promise<unknown> {
+      return actorRef.ask(message, timeoutMs);
     },
   };
 }

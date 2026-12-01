@@ -12,6 +12,7 @@ import {
   createProjectionTransportStatus,
   type ProjectionTransportStatus,
 } from './projection-transport.js';
+import type { ActorReplyFor } from './request-reply.js';
 import { type RuntimeGatewayAuthProvider, resolveRuntimeAuthPayload } from './runtime-auth.js';
 import type {
   RuntimeGatewayClientFrame,
@@ -23,8 +24,13 @@ import type {
 } from './runtime-gateway-shared.js';
 import { createRuntimeGatewaySourceHandle } from './runtime-gateway-shared.js';
 import type { ActorEventProjection, ActorSnapshotProjection } from './runtime-projection.js';
-import type { ActorContextOf, ActorDescriptor, ActorEventOf, ActorMessageOf } from './topology.js';
-import type { ActorSnapshot, JsonValue, Message } from './types.js';
+import type {
+  ActorContextOf,
+  ActorDescriptor,
+  ActorEventOf,
+  TopologyActorSource,
+} from './topology.js';
+import type { ActorSnapshot } from './types.js';
 import { Address, parse } from './utils/factories.js';
 
 export interface GatewaySocket {
@@ -78,7 +84,12 @@ export interface AddressSourceInput {
   readonly scope?: SourceGatewayScopeOptions;
 }
 
-export interface ActorSourceInput<TActor extends ActorDescriptor> {
+type GatewayActorDescriptor = Pick<
+  ActorDescriptor,
+  'address' | 'behavior' | 'key' | 'nodeAddress' | 'gateway'
+>;
+
+export interface ActorSourceInput<TActor extends GatewayActorDescriptor> {
   readonly actor: TActor;
   readonly gateway: SourceGatewayOptions;
   readonly streamId?: string;
@@ -106,13 +117,17 @@ export interface ClosableCommandSource<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
 > extends ClosableReadModelSource<TContext, TEvent>,
-    ActorCommandSource<TContext, TMessage, TEvent> {
-  send(message: TMessage, metadata?: AgentExecutionCommandMetadata): Promise<void>;
-  ask<TResponse = JsonValue>(
-    message: TMessage,
+    ActorCommandSource<TContext, TMessage, TEvent, TReplies> {
+  send<TCommand extends TMessage>(
+    message: TCommand,
+    metadata?: AgentExecutionCommandMetadata
+  ): Promise<void>;
+  ask<TCommand extends TMessage>(
+    message: TCommand,
     timeout?: number | GatewayAskOptions
-  ): Promise<TResponse>;
+  ): Promise<ActorReplyFor<TMessage, TCommand, TReplies>>;
 }
 
 export interface GatewayAskOptions {
@@ -124,7 +139,8 @@ export type ClosableSource<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
-> = ClosableCommandSource<TContext, TMessage, TEvent>;
+  TReplies extends object = object,
+> = ClosableCommandSource<TContext, TMessage, TEvent, TReplies>;
 
 export interface ClosableTraceSource
   extends Pick<ClosableReadModelSource<unknown, ActorMessage>, 'address' | 'close'> {
@@ -138,9 +154,10 @@ export type ClosableSourceHandle<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
 > = RuntimeGatewaySourceHandle<
   ClosableReadModelSource<TContext, TEvent>,
-  ClosableSource<TContext, TMessage, TEvent>
+  ClosableSource<TContext, TMessage, TEvent, TReplies>
 >;
 
 export function hasActorWebSourceGatewayOptions(value: unknown): value is GatewaySourceOptions {
@@ -151,11 +168,15 @@ export function createSourceHandle<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
 >(
   readModel: ClosableReadModelSource<TContext, TEvent>,
-  commandSource: Pick<ClosableSource<TContext, TMessage, TEvent>, 'ask' | 'close' | 'send'>
-): ClosableSourceHandle<TContext, TMessage, TEvent> {
-  const commandFacade: ClosableSource<TContext, TMessage, TEvent> = {
+  commandSource: Pick<
+    ClosableSource<TContext, TMessage, TEvent, TReplies>,
+    'ask' | 'close' | 'send'
+  >
+): ClosableSourceHandle<TContext, TMessage, TEvent, TReplies> {
+  const commandFacade: ClosableSource<TContext, TMessage, TEvent, TReplies> = {
     address: readModel.address,
     snapshot: () => readModel.snapshot(),
     subscribe: (listener) => readModel.subscribe(listener),
@@ -287,12 +308,12 @@ function createGatewayFrameParseError(): Error {
 }
 
 function resolveGatewayBackedSourceInput(
-  input: ActorDescriptor | ActorSourceInput<ActorDescriptor> | AddressSourceInput,
+  input: GatewayActorDescriptor | ActorSourceInput<GatewayActorDescriptor> | AddressSourceInput,
   options?: GatewaySourceOptions | Omit<GatewaySourceOptions, 'gateway'>
 ): ResolvedGatewayBackedSourceInput {
   const isObjectActorInput = 'gateway' in input && 'actor' in input;
   const isAddressInput = 'gateway' in input && 'address' in input && !('nodeAddress' in input);
-  const actorDescriptor: ActorDescriptor | undefined = isObjectActorInput
+  const actorDescriptor: GatewayActorDescriptor | undefined = isObjectActorInput
     ? input.actor
     : isAddressInput
       ? undefined
@@ -329,23 +350,19 @@ function resolveGatewayBackedSourceInput(
   };
 }
 
-function createGatewayBackedSource<
-  TContext,
-  TMessage extends ActorMessage,
-  TEvent extends ActorMessage,
->(
+function createGatewayBackedSource(
   address: ActorAddress,
   scope: RuntimeGatewayScopeDescriptor,
   options: GatewaySourceOptions,
   behavior: GatewaySourceBehaviorOptions = {}
-): ClosableSource<TContext, TMessage, TEvent> {
+): ClosableSource {
   const streamId = options.streamId ?? `actor-web-${parse(address).id}`;
   const socket = (options.createSocket ?? defaultSocket)(options.gateway.url);
   const subscribeMode = behavior.subscribeMode ?? 'full';
   const readyOnStatus = behavior.readyOnStatus ?? false;
-  const snapshotListeners = new Set<(snapshot: ActorSourceSnapshot<TContext>) => void>();
+  const snapshotListeners = new Set<(snapshot: ActorSourceSnapshot) => void>();
   const eventListeners = new Set<{
-    listener: (event: ActorSourceEvent<TEvent>) => void;
+    listener: (event: ActorSourceEvent) => void;
     types?: readonly string[];
   }>();
   const statusListeners = new Set<(status: ProjectionTransportStatus) => void>();
@@ -354,7 +371,7 @@ function createGatewayBackedSource<
   const pendingSendOrder: string[] = [];
   let resolveReady: (() => void) | null = null;
   let rejectReady: ((error: Error) => void) | null = null;
-  let currentSnapshot = placeholderSnapshot<TContext>(address);
+  let currentSnapshot = placeholderSnapshot(address);
   let currentStatus = createProjectionTransportStatus('replaying', {
     reason: 'Connecting to Actor-Web gateway',
   });
@@ -380,7 +397,7 @@ function createGatewayBackedSource<
     }
   };
 
-  const emitEvent = (event: ActorSourceEvent<TEvent>): void => {
+  const emitEvent = (event: ActorSourceEvent): void => {
     for (const subscriber of Array.from(eventListeners)) {
       if (
         subscriber.types &&
@@ -531,9 +548,7 @@ function createGatewayBackedSource<
         if (!acceptSequence(frame)) {
           return;
         }
-        currentSnapshot = snapshotProjectionToSourceSnapshot(
-          frame.projection as ActorSnapshotProjection<TContext>
-        );
+        currentSnapshot = snapshotProjectionToSourceSnapshot(frame.projection);
         resolveReady?.();
         resolveReady = null;
         rejectReady = null;
@@ -543,7 +558,7 @@ function createGatewayBackedSource<
         if (!acceptSequence(frame)) {
           return;
         }
-        emitEvent(eventProjectionToSourceEvent<TEvent>(frame.projection));
+        emitEvent(eventProjectionToSourceEvent(frame.projection));
         return;
       case 'status':
         if (frame.status.state !== 'replaying') {
@@ -649,7 +664,7 @@ function createGatewayBackedSource<
         statusListeners.delete(listener);
       };
     },
-    async send(message: TMessage, metadata?: AgentExecutionCommandMetadata): Promise<void> {
+    async send(message: ActorMessage, metadata?: AgentExecutionCommandMetadata): Promise<void> {
       await ready;
       requestSequence += 1;
       const requestId = `actor-web-source-send-${requestSequence}`;
@@ -661,7 +676,7 @@ function createGatewayBackedSource<
             type: 'send',
             streamId,
             requestId,
-            message: message as unknown as Message,
+            message: { ...message },
             ...(metadata ? { metadata } : {}),
           });
         } catch (error) {
@@ -670,28 +685,20 @@ function createGatewayBackedSource<
         }
       });
     },
-    async ask<TResponse = JsonValue>(
-      message: TMessage,
-      timeout?: number | GatewayAskOptions
-    ): Promise<TResponse> {
+    async ask(message: ActorMessage, timeout?: number | GatewayAskOptions): Promise<unknown> {
       await ready;
       requestSequence += 1;
       const requestId = `actor-web-source-request-${requestSequence}`;
       const resolvedTimeout = typeof timeout === 'number' ? timeout : timeout?.timeout;
       const metadata = typeof timeout === 'number' ? undefined : timeout?.metadata;
-      return new Promise<TResponse>((resolve, reject) => {
-        pendingAsks.set(requestId, {
-          resolve: (value) => {
-            resolve(value as TResponse);
-          },
-          reject,
-        });
+      return new Promise<unknown>((resolve, reject) => {
+        pendingAsks.set(requestId, { resolve, reject });
         try {
           sendFrame({
             type: 'ask',
             streamId,
             requestId,
-            message: message as unknown as Message,
+            message: { ...message },
             timeoutMs: resolvedTimeout,
             ...(metadata ? { metadata } : {}),
           });
@@ -959,10 +966,10 @@ function createGatewayBackedTraceSource(
   };
 }
 
-export function createGatewayReadModelSource<TActor extends ActorDescriptor>(
+export function createGatewayReadModelSource<TActor extends GatewayActorDescriptor>(
   input: ActorSourceInput<TActor>
 ): ClosableReadModelSource<ActorContextOf<TActor>, ActorEventOf<TActor>>;
-export function createGatewayReadModelSource<TActor extends ActorDescriptor>(
+export function createGatewayReadModelSource<TActor extends GatewayActorDescriptor>(
   actorDescriptor: TActor,
   options: GatewaySourceOptions
 ): ClosableReadModelSource<ActorContextOf<TActor>, ActorEventOf<TActor>>;
@@ -971,7 +978,7 @@ export function createGatewayReadModelSource(
   options?: Omit<GatewaySourceOptions, 'gateway'>
 ): ClosableReadModelSource<unknown, ActorMessage>;
 export function createGatewayReadModelSource(
-  input: ActorDescriptor | ActorSourceInput<ActorDescriptor> | AddressSourceInput,
+  input: GatewayActorDescriptor | ActorSourceInput<GatewayActorDescriptor> | AddressSourceInput,
   options?: GatewaySourceOptions | Omit<GatewaySourceOptions, 'gateway'>
 ): ClosableReadModelSource<unknown, ActorMessage> {
   const resolved = resolveGatewayBackedSourceInput(input, options);
@@ -988,19 +995,19 @@ export function createGatewayReadModelSource(
   };
 }
 
-export function createGatewayCommandSource<TActor extends ActorDescriptor>(
+export function createGatewayCommandSource<TActor extends GatewayActorDescriptor>(
   input: ActorSourceInput<TActor>
-): ClosableSource<ActorContextOf<TActor>, ActorMessageOf<TActor>, ActorEventOf<TActor>>;
-export function createGatewayCommandSource<TActor extends ActorDescriptor>(
+): TopologyActorSource<TActor>;
+export function createGatewayCommandSource<TActor extends GatewayActorDescriptor>(
   actorDescriptor: TActor,
   options: GatewaySourceOptions
-): ClosableSource<ActorContextOf<TActor>, ActorMessageOf<TActor>, ActorEventOf<TActor>>;
+): TopologyActorSource<TActor>;
 export function createGatewayCommandSource(
   input: AddressSourceInput,
   options?: Omit<GatewaySourceOptions, 'gateway'>
 ): ClosableSource<unknown, ActorMessage, ActorMessage>;
 export function createGatewayCommandSource(
-  input: ActorDescriptor | ActorSourceInput<ActorDescriptor> | AddressSourceInput,
+  input: GatewayActorDescriptor | ActorSourceInput<GatewayActorDescriptor> | AddressSourceInput,
   options?: GatewaySourceOptions | Omit<GatewaySourceOptions, 'gateway'>
 ): ClosableSource<unknown, ActorMessage, ActorMessage> {
   const resolved = resolveGatewayBackedSourceInput(input, options);
@@ -1011,19 +1018,19 @@ export function createGatewayCommandSource(
   });
 }
 
-export function createGatewaySource<TActor extends ActorDescriptor>(
+export function createGatewaySource<TActor extends GatewayActorDescriptor>(
   input: ActorSourceInput<TActor>
-): ClosableSource<ActorContextOf<TActor>, ActorMessageOf<TActor>, ActorEventOf<TActor>>;
-export function createGatewaySource<TActor extends ActorDescriptor>(
+): TopologyActorSource<TActor>;
+export function createGatewaySource<TActor extends GatewayActorDescriptor>(
   actorDescriptor: TActor,
   options: GatewaySourceOptions
-): ClosableSource<ActorContextOf<TActor>, ActorMessageOf<TActor>, ActorEventOf<TActor>>;
+): TopologyActorSource<TActor>;
 export function createGatewaySource(
   input: AddressSourceInput,
   options?: Omit<GatewaySourceOptions, 'gateway'>
 ): ClosableSource<unknown, ActorMessage, ActorMessage>;
 export function createGatewaySource(
-  input: ActorDescriptor | ActorSourceInput<ActorDescriptor> | AddressSourceInput,
+  input: GatewayActorDescriptor | ActorSourceInput<GatewayActorDescriptor> | AddressSourceInput,
   options?: GatewaySourceOptions | Omit<GatewaySourceOptions, 'gateway'>
 ): ClosableSource<unknown, ActorMessage, ActorMessage> {
   const resolved = resolveGatewayBackedSourceInput(input, options);
@@ -1032,7 +1039,7 @@ export function createGatewaySource(
 }
 
 export function createGatewayTraceSource(
-  input: ActorDescriptor | ActorSourceInput<ActorDescriptor> | AddressSourceInput,
+  input: GatewayActorDescriptor | ActorSourceInput<GatewayActorDescriptor> | AddressSourceInput,
   options?: GatewaySourceOptions | Omit<GatewaySourceOptions, 'gateway'>
 ): ClosableTraceSource {
   const resolved = resolveGatewayBackedSourceInput(input, options);

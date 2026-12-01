@@ -15,6 +15,7 @@ import type { ActorToolbox, ActorToolRegistry, UntypedActorToolRegistry } from '
 import { registerMachineWithBehavior } from './machine-registry.js';
 import type { DomainEvent, MessagePlan } from './message-plan.js';
 import type { ActorHandlerResult } from './otp-types.js';
+import type { ActorReplyFor } from './request-reply.js';
 import type { TypedActorInstance } from './typed-actor-instance.js';
 
 /**
@@ -30,19 +31,20 @@ export type UnifiedMessageHandler<
   TCtx,
   _TEmitted,
   TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+  TReply = unknown,
 > = (params: {
   readonly message: TMsg;
   readonly context: TCtx;
   readonly actor: TypedActorInstance<TCtx>;
   readonly tools: ActorToolbox<TTools>;
 }) =>
-  | ActorHandlerResult<TCtx, unknown>
+  | ActorHandlerResult<TCtx, TReply>
   | DomainEvent
   | MessagePlan<DomainEvent>
   | undefined
   | void
   | Promise<
-      | ActorHandlerResult<TCtx, unknown>
+      | ActorHandlerResult<TCtx, TReply>
       | DomainEvent
       | MessagePlan<DomainEvent>
       | undefined
@@ -65,6 +67,54 @@ export type UnifiedTransitionHandlers<
   TTools extends ActorToolRegistry = UntypedActorToolRegistry,
 > = {
   readonly [TType in TMsg['type']]?: UnifiedTransitionHandler<TMsg, TType, TCtx, TEmitted, TTools>;
+};
+
+type KeyedMessageHandlers<
+  TMsg extends ActorMessage,
+  TCtx,
+  TEmitted,
+  TTools extends ActorToolRegistry,
+> = {
+  readonly [K in TMsg['type']]: KeyedMessageHandler<
+    MessageForKind<TMsg, K>,
+    TCtx,
+    TEmitted,
+    TTools,
+    ActorReplyFor<TMsg, { type: K }>
+  >;
+};
+
+type MessageForKind<TMsg extends ActorMessage, Kind extends string> = TMsg extends ActorMessage
+  ? Kind extends TMsg['type']
+    ? TMsg & { readonly type: Kind }
+    : never
+  : never;
+
+type KeyedMessageHandler<TMsg, TCtx, TEmitted, TTools extends ActorToolRegistry, TReply> = (
+  params: Parameters<UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools>>[0]
+) => KeyedMessageResult<TCtx, TReply> | Promise<KeyedMessageResult<TCtx, TReply>>;
+
+type KeyedMessageResult<TCtx, TReply> = unknown extends TReply
+  ?
+      | ((ActorHandlerResult<TCtx, unknown> | DomainEvent | MessagePlan<DomainEvent>) & {
+          readonly behavior?: never;
+        })
+      // biome-ignore lint/suspicious/noConfusingVoidType: handlers without a declared reply may return nothing
+      | void
+  : ActorHandlerResult<TCtx, TReply> & { readonly reply: TReply; readonly behavior?: never };
+
+// A context-only branch may auto-reply with context instead of the explicit payload.
+type ExplicitReply<T> = [T] extends [{ reply: infer TReply }]
+  ? undefined extends TReply
+    ? unknown
+    : TReply
+  : unknown;
+type HandlerReply<T> = T extends (...args: never[]) => infer R
+  ? ExplicitReply<Awaited<R>>
+  : unknown;
+
+type KeyedReplies<THandlers> = {
+  readonly [K in keyof THandlers]: HandlerReply<THandlers[K]>;
 };
 
 export interface ActorFSMTransitionParams<TMsg extends ActorMessage, TCtx, TState extends string> {
@@ -149,6 +199,7 @@ export class UnifiedActorBuilder<
   TEmitted,
   TCtx,
   TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+  TReplies extends object = object,
 > {
   // Phantom type carriers so an un-built builder passed directly as a topology
   // `behavior` still exposes its context/message/emitted types to the
@@ -156,6 +207,7 @@ export class UnifiedActorBuilder<
   declare readonly __contextType: TCtx;
   declare readonly __messageType: TMsg;
   declare readonly __emittedType: TEmitted;
+  declare readonly __replyTypes: TReplies;
 
   constructor(private readonly spec: ActorSpec<TMsg, TCtx, TEmitted, TTools> = {}) {}
 
@@ -207,12 +259,12 @@ export class UnifiedActorBuilder<
    */
   withFSM<TState extends string>(
     fsm: ActorFSMDefinition<TMsg, TCtx, TState>
-  ): UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools> {
+  ): UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, TReplies> {
     if (this.spec.machine) {
       throw new Error('withMachine(...) and withFSM(...) cannot be used together.');
     }
 
-    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools>({
+    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, TReplies>({
       ...this.spec,
       fsm: fsm as ActorFSMDefinition<TMsg, TCtx, string>,
     });
@@ -229,9 +281,10 @@ export class UnifiedActorBuilder<
     TMsg,
     TEmitted,
     TCtx,
-    NewTools
+    NewTools,
+    TReplies
   > {
-    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, NewTools>(
+    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, NewTools, TReplies>(
       this.spec as unknown as ActorSpec<TMsg, TCtx, TEmitted, NewTools>
     );
   }
@@ -245,6 +298,23 @@ export class UnifiedActorBuilder<
     return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools>({
       ...this.spec,
       handler,
+    });
+  }
+
+  /** Register handlers by command type so each command's explicit reply can be inferred. */
+  onMessages<THandlers extends KeyedMessageHandlers<TMsg, TCtx, TEmitted, TTools>>(
+    handlers: THandlers & Record<Exclude<keyof THandlers, TMsg['type']>, never>
+  ): UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, KeyedReplies<THandlers>> {
+    const table: KeyedMessageHandlers<TMsg, TCtx, TEmitted, TTools> = { ...handlers };
+    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, KeyedReplies<THandlers>>({
+      ...this.spec,
+      handler: (params) => {
+        const kind = params.message.type as TMsg['type'];
+        // Dynamic callers can still send undeclared commands. Never dispatch to the prototype.
+        if (!Object.hasOwn(table, kind)) return;
+        const handler = table[kind] as UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools>;
+        return handler(params);
+      },
     });
   }
 
@@ -276,8 +346,10 @@ export class UnifiedActorBuilder<
   /**
    * Set the start handler
    */
-  onStart(handler: () => void | Promise<void>): UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools> {
-    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools>({
+  onStart(
+    handler: () => void | Promise<void>
+  ): UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, TReplies> {
+    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, TReplies>({
       ...this.spec,
       startHandler: handler,
     });
@@ -286,8 +358,10 @@ export class UnifiedActorBuilder<
   /**
    * Set the stop handler
    */
-  onStop(handler: () => void | Promise<void>): UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools> {
-    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools>({
+  onStop(
+    handler: () => void | Promise<void>
+  ): UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, TReplies> {
+    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, TReplies>({
       ...this.spec,
       stopHandler: handler,
     });
@@ -298,7 +372,12 @@ export class UnifiedActorBuilder<
    * Returns a properly typed ActorBehavior that includes phantom types for inference
    */
   build(): ActorSpec<TMsg, TCtx, TEmitted, TTools> &
-    ActorBehavior<TMsg, TEmitted, TTools> & { __contextType: TCtx; __messageType: TMsg } {
+    ActorBehavior<TMsg, TEmitted, TTools> & {
+      readonly __contextType: TCtx;
+      readonly __messageType: TMsg;
+      readonly __emittedType: TEmitted;
+      readonly __replyTypes: TReplies;
+    } {
     if (this.spec.transitionHandlers && !this.spec.machine && !this.spec.fsm) {
       throw new Error('onTransition(...) requires withMachine(...) or withFSM(...).');
     }
@@ -345,15 +424,15 @@ export class UnifiedActorBuilder<
       },
     };
 
-    // Return intersection type with phantom types for inference
     const builtBehavior = {
       ...this.spec,
       ...behavior,
       handler,
       __contextType: this.spec.initialContext as TCtx,
       __messageType: {} as TMsg,
-    } as ActorSpec<TMsg, TCtx, TEmitted, TTools> &
-      ActorBehavior<TMsg, TEmitted, TTools> & { __contextType: TCtx; __messageType: TMsg };
+      __emittedType: this.__emittedType,
+      __replyTypes: this.__replyTypes,
+    };
 
     // Register the machine when transition handlers drive it, or when no explicit
     // handler was supplied (the synthesized default dispatcher drives the machine).

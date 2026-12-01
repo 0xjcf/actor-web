@@ -108,17 +108,96 @@ function createLogisticsTopology() {
         node: 'worker',
         behavior: createShipmentBehavior,
       }),
+      shipments: actor({
+        id: ({ id }: { id: string }) => `shipment-${id}`,
+        node: 'worker',
+        behavior: createShipmentBehavior,
+      }),
     },
   });
 }
 
 describe('startRuntime', () => {
+  it('messages fixed actors and resolves keyed refs on their declared owner', async () => {
+    const runtime = await startRuntime(createLogisticsTopology());
+    const { dashboard, shipments } = runtime.actors;
+    try {
+      expect(dashboard).not.toHaveProperty('instance');
+      expect(dashboard).not.toHaveProperty('stop');
+      expect(shipments).not.toHaveProperty('send');
+      expect(shipments).not.toHaveProperty('ask');
+
+      await dashboard.send({ type: 'CREATE_SHIPMENT', shipmentId: 'total' });
+      expect(await dashboard.ask({ type: 'GET_STATUS' }, 1000)).toMatchObject({
+        shipmentId: 'total',
+      });
+
+      const { worker } = runtime.nodes;
+      if (!worker) throw new Error('Expected the worker node to be started');
+      const [first, same] = await Promise.all([
+        shipments.instance({ id: 'A' }),
+        worker.actors.shipments.instance({ id: 'A' }),
+      ]);
+      expect(first.address).toBe('actor://logistics-worker-runtime/shipment-A');
+      expect(first).toBe(same);
+      await first.send({ type: 'CREATE_SHIPMENT', shipmentId: 'A' });
+      const again = await shipments.instance({ id: 'A' });
+      const other = await shipments.instance({ id: 'B' });
+      expect(await again.ask({ type: 'GET_STATUS' })).toMatchObject({ shipmentId: 'A' });
+      expect(await other.ask({ type: 'GET_STATUS' })).toMatchObject({ shipmentId: null });
+    } finally {
+      await runtime.stop();
+    }
+    await expect(dashboard.ask({ type: 'GET_STATUS' })).rejects.toThrow(/dashboard/);
+    await expect(shipments.instance({ id: 'A' })).rejects.toThrow(/worker/);
+  });
+
+  it('preserves deprecated aliases without shadowing the runtime namespace or lifecycle', async () => {
+    const runtime = await startRuntime(
+      defineTopology({
+        nodes: { local: node('board') },
+        actors: {
+          counter: actor({ id: 'counter', node: 'local', behavior: createShipmentBehavior }),
+          actors: actor({ id: 'actors', node: 'local', behavior: createShipmentBehavior }),
+          stop: actor({ id: 'stop', node: 'local', behavior: createShipmentBehavior }),
+          requireActor: actor({ id: 'lookup', node: 'local', behavior: createShipmentBehavior }),
+        },
+      })
+    );
+    try {
+      expect(runtime.counter).toBe(runtime.actors.counter);
+      expect(runtime.actors.counter.actor()).toBe(runtime.requireActor('counter'));
+      expect(runtime.requireActor('requireActor').address).toBe('actor://board/lookup');
+      await runtime.actors.actors.send({ type: 'CREATE_SHIPMENT', shipmentId: 'namespace' });
+      expect(await runtime.actors.actors.ask({ type: 'GET_STATUS' })).toMatchObject({
+        shipmentId: 'namespace',
+      });
+      expect(await runtime.actors.stop.ask({ type: 'GET_STATUS' })).toMatchObject({
+        shipmentId: null,
+      });
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  it('does not substitute another node when the actor owner was not started', async () => {
+    const runtime = await startRuntime(createLogisticsTopology(), { nodes: ['dashboard'] });
+    try {
+      await expect(runtime.actors.shipments.instance({ id: 'A' })).rejects.toThrow(
+        'Actor "shipments" requires node "worker" to be started.'
+      );
+      await expect(runtime.actors.worker.send({ type: 'RESET' })).rejects.toThrow(/worker/);
+    } finally {
+      await runtime.stop();
+    }
+  });
+
   it('resolves and asks a cross-node actor immediately after two-phase startup', async () => {
     const logistics = createLogisticsTopology();
     const runtime = await startRuntime(logistics);
 
     try {
-      const worker = runtime.worker.actor();
+      const worker = logistics.actors.worker;
       const remoteWorker = await runtime.nodes.dashboard?.system.lookup<
         ShipmentContext,
         ShipmentCommand
@@ -151,12 +230,12 @@ describe('startRuntime', () => {
     });
   });
 
-  it('starts a local topology and exposes top-level read-model and command sources', async () => {
+  it('starts a local topology and exposes keyed read-model and command sources', async () => {
     const logistics = createLogisticsTopology();
     const runtime = await startRuntime(logistics);
 
     try {
-      const session = runtime.dashboard.session({ host: new EventTarget() });
+      const session = runtime.actors.dashboard.session({ host: new EventTarget() });
       const readModel = session.readModel;
       const commandSource = session.commands;
       const snapshots: ShipmentContext[] = [];
@@ -191,8 +270,8 @@ describe('startRuntime', () => {
   it('cleans local source subscriptions and stops all started nodes', async () => {
     const logistics = createLogisticsTopology();
     const runtime = await startRuntime(logistics);
-    const readModel = runtime.dashboard.readModel();
-    const commandSource = runtime.dashboard.commands();
+    const readModel = runtime.actors.dashboard.readModel();
+    const commandSource = runtime.actors.dashboard.commands();
     const snapshots: ShipmentContext[] = [];
 
     readModel.subscribe((snapshot) => {
@@ -223,10 +302,10 @@ describe('startRuntime', () => {
     type DashboardEvent = ActorEventOf<typeof logistics.actors.dashboard>;
 
     const readModel: ClosableReadModelSource<DashboardContext, DashboardEvent> =
-      runtime.dashboard.readModel(options);
+      runtime.actors.dashboard.readModel(options);
     const commandSource: ClosableSource<DashboardContext, DashboardCommand, DashboardEvent> =
-      runtime.dashboard.commands();
-    const session = runtime.dashboard.session(options);
+      runtime.actors.dashboard.commands();
+    const session = runtime.actors.dashboard.session(options);
     const command: DashboardCommand = { type: 'CREATE_SHIPMENT', shipmentId: 'typed' };
     const snapshots: DashboardContext[] = [];
 
@@ -282,7 +361,7 @@ describe('startRuntime', () => {
       await session.close();
       source.close();
 
-      await runtime.dashboard.commands().send({
+      await runtime.actors.dashboard.send({
         type: 'CREATE_SHIPMENT',
         shipmentId: 'after-stop',
       });

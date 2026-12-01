@@ -4,10 +4,9 @@ import type { SupervisorGroupConfig } from './actor-system-impl.js';
 import type { ActorToolRegistry } from './actor-tools.js';
 import { Logger } from './logger.js';
 import type {
-  ActorContextOf,
   ActorDescriptor,
   ActorInstanceParams,
-  ActorMessageOf,
+  ActorRefOf,
   NodeDefinition,
   Topology,
   TopologyInput,
@@ -16,20 +15,29 @@ import { parse } from './utils/factories.js';
 
 const log = Logger.namespace('ACTOR_WEB_NODE_RUNTIME');
 
-export type ActorWebNodeActorMap<_TTopology extends Topology<TopologyInput>> = Map<
-  string,
-  ActorRef<unknown, ActorMessage>
->;
+export type ActorWebNodeActorMap = Map<string, ActorRef>;
+
+export function getActorWebNodeActor<
+  TTopology extends Topology<TopologyInput>,
+  TKey extends keyof TTopology['actors'] & string,
+>(
+  topology: TTopology,
+  actors: ActorWebNodeActorMap,
+  key: TKey
+): ActorRefOf<TTopology['actors'][TKey]> | undefined {
+  if (!Object.hasOwn(topology.actors, key)) return undefined;
+  // Only refs materialized from this topology (or resolved at their declared address)
+  // enter the registry under this key.
+  return actors.get(key) as ActorRefOf<TTopology['actors'][TKey]> | undefined;
+}
 
 export type NodeActorHandle<TActor> = ActorInstanceParams<TActor> extends never
   ? {
-      get(): ActorRef<ActorContextOf<TActor>, ActorMessageOf<TActor>> | undefined;
-      require(): ActorRef<ActorContextOf<TActor>, ActorMessageOf<TActor>>;
+      get(): ActorRefOf<TActor> | undefined;
+      require(): ActorRefOf<TActor>;
     }
   : {
-      instance(
-        params: ActorInstanceParams<TActor>
-      ): Promise<ActorRef<ActorContextOf<TActor>, ActorMessageOf<TActor>>>;
+      instance(params: ActorInstanceParams<TActor>): Promise<ActorRefOf<TActor>>;
     };
 
 /**
@@ -192,7 +200,7 @@ export function createActorWebNodeActorHandles<TTopology extends Topology<Topolo
   system: ActorSystem,
   topology: TTopology,
   nodeKey: keyof TTopology['nodes'] & string,
-  actors: ActorWebNodeActorMap<TTopology>,
+  actors: ActorWebNodeActorMap,
   toolAccess: Record<string, string[]>,
   tools?: ActorToolRegistry
 ): NodeActorHandles<TTopology> {
@@ -242,7 +250,7 @@ export async function spawnOwnedActorWebActors<TTopology extends Topology<Topolo
   system: ActorSystem,
   topology: TTopology,
   nodeKey: keyof TTopology['nodes'] & string,
-  actors: ActorWebNodeActorMap<TTopology>,
+  actors: ActorWebNodeActorMap,
   tools?: ActorToolRegistry
 ): Promise<void> {
   for (const [actorKey, actorDescriptor] of getOwnedActorWebActors(topology, nodeKey)) {
@@ -300,7 +308,7 @@ export async function wireOwnedActorWebSubscriptions<TTopology extends Topology<
   system: ActorSystem,
   topology: TTopology,
   nodeKey: keyof TTopology['nodes'] & string,
-  actors: ActorWebNodeActorMap<TTopology>
+  actors: ActorWebNodeActorMap
 ): Promise<ActorWebSubscriptionTeardown[]> {
   const teardowns: ActorWebSubscriptionTeardown[] = [];
   for (const subscription of topology.subscriptions) {

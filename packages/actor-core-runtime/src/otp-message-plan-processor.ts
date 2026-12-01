@@ -8,6 +8,7 @@ import type { ActorInstance } from './actor-instance.js';
 import type { ActorDependencies, ActorEnvelope, ActorMessage } from './actor-system.js';
 import { validateAskResponse } from './ask-pattern-safeguards.js';
 import { type ContextActor, isContextActor } from './context-actor.js';
+import { explicitHandlerReply } from './correlation-manager.js';
 import { Logger } from './logger.js';
 import type { MessagePlan, SendInstruction } from './message-plan.js';
 import { DefaultMessagePlanProcessor } from './message-plan-processor.js';
@@ -310,11 +311,12 @@ export class OTPMessagePlanProcessor extends DefaultMessagePlanProcessor {
         typeof (dependencies.correlationManager as { handleResponse: unknown }).handleResponse ===
           'function'
       ) {
+        const reply = { ...responseMessage, [explicitHandlerReply]: response };
         (
           dependencies.correlationManager as {
             handleResponse: (correlationId: string, response: ActorMessage) => void;
           }
-        ).handleResponse(correlationId, responseMessage);
+        ).handleResponse(correlationId, reply);
       } else {
         // Fallback to emit if correlation manager not available
         dependencies.emit(responseMessage);

@@ -18,6 +18,10 @@ Use the operator console in the sibling [agent-starter board](../agent-starter/a
 - Adapters return facts. Expected failures stay data.
 - Effects and tool calls go through the runtime toolbox or an explicit port.
 - One agent session does one purpose, then stops.
+- For local topology applications, use `runtime.actors`: message fixed actors
+  directly and select an on-demand actor with `.instance(params)`. Do not use
+  deprecated actor accessors. Node adapters that need a full ref use the
+  owning node's `actors` map. Hand read-only UI a `readModel()` instead.
 
 ## Verification
 

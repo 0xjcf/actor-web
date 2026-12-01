@@ -13,7 +13,7 @@
  */
 
 import type { ActorInstance } from './actor-instance.js';
-import type { ActorRef } from './actor-ref.js';
+import type { ActorRef, SpawnedActorRef, TypedActorAddress } from './actor-ref.js';
 import type { ActorToolbox, ActorToolRegistry, UntypedActorToolRegistry } from './actor-tools.js';
 import type { UniversalTemplate } from './create-actor.js';
 import type { JsonValue, Message } from './types.js';
@@ -52,6 +52,20 @@ export interface MessageMap {
   // Extending interfaces will define specific message type mappings
   readonly __messageMapBrand?: never; // Phantom type for brand identification
 }
+
+/** Producer metadata is optional for plain behaviors; fluent builders supply it. */
+export type SpawnBehavior<
+  TMessage extends ActorMessage,
+  TEmitted,
+  TContext,
+  TTools extends ActorToolRegistry,
+  TReplies extends object,
+> = ActorBehavior<TMessage, TEmitted, TTools> & {
+  readonly __contextType?: TContext;
+  readonly __replyTypes?: TReplies;
+};
+
+export type ActorIdentity = Pick<ActorPID, 'address'>;
 
 // ============================================================================
 // EXISTING INTERFACES (Updated for compatibility)
@@ -200,13 +214,13 @@ export interface SpawnOptions {
 
 export type ActorSubscribeOptions<TEventType extends string = string> =
   | {
-      readonly subscriber: ActorRef;
+      readonly subscriber: ActorIdentity;
       readonly subscribers?: never;
       readonly events?: readonly TEventType[];
     }
   | {
       readonly subscriber?: never;
-      readonly subscribers: readonly ActorRef[];
+      readonly subscribers: readonly ActorIdentity[];
       readonly events?: readonly TEventType[];
     };
 
@@ -435,22 +449,33 @@ export interface ActorSystem {
    * Spawn a new actor with the given behavior or definition
    * Accepts ActorBehavior or fluent builder (auto-builds internally)
    */
-  spawn<TMessage extends ActorMessage = ActorMessage, TEmitted = ActorMessage, TContext = unknown>(
-    behavior: ActorBehavior<TMessage, TEmitted> | { build(): ActorBehavior<TMessage, TEmitted> },
+  spawn<
+    TMessage extends ActorMessage = ActorMessage,
+    TEmitted = ActorMessage,
+    TContext = unknown,
+    TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+    TReplies extends object = object,
+  >(
+    behavior:
+      | SpawnBehavior<TMessage, TEmitted, TContext, TTools, TReplies>
+      | { build(): SpawnBehavior<TMessage, TEmitted, TContext, TTools, TReplies> },
     options?: SpawnOptions
-  ): Promise<ActorRef<TContext, TMessage>>;
+  ): Promise<SpawnedActorRef<TContext, TMessage, TReplies>>;
 
   /**
-   * Look up an actor by its path
+   * Look up an actor using an address from spawn or a topology descriptor.
    */
-  lookup<TContext = unknown, TMessage extends ActorMessage = ActorMessage>(
-    path: string
-  ): Promise<ActorRef<TContext, TMessage> | undefined>;
+  lookup<TContext, TMessage extends ActorMessage, TReplies extends object>(
+    path: TypedActorAddress<TContext, TMessage, TReplies>
+  ): Promise<SpawnedActorRef<TContext, TMessage, TReplies> | undefined>;
+
+  /** Raw addresses do not establish a command or snapshot contract. */
+  lookup(path: string): Promise<ActorRef | undefined>;
 
   /**
    * Stop an actor
    */
-  stop(ref: ActorRef): Promise<void>;
+  stop(ref: ActorIdentity): Promise<void>;
   /**
    * Stop the actor system
    */
@@ -504,7 +529,7 @@ export interface ActorSystem {
    * ```
    */
   subscribe<TEventType extends string = string>(
-    publisher: ActorRef,
+    publisher: ActorIdentity,
     options: ActorSubscribeOptions<TEventType>
   ): Promise<() => Promise<void>>;
 

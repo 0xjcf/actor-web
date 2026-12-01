@@ -3,8 +3,7 @@
  * @description Typed ActorRef interface - the primary public interface for actor references
  *
  * This module provides the ActorRef interface which is the only public-facing way to
- * interact with actors. It extends the internal ActorPID interface with type safety
- * and additional convenience methods.
+ * interact with actors. Its command contract is separate from internal PID routing.
  *
  * This implements the "typed interface, dynamic implementation" pattern used by
  * mature actor frameworks like Orleans and Akka Typed.
@@ -16,7 +15,8 @@ import {
   createProjectionTransportStatus,
   type ProjectionTransportStatus,
 } from './projection-transport.js';
-import type { ActorSnapshot, BaseEventObject, JsonValue, Message } from './types.js';
+import type { ActorReplyFor } from './request-reply.js';
+import type { ActorSnapshot, BaseEventObject } from './types.js';
 
 export interface ActorEventSubscriptionOptions {
   types?: readonly string[];
@@ -34,12 +34,30 @@ declare const __contextType: unique symbol;
  * Used to associate actor references with their expected message types.
  */
 declare const __messageType: unique symbol;
+declare const __replyTypes: unique symbol;
+
+declare const addressContract: unique symbol;
+
+/** A resolved address whose contract is supplied by its producer, not by lookup. */
+export type TypedActorAddress<
+  TContext,
+  TMessage extends ActorMessage,
+  TReplies extends object = object,
+> = ActorAddress & { readonly [addressContract]: readonly [TContext, TMessage, TReplies] };
+
+export type SpawnedActorRef<
+  TContext,
+  TMessage extends ActorMessage,
+  TReplies extends object = object,
+> = ActorRef<TContext, TMessage, TReplies> & {
+  readonly address: TypedActorAddress<TContext, TMessage, TReplies>;
+};
 
 /**
  * Typed actor reference that preserves context and message types at compile time
  * while maintaining polymorphic storage at runtime.
  *
- * This interface extends ActorPID but overrides methods to use specific types:
+ * This interface preserves the actor's contract:
  * - TContext: The actor's context type (e.g., { count: number })
  * - TMessage: The message types this actor can handle
  *
@@ -59,14 +77,27 @@ declare const __messageType: unique symbol;
  * log.debug(snapshot.context); // ✅ TypeScript knows this is {}
  * ```
  */
-export interface ActorRef<TContext = unknown, TMessage extends ActorMessage = ActorMessage>
-  extends ActorPID {
+export interface ActorRef<
+  TContext = unknown,
+  TMessage extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
+> extends Pick<ActorPID, 'address' | 'stop' | 'isAlive' | 'getStats'> {
   /**
    * Phantom type properties for compile-time type tracking.
    * These don't exist at runtime but enable TypeScript to track types.
    */
   readonly [__contextType]?: TContext;
-  readonly [__messageType]?: TMessage;
+  readonly [__messageType]?: (message: TMessage) => TMessage;
+  readonly [__replyTypes]?: TReplies;
+
+  /** Send a command without waiting for a reply. */
+  send: <const TCommand extends TMessage>(message: TCommand) => Promise<void>;
+
+  /** Resolve with the reply for this command, or unknown when none is declared. */
+  ask: <const TCommand extends TMessage>(
+    message: TCommand,
+    timeout?: number
+  ) => Promise<ActorReplyFor<TMessage, TCommand, TReplies>>;
 
   /**
    * Get current snapshot with properly typed context
@@ -99,26 +130,29 @@ export interface ActorRef<TContext = unknown, TMessage extends ActorMessage = Ac
    * Optional subscription for projection transport health changes.
    */
   subscribeTransportStatus?(listener: (status: ProjectionTransportStatus) => void): () => void;
-
-  // send and ask are inherited from ActorPID with flexible typing
-  // They accept any message with a type field, not just TMessage
 }
 
 /**
  * Type guard to check if an object is a typed ActorRef
  */
-export function isActorRef<TContext = unknown, TMessage extends ActorMessage = ActorMessage>(
-  value: unknown
-): value is ActorRef<TContext, TMessage> {
-  // Since ActorRef is just a typed view of ActorInstance, we check for ActorInstance
+export function isActorRef(value: unknown): value is ActorRef {
   return (
     value !== null &&
     typeof value === 'object' &&
-    'id' in value &&
-    'getType' in value &&
+    'address' in value &&
+    typeof value.address === 'string' &&
     'getSnapshot' in value &&
+    typeof value.getSnapshot === 'function' &&
     'send' in value &&
-    'ask' in value
+    typeof value.send === 'function' &&
+    'ask' in value &&
+    typeof value.ask === 'function' &&
+    'stop' in value &&
+    typeof value.stop === 'function' &&
+    'isAlive' in value &&
+    typeof value.isAlive === 'function' &&
+    'getStats' in value &&
+    typeof value.getStats === 'function'
   );
 }
 
@@ -164,8 +198,8 @@ export function createTypedActorRef<
     },
 
     // Flexible ask method (accepts any message with a type field)
-    async ask<TResponse = JsonValue>(message: Message, timeout?: number): Promise<TResponse> {
-      return instance.ask<TResponse>(message, timeout);
+    async ask(message, timeout) {
+      return instance.ask(message, timeout);
     },
 
     // ActorPID required methods
@@ -202,12 +236,16 @@ export function createTypedActorRef<
 /**
  * Utility type to extract the context type from an ActorRef
  */
-export type ContextOf<T> = T extends ActorRef<infer TContext, ActorMessage> ? TContext : never;
+export type ContextOf<T> = T extends { getSnapshot(): ActorSnapshot<infer TContext> }
+  ? TContext
+  : never;
 
 /**
  * Utility type to extract the message type from an ActorRef
  */
-export type MessageOf<T> = T extends ActorRef<unknown, infer TMessage> ? TMessage : never;
+export type MessageOf<T> = T extends { readonly [__messageType]?: infer TMessage }
+  ? TMessage
+  : never;
 
 /**
  * Type alias for stateless actors (no context)

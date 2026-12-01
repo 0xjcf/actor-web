@@ -8,7 +8,12 @@ export { ActorEventBus } from './actor-event-bus.js';
 // Actor instance interface
 export type { ActorInstance, ActorInstanceType } from './actor-instance.js';
 // ActorRef is the primary public interface for actor references
-export type { ActorEventSubscriptionOptions, ActorRef } from './actor-ref.js';
+export type {
+  ActorEventSubscriptionOptions,
+  ActorRef,
+  SpawnedActorRef,
+  TypedActorAddress,
+} from './actor-ref.js';
 // ActorRef utilities (errors from the old actor-ref.js)
 export {
   ActorStoppedError,

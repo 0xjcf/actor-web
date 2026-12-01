@@ -133,21 +133,12 @@ describe('lattice topology helpers', () => {
     const subscribe = vi.fn(async () => unsubscribe);
     const runtime = {
       topology,
+      actors: { workspace: workspaceRef },
       nodes: {
         local: {
-          getActor: (key: string) =>
-            key === 'workspace' ? workspaceRef : key === 'planner' ? plannerRef : undefined,
+          actors: { workspace: { get: () => workspaceRef }, planner: { get: () => plannerRef } },
           system: { subscribe },
         },
-      },
-      requireActor: (key: string) => {
-        if (key === 'workspace') {
-          return workspaceRef;
-        }
-        if (key === 'planner') {
-          return plannerRef;
-        }
-        throw new Error(`Unexpected actor ${key}`);
       },
     };
     let scheduledTask: (() => Promise<void> | void) | undefined;

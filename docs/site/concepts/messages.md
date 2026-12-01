@@ -27,9 +27,30 @@ return {
 
 ## send vs ask (from the caller side)
 
-- **`send(message)`** — fire-and-forget. No response; the fastest path.
-- **`ask(message, timeout?)`** — request/response. Resolves with the handler's
-  `reply` (or the new `context` when no explicit reply is given).
+- **`send(message)`** returns `Promise<void>`. It's fire-and-forget with respect
+  to the actor: there is no reply or confirmation that the handler finished.
+  Await it to wait for the send operation and catch send-side errors, not to
+  wait for a state change.
+- **`ask(message, timeout?)`** returns a promise for the actor's reply. The
+  request starts when you call `ask`; use `await`, return the promise to your
+  caller, or handle it with `.then()` and `.catch()`. If no reply arrives
+  before the timeout, the promise rejects.
+
+Choose based on whether you need a reply, not whether the message changes state.
+Use `send({ type: 'INCREMENT' })` if you don't need the result,
+`ask({ type: 'READ' })` to query, or `ask({ type: 'INCREMENT' })` if the handler
+replies with the new count and you need it.
+
+This is a common actor pattern: [Akka](https://doc.akka.io/libraries/akka-core/current/typed/interaction-patterns.html)
+uses `tell` for one-way messages and `ask` for request/reply.
+[Erlang/OTP's `gen_server`](https://www.erlang.org/doc/apps/stdlib/gen_server.html)
+uses `cast` and `call` for the same distinction. A request/reply handler can
+update state and return a result; it isn't limited to read-only queries.
+
+Reading `getSnapshot()` (or a source's `snapshot()`) right after `await send()`
+may still show the old context. For UI updates, subscribe to the read model.
+When subsequent work depends on the command's outcome, use `ask` with an
+explicit reply rather than relying on an immediate snapshot read.
 
 ## Talking to *other* actors: MessagePlan
 

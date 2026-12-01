@@ -46,6 +46,8 @@ mailbox or a [transport](/concepts/transport) hop.
 
 ## Running a topology
 
-`startRuntime(topology)` spins up a single-node runtime (ideal for
-the browser and tests); `serveNode(topology, { node })` serves a node
-with optional gateway/transport for multi-process deployments.
+`startRuntime(topology)` starts an in-process runtime. Application code sends
+messages through `runtime.actors`: use `runtime.actors.counter.ask(...)` for a
+fixed actor, or call `.instance(params)` to select a concrete actor in a family.
+`serveNode(topology, { node })` serves a node with optional gateway/transport
+for multi-process deployments.

@@ -270,7 +270,7 @@ const http = await serveHttp(server)
     return response.accepted({ shipmentId });
   })
   .get('/shipments/count', async (_request, response, { actor }) => {
-    const count = await actor.ask<number>({ type: 'GET_SHIPMENT_COUNT' });
+    const count = await actor.ask({ type: 'GET_SHIPMENT_COUNT' });
     return response.ok({ count });
   })
   .listen({ port: 4100 });
@@ -506,11 +506,12 @@ descriptors for the command actor and the read projection actor. This keeps the
 split visible in the actor model while preserving the low-boilerplate source
 API for simple cases.
 
-For `ignite-element/actor-web`, the intended pairing is:
+For a local Ignite dashboard that displays state and sends approvals, pass the
+actor's source factory directly:
 
 ```ts
 igniteCore({
-  source: ({ host }) => runtime.dashboard.commands({ host }),
+  source: runtime.actors.dashboard.source,
   commands: ({ actor }) => ({
     approve: (approvalId: string) =>
       actor.send({ type: 'APPROVE_RECOMMENDATION', approvalId }),
@@ -518,9 +519,8 @@ igniteCore({
 });
 ```
 
-`source` is the only Ignite config key. It can receive a projection-only
-read-model source or a command-capable source value; the component chooses the
-narrowest source factory that matches its responsibilities. The Ignite adapter
+For a display-only dashboard, use `source: runtime.actors.dashboard.readModel`
+instead. Ignite calls either factory with the host context. The Ignite adapter
 should infer both sides without app-level generic annotations and should close
 Actor-Web sources through `close()` or `stop()`.
 

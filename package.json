@@ -19,7 +19,7 @@
     "lint": "biome check . && pnpm lint:md",
     "lint:md": "markdownlint-cli2 --config .markdownlint.jsonc \"AGENTS.md\" \"CLAUDE.md\"",
     "lint:md:all": "markdownlint-cli2 --config .markdownlint.jsonc \"*.md\" \".github/**/*.md\" \"docs/**/*.md\" \"examples/**/*.md\" \"packages/**/*.md\" \"tests/**/*.md\" \"#**/node_modules/**\" \"#**/dist/**\" \"#.pnpm-store/**\"",
-    "architecture:check": "node scripts/check-architecture-boundaries.mjs",
+    "architecture:check": "node --test scripts/check-local-runtime-actor-access.test.mjs && node scripts/check-architecture-boundaries.mjs",
     "format": "biome format . --write && pnpm format:md",
     "format:md": "markdownlint-cli2 --fix --config .markdownlint.jsonc \"AGENTS.md\" \"CLAUDE.md\"",
     "format:md:all": "markdownlint-cli2 --fix --config .markdownlint.jsonc \"*.md\" \".github/**/*.md\" \"docs/**/*.md\" \"examples/**/*.md\" \"packages/**/*.md\" \"tests/**/*.md\" \"#**/node_modules/**\" \"#**/dist/**\" \"#.pnpm-store/**\"",

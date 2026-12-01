@@ -1,6 +1,8 @@
 export type {
   ActorEventSubscriptionOptions,
   ActorRef,
+  SpawnedActorRef,
+  TypedActorAddress,
 } from './actor-ref.js';
 export type {
   ActorAddress,

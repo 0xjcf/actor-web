@@ -1,6 +1,6 @@
 ---
 title: defineBehavior
-description: The behavior builder API — withContext, withMachine, onMessage, onTransition, build.
+description: The behavior builder API — context, machines, handlers, and inferred replies.
 ---
 
 # `defineBehavior`
@@ -24,6 +24,7 @@ emit.
 | `.withFSM(fsm)` | Drive state with a lightweight FSM constraint map. |
 | `.withTools<TRegistry>()` | Narrow the tool registry (standalone actors). |
 | `.onMessage(handler)` | Catch-all message handler. |
+| `.onMessages({ TYPE: handler })` | One handler per command; infers each explicit reply, including async replies. |
 | `.onTransition({ TYPE: handler })` | Per-message handlers (requires a machine/FSM). Optional — see below. |
 | `.onStart(fn)` / `.onStop(fn)` | Lifecycle hooks. |
 | `.build()` | Produce the `ActorBehavior`. **Optional** — see below. |
@@ -55,7 +56,33 @@ actor({ id: 'compare', node: 'local', behavior: defineBehavior<CompareEvent>().w
 
 Call `.build()` explicitly only when you need the materialized `ActorBehavior`
 value (for example to inspect or reuse it). Building requires *either* a handler
-(`onMessage`/`onTransition`) *or* an attached machine/FSM.
+(`onMessage`/`onMessages`/`onTransition`) *or* an attached machine/FSM.
+
+## Reply types
+
+With `onMessages`, each handler receives the message variant for its key.
+Return an explicit `reply` on every branch to infer its type:
+
+```ts
+const counter = defineBehavior<{ type: 'READ' } | { type: 'LABEL'; prefix: string }>()
+  .withContext({ count: 0 })
+  .onMessages({
+    READ: ({ context }) => ({ reply: context.count }),
+    LABEL: async ({ context, message }) => ({ reply: `${message.prefix}${context.count}` }),
+  });
+
+const ref = await system.spawn(counter);
+const count = await ref.ask({ type: 'READ' }); // number
+const label = await ref.ask({ type: 'LABEL', prefix: '#' }); // string
+```
+
+For a separately declared protocol, associate each command with a reply using
+`ActorRequest<Message, Reply>`. It adds no wire fields. This works with
+`onMessage` and machine/FSM handlers too; include `ActorTransitionErrorValue`
+in the reply union if a transition can be refused. In an unkeyed handler,
+`satisfies ReplyOf<typeof message>` can check a returned reply against the
+narrowed command. Without a reply contract, `ask()` returns `unknown`;
+narrow or validate the result before using it.
 
 ## The handler
 

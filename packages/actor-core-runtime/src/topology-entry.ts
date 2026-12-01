@@ -5,6 +5,8 @@ export type {
   ActorDescriptor,
   ActorEventOf,
   ActorMessageOf,
+  ActorRefOf,
+  ActorRepliesOf,
   ActorSupervisionPolicy,
   ActorSupervisionStrategy,
   ActorWebActorAddress,

@@ -45,12 +45,18 @@ import { createMachine } from 'xstate';
 // ✅ CONTEXT ISOLATION: Actor context manager for identity boundaries
 import * as ActorContextManager from './actor-context-manager.js';
 import type { ActorInstance } from './actor-instance.js';
-import type { ActorEventSubscriptionOptions, ActorRef } from './actor-ref.js';
+import type {
+  ActorEventSubscriptionOptions,
+  ActorRef,
+  SpawnedActorRef,
+  TypedActorAddress,
+} from './actor-ref.js';
 import type {
   ActorAddress,
   ActorBehavior,
   ActorDependencies,
   ActorDirectory,
+  ActorIdentity,
   ActorMessage,
   ActorPID,
   ActorStats,
@@ -61,19 +67,27 @@ import type {
   ClusterState,
   DirectoryReadinessFact,
   MessageTransport,
+  SpawnBehavior,
   SpawnOptions,
 } from './actor-system.js';
 import { isLocalAddress, parseActorPath } from './actor-system.js';
 import { createGuardianActor, GUARDIAN_ADDRESS } from './actor-system-guardian.js';
-import { type ActorToolRegistry, createActorToolbox } from './actor-tools.js';
+import {
+  type ActorToolRegistry,
+  createActorToolbox,
+  type UntypedActorToolRegistry,
+} from './actor-tools.js';
 import { createSystemEventActor, type SystemEventPayload } from './actors/system-event-actor.js';
 import { createAskTimeout } from './ask-pattern-safeguards.js';
 // ✅ UNIFIED API DESIGN Phase 2.1: Auto-publishing system for event subscriptions
 import { AutoPublishingRegistry } from './auto-publishing.js';
 import { ContextActor } from './context-actor.js';
-import { type CorrelationManager, createCorrelationManager } from './correlation-manager.js';
+import {
+  type CorrelationManager,
+  createCorrelationManager,
+  explicitHandlerReply,
+} from './correlation-manager.js';
 import { DistributedActorDirectory } from './distributed-actor-directory.js';
-import type { FluentBehaviorBuilder } from './fluent-behavior-builder.js';
 import { Logger } from './logger.js';
 import { MachineActor } from './machine-actor.js';
 import { getMachineFromBehavior } from './machine-registry.js';
@@ -110,7 +124,6 @@ import {
   type RuntimeSnapshotProjection,
 } from './runtime-transport-protocol.js';
 import { StatelessActor } from './stateless-actor.js';
-import type { ContextOf, MessageOf } from './type-helpers.js';
 import type { ActorSnapshot, JsonValue, Message } from './types.js';
 import { createActorAddress, generateCorrelationId, parse } from './utils/factories.js';
 
@@ -806,11 +819,11 @@ export class ActorSystemImpl implements ActorSystem {
   /**
    * Stop a specific actor (with PID parameter)
    */
-  async stop(pid: ActorPID): Promise<void>;
+  async stop(pid: ActorIdentity): Promise<void>;
   /**
    * Implementation that handles both overloads
    */
-  async stop(pid?: ActorPID): Promise<void> {
+  async stop(pid?: ActorIdentity): Promise<void> {
     if (pid === undefined) {
       // No parameter - stop the entire system
       return this.stopSystem();
@@ -906,7 +919,7 @@ export class ActorSystemImpl implements ActorSystem {
    * `actorStopped` event is emitted per stop — callers must not emit their
    * own; they pass the reason here instead.
    */
-  private async stopActor(pid: ActorPID, reason?: string, error?: string): Promise<void> {
+  private async stopActor(pid: ActorIdentity, reason?: string, error?: string): Promise<void> {
     // Access the address from the PID interface
     const address = pid.address;
     const path = address;
@@ -940,7 +953,7 @@ export class ActorSystemImpl implements ActorSystem {
         machineActorInstance.start();
 
         // Create ActorRef for self reference
-        const selfRef = new ActorPIDImpl(address, this) as unknown as ActorRef<unknown>;
+        const selfRef = new ActorPIDImpl(address, this);
 
         const dependencies: ActorDependencies = {
           actorId: path,
@@ -1052,42 +1065,26 @@ export class ActorSystemImpl implements ActorSystem {
    * Spawn a new actor with proper type inference
    * Clean approach: single generic overload that extracts types
    */
-  async spawn<B extends FluentBehaviorBuilder<ActorMessage, unknown, unknown, unknown>>(
-    builder: B,
-    options?: SpawnOptions
-  ): Promise<ActorRef<ContextOf<B>, MessageOf<B>>>;
-
-  async spawn<TMsg extends ActorMessage, TEmitted, TCtx>(
-    behavior: ActorBehavior<TMsg, TEmitted> & { context?: TCtx },
-    options?: SpawnOptions
-  ): Promise<ActorRef<TCtx, TMsg>>;
-
-  async spawn(
+  async spawn<
+    TMessage extends ActorMessage = ActorMessage,
+    TEmitted = ActorMessage,
+    TContext = unknown,
+    TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+    TReplies extends object = object,
+  >(
     behaviorOrBuilder:
-      | FluentBehaviorBuilder<ActorMessage, unknown, unknown, unknown>
-      | ActorBehavior,
+      | SpawnBehavior<TMessage, TEmitted, TContext, TTools, TReplies>
+      | { build(): SpawnBehavior<TMessage, TEmitted, TContext, TTools, TReplies> },
     options?: SpawnOptions
-  ): Promise<ActorRef<unknown, ActorMessage>> {
+  ): Promise<SpawnedActorRef<TContext, TMessage, TReplies>> {
     if (!this.running) {
       throw new Error('Actor system is not running');
     }
 
-    // Handle FluentBehaviorBuilder or direct ActorBehavior
-    let actualBehavior: ActorBehavior;
-
-    if ('build' in behaviorOrBuilder && typeof behaviorOrBuilder.build === 'function') {
-      // It's a FluentBehaviorBuilder - build it
-      const spec = behaviorOrBuilder.build();
-      actualBehavior = {
-        context: spec.initialContext as JsonValue | undefined,
-        onMessage: (spec.handler || (() => {})) as unknown as ActorBehavior['onMessage'],
-        onStart: spec.startHandler,
-        onStop: spec.stopHandler,
-      };
-    } else {
-      // It's already an ActorBehavior
-      actualBehavior = behaviorOrBuilder as ActorBehavior;
-    }
+    // Keep the built behavior's identity: machine registrations are keyed on it.
+    const behavior = 'build' in behaviorOrBuilder ? behaviorOrBuilder.build() : behaviorOrBuilder;
+    // Runtime mailboxes and the restart registry store heterogeneous actors.
+    const actualBehavior = behavior as unknown as ActorBehavior<unknown, unknown>;
 
     const id = options?.id || this.generateActorId();
 
@@ -1132,17 +1129,15 @@ export class ActorSystemImpl implements ActorSystem {
     }
 
     // Store the behavior with type-safe normalization
-    const normalizedBehavior = normalizeBehavior(actualBehavior as ActorBehavior<unknown, unknown>);
+    const normalizedBehavior = normalizeBehavior(actualBehavior);
     this.actors.set(path, normalizedBehavior);
     // Keep the original reference so a supervised restart can respawn from it
     // (machine registrations key on this object's identity, which
     // normalizeBehavior does not preserve).
-    this.actorOriginalBehaviors.set(path, actualBehavior as ActorBehavior<unknown, unknown>);
+    this.actorOriginalBehaviors.set(path, actualBehavior);
 
     // ✅ PURE ACTOR MODEL: Create appropriate actor type based on behavior
-    const existingMachine = getMachineFromBehavior(
-      actualBehavior as ActorBehavior<unknown, unknown>
-    );
+    const existingMachine = getMachineFromBehavior(actualBehavior);
     let actorInstance: ActorInstance;
 
     if (existingMachine) {
@@ -1156,7 +1151,7 @@ export class ActorSystemImpl implements ActorSystem {
         system: this,
       };
       actorInstance = new MachineActor(id, existingMachine, dependencies);
-    } else if (normalizedBehavior.context && Object.keys(normalizedBehavior.context).length > 0) {
+    } else if (behavior.context !== undefined) {
       log.debug('Creating context-based actor', {
         actorId: id,
         initialContext: normalizedBehavior.context,
@@ -1255,15 +1250,18 @@ export class ActorSystemImpl implements ActorSystem {
 
     // Create typed ActorRef using ActorPIDImpl which properly sends messages through the system
     // This ensures messages go through the mailbox system instead of instance.send()
-    return new ActorPIDImpl(address, this) as unknown as ActorRef<unknown, ActorMessage>;
+    const typedAddress = address as TypedActorAddress<TContext, TMessage, TReplies>;
+    return new ActorPIDImpl<TContext, typeof typedAddress>(typedAddress, this);
   }
 
   /**
    * Lookup an actor by path
    */
-  async lookup<TContext = unknown, TMessage extends ActorMessage = ActorMessage>(
-    path: string
-  ): Promise<ActorRef<TContext, TMessage> | undefined> {
+  async lookup<TContext, TMessage extends ActorMessage, TReplies extends object>(
+    path: TypedActorAddress<TContext, TMessage, TReplies>
+  ): Promise<SpawnedActorRef<TContext, TMessage, TReplies> | undefined>;
+  async lookup(path: string): Promise<ActorRef | undefined>;
+  async lookup(path: string): Promise<ActorRef | undefined> {
     const address = parseActorPath(path);
     if (!address) {
       return undefined;
@@ -1283,7 +1281,7 @@ export class ActorSystemImpl implements ActorSystem {
       await this.primeRemoteProjectionWatcher(address);
     }
 
-    return new ActorPIDImpl(address, this) as unknown as ActorRef<TContext, TMessage>;
+    return new ActorPIDImpl(address, this);
   }
 
   /**
@@ -2210,6 +2208,10 @@ export class ActorSystemImpl implements ActorSystem {
       const response = await Promise.race([responsePromise, timeoutPromise]);
       cancelTimeout(); // Cancel timeout if we got a response
       log.debug('🔍 ASK: Got response:', response);
+
+      if (response && typeof response === 'object' && explicitHandlerReply in response) {
+        return response[explicitHandlerReply] as T;
+      }
 
       // The correlation manager returns the ActorMessage
       // For flat message structure, extract the response data from the message
@@ -4947,14 +4949,12 @@ export class ActorSystemImpl implements ActorSystem {
   ): ActorDependencies {
     // Create ActorRef for self reference
     const address = parseActorPath(actorId);
-    const selfRef = address
-      ? (new ActorPIDImpl(address, this) as unknown as ActorRef<unknown>)
-      : undefined;
+    const selfRef = new ActorPIDImpl(address, this);
 
     return {
       actorId,
       actor: actorInstance,
-      self: selfRef || ({} as ActorRef<unknown>), // Provide empty object as fallback
+      self: selfRef,
       emit: (event: unknown) => {
         log.debug('🔍 EMIT FUNCTION DEBUG: emit() called', {
           actorId,
@@ -5018,7 +5018,7 @@ export class ActorSystemImpl implements ActorSystem {
           if (actorRef instanceof ActorPIDImpl) {
             return actorRef.ask<T>(askMessage, askTimeout);
           }
-          return actorRef.ask<T>(askMessage, askTimeout);
+          return actorRef.ask(askMessage, askTimeout) as Promise<T>;
         }
         throw new Error('Unable to resolve actor for dependency ask.');
       },
@@ -5047,7 +5047,7 @@ export class ActorSystemImpl implements ActorSystem {
    * This is the primary subscription API that matches the interface
    */
   async subscribe<TEventType extends string = string>(
-    publisher: ActorRef,
+    publisher: ActorIdentity,
     options: ActorSubscribeOptions<TEventType>
   ): Promise<() => Promise<void>> {
     const publisherId = publisher.address;
@@ -5282,9 +5282,11 @@ export class ActorSystemImpl implements ActorSystem {
 /**
  * Internal implementation of ActorPID
  */
-class ActorPIDImpl implements ActorRef {
+class ActorPIDImpl<TContext = unknown, TAddress extends ActorAddress = ActorAddress>
+  implements ActorPID
+{
   constructor(
-    public readonly address: ActorAddress,
+    public readonly address: TAddress,
     private readonly system: ActorSystemImpl
   ) {}
 
@@ -5318,10 +5320,7 @@ class ActorPIDImpl implements ActorRef {
     });
   }
 
-  async ask<TResponse = JsonValue>(
-    message: { type: string; [key: string]: unknown },
-    timeout?: number
-  ): Promise<TResponse> {
+  async ask<TResponse = JsonValue>(message: ActorMessage, timeout?: number): Promise<TResponse> {
     const askTimeout = timeout ?? this.system.getDefaultAskTimeout();
     return this.system.askActor<TResponse>(this.address, message, askTimeout);
   }
@@ -5356,13 +5355,15 @@ class ActorPIDImpl implements ActorRef {
     return this.system.subscribeToActorEvents(this.address, listener, options);
   }
 
-  subscribeSnapshot(listener: (snapshot: ActorSnapshot<unknown>) => void): () => void {
-    return this.system.subscribeToActorSnapshots(this.address, listener);
+  subscribeSnapshot(listener: (snapshot: ActorSnapshot<TContext>) => void): () => void {
+    return this.system.subscribeToActorSnapshots(this.address, (snapshot) =>
+      listener(snapshot as ActorSnapshot<TContext>)
+    );
   }
 
   // ActorRef additional methods
-  getSnapshot(): ActorSnapshot<unknown> {
-    return this.system.getActorSnapshotInternal(this.address);
+  getSnapshot(): ActorSnapshot<TContext> {
+    return this.system.getActorSnapshotInternal(this.address) as ActorSnapshot<TContext>;
   }
 
   getTransportStatus(): ProjectionTransportStatus {

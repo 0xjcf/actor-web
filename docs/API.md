@@ -653,7 +653,7 @@ equivalent to `stop()` for handles, so product code does not need to adapt
 For single-process proofs, use `startRuntime(...)` instead of
 hand-starting every topology node and manually adapting ActorRefs. It starts the
 selected topology nodes over an in-memory transport network and exposes each
-actor at the top level with the Ignite-friendly source shape:
+actor under `runtime.actors`, including its Ignite-friendly source factories:
 
 ```ts
 const runtime = await startRuntime(logistics, {
@@ -667,15 +667,13 @@ const runtime = await startRuntime(logistics, {
 });
 
 const dashboard = igniteCore({
-  source: ({ host }) => runtime.dashboard.readModel({ host }),
+  source: runtime.actors.dashboard.readModel,
 });
 ```
 
-`readModel({ host })` accepts Ignite's host-context object so product code can
-pass the source factory arguments straight through. Use `commands({ host })` as
-the Ignite `source` when a host intentionally owns command/control but does not
-need projection replay. Use `source({ host })` when the same component needs
-both projection and command capability.
+Pass the local factory without calling it: Ignite supplies the host context.
+Use `runtime.actors.dashboard.readModel` for a display-only dashboard or
+`runtime.actors.dashboard.source` when it also sends commands.
 `source.close()` closes that source's subscriptions; `runtime.stop()` closes
 every source the runtime opened and then stops all started Actor-Web nodes.
 App-owned runtimes should call `runtime.stop()` during teardown. Ignite-owned
@@ -800,7 +798,6 @@ const server = await serveNode(logistics, {
   },
 });
 
-const shipment = server.requireActor('shipment');
 console.log(server.getGatewayUrl());
 console.log(server.getTransportUrl());
 ```
@@ -1010,10 +1007,10 @@ Ignite validation where the app owns runtime startup and teardown.
 ```ts
 const runtime = await startRuntime(logistics);
 
-const shipmentProjection = runtime.shipment.readModel();
-const shipmentCommands = runtime.shipment.commands();
+const shipment = runtime.actors.shipment;
+const shipmentProjection = shipment.readModel();
 
-await shipmentCommands.send({
+await shipment.send({
   type: 'CREATE_SHIPMENT',
   shipmentId: 'shipment-1001',
 });
@@ -1023,15 +1020,16 @@ await runtime.stop();
 
 The returned runtime exposes:
 
-- `runtime.actorKey.readModel({ host?, signal? })`
-- `runtime.actorKey.source({ host?, signal? })`
-- `runtime.actorKey.commands({ host?, signal? })`
-- `runtime.actorKey.session({ host?, signal? })`
-- `runtime.actorKey.actor()`
-- `runtime.actors.actorKey` for the same helpers without top-level access
-- `runtime.nodes` for node handles and focused test flushing
-- `runtime.getActor(key)` / `runtime.requireActor(key)`
-- `runtime.stop()`
+- `runtime.actors.actorKey.send(message)` / `.ask(message)` for a fixed actor.
+- `runtime.actors.actorFamily.instance(params)` to select a concrete actor before messaging it.
+- `runtime.actors.actorKey.readModel()` for read-only UI, or `.commands()` /
+  `.session()` when an integration needs a closable source.
+- `runtime.nodes` for node handles and focused test flushing.
+- `runtime.stop()` for shutdown.
+
+Use the keyed handle for application messages and sources. For node-level
+integrations that need a fixed actor's full ref, use the owning node's `actors`
+map: `node.actors.shipment.require()`.
 
 ## Gateway
 

@@ -636,13 +636,9 @@ export async function createRuntimeHost(
 
   const registry = new Map<string, RegisteredActor>();
   for (const [key, descriptor] of Object.entries(topology.actors)) {
-    const ref = options.remote
-      ? undefined
-      : servedNode
-        ? descriptor.node === spawnNodeKey
-          ? servedNode.getActor(key)
-          : undefined
-        : runtime?.getActor(key);
+    const owner = servedNode ?? runtime?.nodes[descriptor.node];
+    const handle = owner?.actors[key];
+    const ref = handle && 'get' in handle ? handle.get() : undefined;
     if (ref) {
       registry.set(key, { key, ref, origin: 'topology' });
     }

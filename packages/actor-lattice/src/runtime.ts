@@ -35,7 +35,9 @@ function isLatticeActorDefinition(definition: unknown): boolean {
   );
 }
 
-export function collectLatticeActors<TTopology extends Topology<TopologyInput>>(
+type LatticeTopologyActors = { readonly actors: Readonly<Record<string, object>> };
+
+export function collectLatticeActors<TTopology extends LatticeTopologyActors>(
   topology: TTopology
 ): readonly string[] {
   return Object.entries(topology.actors)
@@ -43,7 +45,7 @@ export function collectLatticeActors<TTopology extends Topology<TopologyInput>>(
     .map(([actorKey]) => actorKey);
 }
 
-export function collectLatticeRegistrations<TTopology extends Topology<TopologyInput>>(
+export function collectLatticeRegistrations<TTopology extends LatticeTopologyActors>(
   topology: TTopology
 ): readonly RegisteredDependency[] {
   return Object.entries(topology.actors).flatMap(([actorKey, definition]) => {
@@ -62,7 +64,7 @@ export function collectLatticeRegistrations<TTopology extends Topology<TopologyI
   });
 }
 
-export function collectLatticeSubscriptions<TTopology extends Topology<TopologyInput>>(
+export function collectLatticeSubscriptions<TTopology extends LatticeTopologyActors>(
   topology: TTopology
 ) {
   const subscriptions = new Map<string, { from: string; to: string; events: string[] }>();
@@ -90,29 +92,29 @@ export async function wireLatticeRuntime<TTopology extends Topology<TopologyInpu
   const subscriptions = collectLatticeSubscriptions(runtime.topology);
   const latticeActors = collectLatticeActors(runtime.topology);
   const teardowns: Array<() => Promise<void> | void> = [];
-  const startedNodes = Object.values(runtime.nodes).filter(
-    (node): node is NonNullable<(typeof runtime.nodes)[keyof typeof runtime.nodes]> =>
-      node !== undefined
-  );
-
-  const hostNodeFor = (key: string) => {
-    for (const startedNode of startedNodes) {
-      if (startedNode.getActor(key)) {
-        return startedNode;
-      }
+  const resolveFixedActor = (key: string) => {
+    const descriptor = runtime.topology.actors[key];
+    const owner = descriptor && runtime.nodes[descriptor.node];
+    const handle = owner?.actors[key];
+    if (owner && handle && 'get' in handle) {
+      const ref = handle.get();
+      if (ref) return { ref: ref as unknown as ActorRef, system: owner.system };
     }
     throw new Error(`Actor-Web local runtime did not start actor "${key}".`);
   };
 
+  const sendToLattice = (key: string, message: LatticeMessage) => {
+    const handle = runtime.actors[key];
+    if (!handle || !('send' in handle)) {
+      throw new Error(`Actor-Web lattice requires a fixed actor "${key}".`);
+    }
+    return (handle as unknown as { send(message: LatticeMessage): Promise<void> }).send(message);
+  };
+
   for (const subscription of subscriptions) {
-    const publisher = runtime.requireActor(
-      subscription.from as keyof TTopology['actors'] & string
-    ) as unknown as ActorRef;
-    const subscriber = runtime.requireActor(
-      subscription.to as keyof TTopology['actors'] & string
-    ) as unknown as ActorRef;
-    const publisherSystem = hostNodeFor(subscription.from).system;
-    const teardown = await publisherSystem.subscribe(publisher, {
+    const { ref: publisher, system } = resolveFixedActor(subscription.from);
+    const { ref: subscriber } = resolveFixedActor(subscription.to);
+    const teardown = await system.subscribe(publisher, {
       subscriber,
       events: [...subscription.events],
     });
@@ -126,12 +128,7 @@ export async function wireLatticeRuntime<TTopology extends Topology<TopologyInpu
       const now = scheduler.now();
       const results = await Promise.allSettled(
         latticeActors.map(async (actorKey) => {
-          const latticeActor = runtime.requireActor(
-            actorKey as keyof TTopology['actors'] & string
-          ) as unknown as {
-            send(message: LatticeMessage): Promise<void>;
-          };
-          await latticeActor.send({
+          await sendToLattice(actorKey, {
             type: 'CHECK_ACTIVATION_TIMEOUTS',
             now,
           });
@@ -149,12 +146,7 @@ export async function wireLatticeRuntime<TTopology extends Topology<TopologyInpu
   }
 
   for (const registration of registrations) {
-    const latticeActor = runtime.requireActor(
-      registration.lattice as keyof TTopology['actors'] & string
-    ) as unknown as {
-      send(message: LatticeMessage): Promise<void>;
-    };
-    await latticeActor.send({
+    await sendToLattice(registration.lattice, {
       type: 'REGISTER_DEPENDENCY',
       dependency: registration,
       registeredAt: Date.now(),

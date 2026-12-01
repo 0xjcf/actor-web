@@ -11,15 +11,17 @@ state. Feed a message, assert the result.
 
 ## Drive an actor and assert state
 
-Use a local runtime and the actor's command-capable source. `ask` resolves after
-the message is processed, so you can assert the next snapshot:
+Use a local runtime's actor handle and a separate read model. Here the test uses
+`ask` for a mutation so it can wait for the counter's reply before asserting
+the local snapshot. `await send(...)` alone doesn't wait for the state change:
 
 ```ts
 const runtime = await startRuntime(topology);
-const counter = runtime.actors.counter.commands();
+const counter = runtime.actors.counter;
+const readModel = counter.readModel();
 
 await counter.ask({ type: 'INCREMENT' });
-expect(counter.snapshot().context.count).toBe(1);
+expect(readModel.snapshot().context.count).toBe(1);
 
 await runtime.stop();
 ```
@@ -33,13 +35,13 @@ const collector = await system.spawn(createEventCollectorBehavior());
 await system.subscribe(actor, { subscriber: collector, events: ['COUNT_CHANGED'] });
 
 await source.ask({ type: 'INCREMENT' });
-// the collector's context now holds the COUNT_CHANGED event
+// The collector handles COUNT_CHANGED separately from the counter's reply.
 ```
 
 ## Determinism in tests
 
-- Prefer `ask` over `send` when you need to observe the result — it resolves once
-  the handler has run.
+- Prefer `ask` over `send` when the assertion depends on a reply. The reply
+  doesn't wait for other actors to handle events emitted by the command.
 - Use the system's `flush()` to drain mailboxes when coordinating several actors.
 - Keep time and randomness in tools, so tests inject fixed values instead of
   fighting real clocks.

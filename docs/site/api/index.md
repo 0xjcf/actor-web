@@ -18,7 +18,7 @@ the narrowest one that fits — browser code should not pull in Node entry point
 | `@actor-web/runtime/node` | [`serveNode`](/api/runtimes), HTTP ingress — server only. |
 | `@actor-web/agent` | `createAgentLoopBehavior` and provider-facing tools (`ModelToolDefinition`, `createLlmToolRegistry`). |
 | `@actor-web/agent/portable` | `AgentSpec` and `createAgent(runner, spec)` for binding to a custom `AgentRunner`. |
-| `@actor-web/agent/runner` | `createAgent({ spec, ...options })` for typed assignments in fresh in-process actor sessions; `createAgentRunner` for direct execution handles. |
+| `@actor-web/agent/runner` | `createAgent({ spec, ...options })` for typed results or observable execution in fresh in-process actor sessions. |
 | `@actor-web/agent/zod` | Optional structured output parsing and assignment-aware validation. |
 | `@actor-web/agent/terminal` | `createTerminalTraceReporter` for opt-in human-readable `trace.onEvent` output; `formatTerminalTraceEvent` to format a single event without writing. |
 | `@actor-web/testing` | [State-machine analysis](/api/testing) test helpers. |
@@ -35,7 +35,9 @@ is needed. For example, use `defineTopology` instead of `defineActorWebTopology`
 
 For a gateway-backed projection, use `createGatewayReadModelSource`; for a
 command-capable gateway source use `createGatewayCommandSource`. The ref-backed
-`createActorReadModelSource` and `createActorCommandSource` have not changed.
+`createActorReadModelSource` and `createActorCommandSource` keep the ref's
+contract. Replace caller-selected `ask<Reply>(message)` with `ask(message)`
+and declare the reply in the [producer's behavior](/api/define-behavior#reply-types).
 `ActorMessageOf<T>` extracts the message from an actor descriptor; `ActorMessage`
 is the base envelope, not a replacement for the extractor.
 
@@ -49,19 +51,27 @@ const runtime = await startRuntime(shipmentTopology);
 
 // Ask a specialist to investigate one shipment; it does not own that lifecycle.
 const inquiry = createAgent({ ...options, spec: inquirySpec });
-const answer = await inquiry.run({ tracking_id: shipmentId, signal });
+const task = { tracking_id: shipmentId };
+const handle = inquiry.start(task, { signal, evidence: { assignmentId, revision: 1 } });
+const answer = await handle.validateOutput();
 ```
 
 An `AgentSpec` describes the purpose, system prompt, requested tools, and output
-parser. The host supplies the provider, tool grants and implementations, and
-execution limits. The runner factory binds the spec once for both trusted
-execution and typed output parsing. Construction starts no actor; each admitted
-`run` starts a fresh session.
+parser. The host supplies the provider, `grants`, execution limits, and optional
+`toolHandlers`. A tool must be declared in `spec.tools`, implemented, and
+granted to be available. `createAgent` binds the spec once. Construction starts
+no actor; each admitted assignment starts a fresh session.
+
+Use `agent.run({ ...task, signal })` for typed output from the spec. Use
+`agent.start(task, { signal })` for raw `handle.result`, trace snapshots, and
+settlement. Call `handle.validateOutput()` to run the same parser against the
+bound task, or pass a custom parser instead. Validation runs at most once per
+handle; awaiting raw output does not validate it. Add
+`evidence: { assignmentId, revision }` only when you need local receipts.
 
 For a custom execution backend, use `createAgent(runner, spec)` from
-`@actor-web/agent/portable`. For settlement, trace snapshots, or execution evidence,
-use `createAgentRunner({ spec, ...options })` and its `start(request)` handles.
-The higher-level factory returns a `FocusedAgent`, not those handles.
+`@actor-web/agent/portable`. `createAgentRunner` remains available as a
+lower-level raw executor; applications using the built-in host do not need it.
 
 `actor(...)` declares a topology entry; `system.spawn(behavior)` starts a live
 actor. The deprecated `createActor(behavior)` only returns its argument. Pass

@@ -9,7 +9,6 @@
  */
 
 import type { ActorInstance } from './actor-instance.js';
-import type { ActorRef } from './actor-ref.js';
 import type {
   ActorAddress,
   ActorBehavior,
@@ -457,7 +456,7 @@ export const GUARDIAN_ADDRESS: ActorAddress = 'actor://local/guardian' as ActorA
  * Creates the Guardian Actor instance
  * The Guardian is the root supervisor in the pure actor model
  */
-export async function createGuardianActor(actorSystem: ActorSystem): Promise<ActorRef> {
+export async function createGuardianActor(actorSystem: ActorSystem) {
   // The guardian uses external state, so we can spawn it directly
   const guardianRef = await actorSystem.spawn(guardianBehavior, {
     id: 'guardian',

@@ -73,8 +73,10 @@ factory name, not a second `igniteCore` config key.
 | `commands(opts)` | command-capable source optimized for command-only gateway subscription | `source` |
 | `session(opts)` | `{ readModel, commands, close }` for hosts that intentionally separate read and command lifecycles | pass `session.commands` when Ignite commands; pass `session.readModel` for read-only projection |
 
-For normal Ignite components, prefer passing `readModel(...)`, `source(...)`, or
-`commands(...)` directly. Use `session(...)` when the host owns lifecycle outside
+For a local dashboard, pass `source: runtime.actors.dashboard.readModel` to
+display state or `source: runtime.actors.dashboard.source` to also send commands.
+Ignite calls the factory; no host wrapper is needed.
+Use `session(...)` when the host owns lifecycle outside
 Ignite and needs a single `close()` for paired read/command cleanup.
 
 ## Headless runtime

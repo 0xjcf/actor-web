@@ -7,7 +7,7 @@
  */
 
 import type { ActorMessage } from './actor-system.js';
-import type { BaseActor, JsonValue, Message } from './types.js';
+import type { BaseActor, JsonValue } from './types.js';
 
 /**
  * Actor instance types supported by the framework
@@ -37,7 +37,7 @@ export interface ActorInstance extends BaseActor<ActorMessage> {
   /**
    * Ask the actor a question and wait for a response
    */
-  ask<T = JsonValue>(message: Message, timeout?: number): Promise<T>;
+  ask<T = JsonValue>(message: ActorMessage, timeout?: number): Promise<T>;
 
   /**
    * Optional method to access internal state for debugging

@@ -526,9 +526,11 @@ export function createComponent(config: CreateComponentConfig): ComponentClass {
         const actorSystem = await this.getActorSystem();
 
         // Spawn component actor
-        this._actorPID = await actorSystem.spawn(componentBehavior, {
+        const component = await actorSystem.spawn(componentBehavior, {
           id: `${machineId}-${this._componentInstanceId}`,
         });
+        // The legacy DOM bridge also forwards arbitrary host events to its machine.
+        this._actorPID = component as unknown as ActorRef;
 
         log.info('Component actor spawned', {
           machineId,
