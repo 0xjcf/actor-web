@@ -17,19 +17,7 @@ const cloud: CheckTarget = {
 };
 
 export async function startHeldReceiptFixture(failCheckout = false) {
-  const planning = new Set<string>();
-  let releasePlans = () => {};
-  const bothPlanning = new Promise<void>((resolve) => {
-    releasePlans = resolve;
-  });
-  const app = await startTeams({
-    async paceStage(role, task) {
-      if (role !== 'plan') return;
-      planning.add(task.taskId);
-      if (planning.size === 2) releasePlans();
-      await bothPlanning;
-    },
-  });
+  const app = await startTeams();
 
   async function connect(team: AllocatedTeam, target: CheckTarget, wrongLabel = false) {
     const attempt = expectOk(await app.beginAttempt(team.address, target, wrongLabel));
@@ -39,7 +27,7 @@ export async function startHeldReceiptFixture(failCheckout = false) {
     const executor = await startMemoryExecutor(
       app.system,
       execute.binding,
-      team.assignment.task.expectedLabel,
+      execute.expectedLabel,
       new TextEncoder().encode(candidate.label)
     );
     const stored = expectOk(await executor.execute(execute));
@@ -93,7 +81,6 @@ export async function startHeldReceiptFixture(failCheckout = false) {
       stop: app.stop,
     };
   } catch (error) {
-    releasePlans();
     await app.stop();
     throw error;
   }

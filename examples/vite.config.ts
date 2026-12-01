@@ -1,8 +1,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type ViteDevServer } from 'vite';
 import { clientTracePlugin } from './client-trace-plugin';
 import type { startMeshPongWebSocketHost } from './mesh-pong/modes/websocket-host';
+import { storefrontReviewPlugin } from './parallel-sdlc-teams/storefront-host';
+import { readModelConfig } from './parallel-sdlc-teams/storefront-host-contract';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const actorWebRoot = path.resolve(currentDir, '..');
@@ -129,11 +131,23 @@ function createMeshPongWebSocketHelperPlugin(): Plugin {
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  // loadEnv gives exported shell values precedence over .env.local for the same key.
+  const local = loadEnv(mode, actorWebRoot, ['ACTOR_WEB_LOCAL_', 'SDLC_MODEL']);
+  const shared = readModelConfig({
+    ACTOR_WEB_LOCAL_BASE_URL: local.ACTOR_WEB_LOCAL_BASE_URL,
+    ACTOR_WEB_LOCAL_MODEL: local.ACTOR_WEB_LOCAL_MODEL,
+  });
   return {
     root: currentDir,
     envDir: actorWebRoot,
-    plugins: [clientTracePlugin(), createMeshPongWebSocketHelperPlugin()],
+    // Only validated, nonsecret endpoint and model fields enter the Mesh Pong bundle.
+    define: { __MESH_LOCAL_PROFILE__: JSON.stringify(shared ?? null) },
+    plugins: [
+      storefrontReviewPlugin(readModelConfig(local)),
+      clientTracePlugin(),
+      createMeshPongWebSocketHelperPlugin(),
+    ],
     resolve: {
       alias: [
         {
@@ -161,6 +175,10 @@ export default defineConfig(() => {
         {
           find: '@actor-web/runtime',
           replacement: path.resolve(actorWebRoot, 'packages/actor-core-runtime/src/index.ts'),
+        },
+        {
+          find: '@actor-web/agent/runner',
+          replacement: path.resolve(actorWebRoot, 'packages/actor-agent/src/runner.ts'),
         },
         {
           find: '@actor-web/agent',

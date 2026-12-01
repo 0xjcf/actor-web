@@ -25,7 +25,16 @@ export type Version = { id: string; revision: number };
 export type PinnedDefinition = Definition & Version;
 export type Roster = Record<Role, Version>;
 export type Task = { id: string; revision: number; request: string; expectedLabel: string };
-export type Assignment = { task: Task; team: Record<Role, PinnedDefinition> };
+export type ReleaseTicket = {
+  scenario: 'storefront';
+  id: 'checkout' | 'profile';
+  revision: number;
+  request: string;
+  acceptance: string;
+  expectedLabel?: never;
+};
+export type WorkItem = Task | ReleaseTicket;
+export type Assignment = { task: WorkItem; team: Record<Role, PinnedDefinition> };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -98,7 +107,7 @@ export class DefinitionRegistry {
     return ok(id);
   }
 
-  pin(task: Task, roster: Roster): Result<Assignment> {
+  pin(task: WorkItem, roster: Roster): Result<Assignment> {
     if (
       !task ||
       typeof task.id !== 'string' ||
@@ -107,8 +116,12 @@ export class DefinitionRegistry {
       task.revision < 1 ||
       typeof task.request !== 'string' ||
       !task.request.trim() ||
-      typeof task.expectedLabel !== 'string' ||
-      !task.expectedLabel.trim()
+      ('scenario' in task
+        ? task.scenario !== 'storefront' ||
+          !['checkout', 'profile'].includes(task.id) ||
+          typeof task.acceptance !== 'string' ||
+          !task.acceptance.trim()
+        : typeof task.expectedLabel !== 'string' || !task.expectedLabel.trim())
     )
       return refuse('INVALID_TASK');
 
@@ -137,9 +150,19 @@ export class DefinitionRegistry {
   }
 }
 
-export function registerDefaults(registry: DefinitionRegistry): Roster {
+export function registerDefaults(
+  registry: DefinitionRegistry,
+  instructions?: Record<Role, string>
+): Roster {
   const register = (role: Role, id: string, instruction: string) =>
-    expectOk(registry.register({ id, role, instruction, evidenceGrants: defaultGrants[role] }));
+    expectOk(
+      registry.register({
+        id,
+        role,
+        instruction: instructions?.[role] ?? instruction,
+        evidenceGrants: defaultGrants[role],
+      })
+    );
   return {
     plan: register('plan', 'planner', 'Plan the label change from the approved requirement.'),
     build: register('build', 'builder', 'Produce only the candidate label from the plan.'),

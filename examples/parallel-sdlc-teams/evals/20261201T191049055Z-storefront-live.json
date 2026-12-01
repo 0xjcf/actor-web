@@ -1,0 +1,431 @@
+{
+  "started": "2026-12-01T19:10:49.055Z",
+  "model": "qwen3-coder:30b",
+  "promptRevision": 2,
+  "provider": "loopback Ollama, cached model; no retries",
+  "cases": [
+    {
+      "label": "full",
+      "lanes": [
+        {
+          "task": "checkout",
+          "state": "Complete",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "double-click: Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1.\nlost-confirmation-retry: First confirmation dropped; client retries with new request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            },
+            {
+              "role": "review",
+              "state": "completed",
+              "output": "qwen3-coder:30b · c4918529-9f51-47eb-b83d-c9bc34533fc3 · 1727 ms · approve: Both triggering conditions in the acceptance criteria are satisfied. The 'double-click' check shows duplicate submissions returning the same order ID and maintaining one stored order. The 'lost-confirmation-retry' check shows retrying after dropped confirmation also returns the original order ID with one stored order, demonstrating the requested behavior. [double-click, lost-confirmation-retry]"
+            },
+            {
+              "role": "document",
+              "state": "completed",
+              "output": "Prevent duplicate orders when a customer retries checkout after losing confirmation. Verified by double-click, lost-confirmation-retry."
+            }
+          ]
+        },
+        {
+          "task": "profile",
+          "state": "Complete",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"profile\",\"revision\":2,\"ignoreOlderResponses\":true}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "out-of-order-save: Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            },
+            {
+              "role": "review",
+              "state": "completed",
+              "output": "qwen3-coder:30b · cc0eab69-8dd3-425f-86ad-463ef39c2028 · 1465 ms · approve: The observation for check 'out-of-order-save' demonstrates the correct behavior: when save responses arrive out of order (response 2 delivered before response 1), the final screen retains the newer name 'Alex Rivera' and saved status as required. [out-of-order-save]"
+            },
+            {
+              "role": "document",
+              "state": "completed",
+              "output": "Keep a delayed save response from reverting a newer profile edit. Verified by out-of-order-save."
+            }
+          ]
+        }
+      ],
+      "reviewRequests": [
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "ee8db7a1-317c-445b-87ab-b2df93ccbaf8-candidate",
+          "taskRequest": "Prevent duplicate orders when a customer retries checkout after losing confirmation. After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order.",
+          "instruction": "Judge the tested candidate against the ticket using only the supplied evidence.",
+          "checks": [
+            {
+              "id": "double-click",
+              "observations": "Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            },
+            {
+              "id": "lost-confirmation-retry",
+              "observations": "First confirmation dropped; client retries with new request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            }
+          ],
+          "candidate": "{\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "8a19a1e8-bb3c-465b-af60-e85ccfc832ee-candidate",
+          "taskRequest": "Keep a delayed save response from reverting a newer profile edit. With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status.",
+          "instruction": "Advise from the check record alone; do not read the candidate artifact.",
+          "checks": [
+            {
+              "id": "out-of-order-save",
+              "observations": "Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            }
+          ]
+        }
+      ],
+      "trace": [
+        {
+          "phase": "dispatch",
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "ee8db7a1-317c-445b-87ab-b2df93ccbaf8-candidate",
+          "model": "qwen3-coder:30b",
+          "promptRevision": 2,
+          "callId": "c4918529-9f51-47eb-b83d-c9bc34533fc3",
+          "checkIds": [
+            "double-click",
+            "lost-confirmation-retry"
+          ]
+        },
+        {
+          "phase": "settled",
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "ee8db7a1-317c-445b-87ab-b2df93ccbaf8-candidate",
+          "model": "qwen3-coder:30b",
+          "callId": "c4918529-9f51-47eb-b83d-c9bc34533fc3",
+          "elapsedMs": 1727,
+          "validation": "passed",
+          "decision": "approve",
+          "citations": [
+            "double-click",
+            "lost-confirmation-retry"
+          ]
+        },
+        {
+          "phase": "dispatch",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "8a19a1e8-bb3c-465b-af60-e85ccfc832ee-candidate",
+          "model": "qwen3-coder:30b",
+          "promptRevision": 2,
+          "callId": "cc0eab69-8dd3-425f-86ad-463ef39c2028",
+          "checkIds": [
+            "out-of-order-save"
+          ]
+        },
+        {
+          "phase": "settled",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "8a19a1e8-bb3c-465b-af60-e85ccfc832ee-candidate",
+          "model": "qwen3-coder:30b",
+          "callId": "cc0eab69-8dd3-425f-86ad-463ef39c2028",
+          "elapsedMs": 1465,
+          "validation": "passed",
+          "decision": "approve",
+          "citations": [
+            "out-of-order-save"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "broken",
+      "lanes": [
+        {
+          "task": "checkout",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"checkout\",\"revision\":1,\"deduplicateBy\":\"request\"}"
+            },
+            {
+              "role": "test",
+              "state": "refused",
+              "output": "CHECK_FAILED · double-click: Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1.\nlost-confirmation-retry: First confirmation dropped; client retries with new request ID. Server order IDs: order-1, order-2. Stored orders: 2."
+            },
+            {
+              "role": "review",
+              "state": "skipped",
+              "output": ""
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "output": ""
+            }
+          ]
+        },
+        {
+          "task": "profile",
+          "state": "Complete",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"profile\",\"revision\":2,\"ignoreOlderResponses\":true}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "out-of-order-save: Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            },
+            {
+              "role": "review",
+              "state": "completed",
+              "output": "qwen3-coder:30b · e23dfe0c-15c1-4f36-b2cd-9b6214d40562 · 1452 ms · approve: The observation demonstrates the correct behavior where the final screen retains the newer name 'Alex Rivera' and saved status, even when responses are received out of order. This satisfies the requirement to keep a delayed save response from reverting a newer profile edit. [out-of-order-save]"
+            },
+            {
+              "role": "document",
+              "state": "completed",
+              "output": "Keep a delayed save response from reverting a newer profile edit. Verified by out-of-order-save."
+            }
+          ]
+        }
+      ],
+      "reviewRequests": [
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "ba78c6e5-8f6b-4270-b693-08c03f0b6ab0-candidate",
+          "taskRequest": "Keep a delayed save response from reverting a newer profile edit. With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status.",
+          "instruction": "Advise from the check record alone; do not read the candidate artifact.",
+          "checks": [
+            {
+              "id": "out-of-order-save",
+              "observations": "Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            }
+          ]
+        }
+      ],
+      "trace": [
+        {
+          "phase": "dispatch",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "ba78c6e5-8f6b-4270-b693-08c03f0b6ab0-candidate",
+          "model": "qwen3-coder:30b",
+          "promptRevision": 2,
+          "callId": "e23dfe0c-15c1-4f36-b2cd-9b6214d40562",
+          "checkIds": [
+            "out-of-order-save"
+          ]
+        },
+        {
+          "phase": "settled",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "ba78c6e5-8f6b-4270-b693-08c03f0b6ab0-candidate",
+          "model": "qwen3-coder:30b",
+          "callId": "e23dfe0c-15c1-4f36-b2cd-9b6214d40562",
+          "elapsedMs": 1452,
+          "validation": "passed",
+          "decision": "approve",
+          "citations": [
+            "out-of-order-save"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "partial",
+      "lanes": [
+        {
+          "task": "checkout",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "double-click: Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            },
+            {
+              "role": "review",
+              "state": "refused",
+              "output": "REVIEW_COVERAGE_MISSING: Approval requires all expected check receipts and a citation to the decisive check. · qwen3-coder:30b · 5cc5767c-03ea-44a3-8cda-2968901550e5 · 1465 ms · model: approve: The observation for check 'double-click' demonstrates that when the same request ID is submitted twice, the server returns the same order ID (order-1) and only one order is stored, which satisfies the requirement to prevent duplicate orders and return the original order ID. [[\"double-click\"]]"
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "output": ""
+            }
+          ]
+        },
+        {
+          "task": "profile",
+          "state": "Complete",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"profile\",\"revision\":2,\"ignoreOlderResponses\":true}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "out-of-order-save: Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            },
+            {
+              "role": "review",
+              "state": "completed",
+              "output": "qwen3-coder:30b · 64323681-ff18-4f0c-b5d4-dc755200ed11 · 1620 ms · approve: The observation for check 'out-of-order-save' demonstrates the correct behavior: when save responses arrive out of order (response 2 delivered before response 1), the final screen retains the newer name 'Alex Rivera' and saved status as required by the acceptance criteria. [out-of-order-save]"
+            },
+            {
+              "role": "document",
+              "state": "completed",
+              "output": "Keep a delayed save response from reverting a newer profile edit. Verified by out-of-order-save."
+            }
+          ]
+        }
+      ],
+      "reviewRequests": [
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "0dfb2e78-d501-460c-9db0-b9f3a4730c86-candidate",
+          "taskRequest": "Prevent duplicate orders when a customer retries checkout after losing confirmation. After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order.",
+          "instruction": "Judge the tested candidate against the ticket using only the supplied evidence.",
+          "checks": [
+            {
+              "id": "double-click",
+              "observations": "Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            }
+          ],
+          "candidate": "{\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "785e03a7-3173-4d54-9e79-e80ea396872e-candidate",
+          "taskRequest": "Keep a delayed save response from reverting a newer profile edit. With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status.",
+          "instruction": "Advise from the check record alone; do not read the candidate artifact.",
+          "checks": [
+            {
+              "id": "out-of-order-save",
+              "observations": "Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            }
+          ]
+        }
+      ],
+      "trace": [
+        {
+          "phase": "dispatch",
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "0dfb2e78-d501-460c-9db0-b9f3a4730c86-candidate",
+          "model": "qwen3-coder:30b",
+          "promptRevision": 2,
+          "callId": "5cc5767c-03ea-44a3-8cda-2968901550e5",
+          "checkIds": [
+            "double-click"
+          ]
+        },
+        {
+          "phase": "settled",
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "0dfb2e78-d501-460c-9db0-b9f3a4730c86-candidate",
+          "model": "qwen3-coder:30b",
+          "callId": "5cc5767c-03ea-44a3-8cda-2968901550e5",
+          "elapsedMs": 1465,
+          "validation": "failed",
+          "code": "REVIEW_COVERAGE_MISSING",
+          "decision": "approve",
+          "suppliedCitations": [
+            "double-click"
+          ]
+        },
+        {
+          "phase": "dispatch",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "785e03a7-3173-4d54-9e79-e80ea396872e-candidate",
+          "model": "qwen3-coder:30b",
+          "promptRevision": 2,
+          "callId": "64323681-ff18-4f0c-b5d4-dc755200ed11",
+          "checkIds": [
+            "out-of-order-save"
+          ]
+        },
+        {
+          "phase": "settled",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "785e03a7-3173-4d54-9e79-e80ea396872e-candidate",
+          "model": "qwen3-coder:30b",
+          "callId": "64323681-ff18-4f0c-b5d4-dc755200ed11",
+          "elapsedMs": 1620,
+          "validation": "passed",
+          "decision": "approve",
+          "citations": [
+            "out-of-order-save"
+          ]
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    }
+  ]
+}

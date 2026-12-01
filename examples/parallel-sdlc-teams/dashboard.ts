@@ -1,4 +1,4 @@
-import { DefinitionRegistry, type Role, roles, type Task } from './definitions.js';
+import { DefinitionRegistry, type Role, roles, type WorkItem } from './definitions.js';
 import {
   allocateDemoTeams,
   checkout,
@@ -7,6 +7,8 @@ import {
   runDemoTeams,
 } from './scenario.js';
 import { describeFact } from './stages.js';
+import { releaseInstructions, tickets } from './storefront.js';
+import { requestLocalReview } from './storefront-client.js';
 import { type StageProgress, startTeams } from './teams.js';
 
 function required<T extends Element>(selector: string, root: ParentNode = document): T {
@@ -16,6 +18,9 @@ function required<T extends Element>(selector: string, root: ParentNode = docume
 }
 
 const teamGrid = required<HTMLElement>('#team-grid');
+const scenario = required<HTMLSelectElement>('#scenario');
+const isLive = () => scenario.value !== 'offline';
+const currentTasks = () => (isLive() ? tickets : ([checkout, profile] as const));
 const publishButton = required<HTMLButtonElement>('#publish-definitions');
 const allocateButton = required<HTMLButtonElement>('#allocate-teams');
 const runButton = required<HTMLButtonElement>('#run-demo');
@@ -39,18 +44,22 @@ const stateLabels = {
   running: 'Running',
   completed: 'Complete',
   refused: 'Stopped',
+  held: 'Held for evidence',
   skipped: 'Skipped',
   idle: 'Not assigned',
 };
 type State = keyof typeof stateLabels;
 
-function makeLane(task: Task, title: string) {
+function makeLane(task: WorkItem, title: string) {
   const fragment = teamTemplate.content.cloneNode(true) as DocumentFragment;
   const lane = required<HTMLElement>('.team-lane', fragment);
   lane.dataset.task = task.id;
   required('h2', lane).textContent = title;
   required('.task-version', lane).textContent = `${task.id}@${task.revision}`;
-  required('.task-request', lane).textContent = `${task.request} Target: “${task.expectedLabel}”`;
+  required('.task-request', lane).textContent =
+    'scenario' in task
+      ? `${task.request} ${task.acceptance}`
+      : `${task.request} Target: “${task.expectedLabel}”`;
   const state = required<HTMLElement>('.team-state', lane);
   const address = required<HTMLElement>('.team-address', lane);
   const list = required('.stage-list', lane);
@@ -68,10 +77,18 @@ function makeLane(task: Task, title: string) {
   return { state, address, stages };
 }
 
-const lanes = new Map<string, ReturnType<typeof makeLane>>([
-  [checkout.id, makeLane(checkout, 'Checkout')],
-  [profile.id, makeLane(profile, 'Profile')],
-]);
+const lanes = new Map<string, ReturnType<typeof makeLane>>();
+function showScenario() {
+  lanes.clear();
+  teamGrid.replaceChildren();
+  for (const task of currentTasks())
+    lanes.set(task.id, makeLane(task, task.id === 'checkout' ? 'Checkout' : 'Profile'));
+  required('#scenario-note').textContent = isLive()
+    ? 'Only Review uses your configured local model. Plan, Build, Test and Document are deterministic. Test receipts and the model’s citations appear in each lane.'
+    : 'Offline fixture: Review is scripted.';
+  runStatus.textContent = 'Start by publishing definitions.';
+  resetLanes();
+}
 
 function setLane(lane: ReturnType<typeof makeLane>, state: State) {
   lane.state.dataset.state = state;
@@ -132,7 +149,12 @@ function showDefinitions() {
     const summary = document.createElement('summary');
     summary.textContent = label;
     details.append(summary);
-    const mode = definition.role === 'review' ? 'Scripted advisory fixture' : 'Deterministic code';
+    const mode =
+      definition.role === 'review'
+        ? isLive()
+          ? 'Local model review'
+          : 'Scripted advisory fixture'
+        : 'Deterministic code';
     for (const text of [
       `${roleLabels[definition.role]} · ${mode}`,
       definition.instruction,
@@ -149,11 +171,12 @@ function showDefinitions() {
 }
 
 function syncControls() {
+  scenario.disabled = busy || state.phase !== 'empty';
   publishButton.disabled = busy || state.phase !== 'empty';
   allocateButton.disabled = busy || state.phase !== 'published';
   runButton.disabled = busy || state.phase !== 'allocated';
   resetButton.disabled = busy || state.phase === 'empty';
-  failureOption.disabled = busy || state.phase !== 'allocated';
+  failureOption.disabled = busy || state.phase !== 'allocated' || scenario.value === 'partial';
 }
 
 async function handle(action: () => void | Promise<void>) {
@@ -173,7 +196,10 @@ async function handle(action: () => void | Promise<void>) {
 
 function publish() {
   if (state.phase !== 'empty') return;
-  state = { phase: 'published', rosters: publishDemoDefinitions(registry) };
+  state = {
+    phase: 'published',
+    rosters: publishDemoDefinitions(registry, isLive() ? releaseInstructions : undefined),
+  };
   showDefinitions();
   registryStatus.textContent =
     'Both reviewer revisions are available. Publishing starts no actors.';
@@ -186,6 +212,9 @@ async function allocate() {
   const currentRegistry = registry;
   const app = await startTeams({
     registry,
+    storefront: isLive()
+      ? { review: requestLocalReview, onlyDoubleClick: scenario.value === 'partial' }
+      : undefined,
     // Presentation pacing only; every stage still runs in its own actor.
     paceStage: (_, task) =>
       new Promise((resolve) => setTimeout(resolve, task.taskId === checkout.id ? 330 : 470)),
@@ -194,7 +223,7 @@ async function allocate() {
     },
   });
   try {
-    const teams = await allocateDemoTeams(app, rosters);
+    const teams = await allocateDemoTeams(app, rosters, currentTasks());
     for (const {
       address,
       assignment: { task, team },
@@ -271,7 +300,9 @@ async function run() {
       if (!lane) continue;
       const succeeded = result.status === 'fulfilled' && result.value.ok;
       if (succeeded) completed += 1;
-      setLane(lane, succeeded ? 'completed' : 'refused');
+      const held =
+        result.status === 'fulfilled' && !result.value.ok && result.value.reason === 'REVIEW_HELD';
+      setLane(lane, succeeded ? 'completed' : held ? 'held' : 'refused');
       const addressLabel = result.status === 'fulfilled' ? 'Ended local team' : 'Team address';
       lane.address.textContent = `${addressLabel}: ${address}`;
       for (const row of lane.stages.values()) {
@@ -307,12 +338,12 @@ async function reset() {
   definitionList.replaceChildren();
   resetLanes();
   registryStatus.textContent = 'No definitions published.';
-  runStatus.textContent =
-    'Start by publishing definitions. No provider, credentials, or workspace needed.';
+  runStatus.textContent = 'Start by publishing definitions.';
 }
 
-resetLanes();
+showScenario();
 syncControls();
+scenario.addEventListener('change', showScenario);
 publishButton.addEventListener('click', () => void handle(publish));
 allocateButton.addEventListener('click', () => void handle(allocate));
 runButton.addEventListener('click', () => void handle(run));

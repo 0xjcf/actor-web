@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { Address } from '@actor-web/runtime';
+import { Address, ask } from '@actor-web/runtime';
 import { expect, test, vi } from 'vitest';
 import {
   DefinitionRegistry,
@@ -311,7 +311,8 @@ test('a projection that throws and mutates its copy cannot change the team outco
   const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
   const app = await startTeams({
     observeStage: (event) => {
-      if (event.status !== 'completed' || event.fact.kind !== 'build') return;
+      if (event.status !== 'completed' || event.fact.kind !== 'build' || !('label' in event.fact))
+        return;
       event.fact.label = 'Wrong observation';
       throw new Error('projection failed');
     },
@@ -349,7 +350,7 @@ test('a throwing Review spawn checkpoint still closes the session without doing 
         },
       }
     );
-    await expect(sessions.run('review', work)).rejects.toBe(failure);
+    await expect(sessions.forTurn(ask).run('review', work)).rejects.toBe(failure);
     expect(work).not.toHaveBeenCalled();
     expect((await app.system.listActors()).sort()).toEqual(baseline);
   } finally {

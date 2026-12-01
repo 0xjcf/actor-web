@@ -1,4 +1,11 @@
-import { type DefinitionRegistry, expectOk, registerDefaults, type Task } from './definitions.js';
+import {
+  type DefinitionRegistry,
+  expectOk,
+  type Role,
+  registerDefaults,
+  type Task,
+  type WorkItem,
+} from './definitions.js';
 import type { AllocatedTeam, startTeams } from './teams.js';
 
 export const checkout = {
@@ -17,8 +24,11 @@ export const profile = {
 
 type TeamsHost = Awaited<ReturnType<typeof startTeams>>;
 
-export function publishDemoDefinitions(registry: DefinitionRegistry) {
-  const roster = registerDefaults(registry);
+export function publishDemoDefinitions(
+  registry: DefinitionRegistry,
+  instructions?: Record<Role, string>
+) {
+  const roster = registerDefaults(registry, instructions);
   const review = expectOk(
     registry.revise(roster.review, {
       instruction: 'Advise from the check record alone; do not read the candidate artifact.',
@@ -30,10 +40,11 @@ export function publishDemoDefinitions(registry: DefinitionRegistry) {
 
 export async function allocateDemoTeams(
   app: TeamsHost,
-  rosters: ReturnType<typeof publishDemoDefinitions>
+  rosters: ReturnType<typeof publishDemoDefinitions>,
+  tasks: readonly [WorkItem, WorkItem] = [checkout, profile]
 ) {
-  const checkoutTeam = expectOk(await app.allocateTeam(checkout, rosters.checkout));
-  const profileTeam = expectOk(await app.allocateTeam(profile, rosters.profile));
+  const checkoutTeam = expectOk(await app.allocateTeam(tasks[0], rosters.checkout));
+  const profileTeam = expectOk(await app.allocateTeam(tasks[1], rosters.profile));
 
   // Neither pinned team changes; only future assignments are affected.
   expectOk(app.registry.retire(rosters.profile.review.id));

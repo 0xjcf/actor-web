@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { parse } from '@actor-web/runtime';
+import { ask, parse } from '@actor-web/runtime';
 import { createActorReadModelSource } from '@actor-web/runtime/browser';
 import { expect, test, vi } from 'vitest';
 import { matchesCandidateBytes, reviewHandoff } from './check-protocol.js';
@@ -166,7 +166,7 @@ test('a failed attempt checkpoint releases the check owner before returning the 
     const candidate = buildLabel(planLabel(checkout), 'candidate', false);
     const failure = new Error('Could not save attempt');
     await expect(
-      openAttempt(app.system, sessions, id, checkout, candidate, local, () => {
+      openAttempt(app.system, sessions.forTurn(ask), id, checkout, candidate, local, () => {
         throw failure;
       })
     ).rejects.toBe(failure);

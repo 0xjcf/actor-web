@@ -1,7 +1,7 @@
 import type { ActorSystem, TypedActorAddress } from '@actor-web/runtime';
 import { type ExecuteCheck, pinCandidate } from './check-protocol.js';
 import { ok, type Result, refuse, type Task } from './definitions.js';
-import type { StageSession, stageSessions } from './stage-sessions.js';
+import type { StageSession, StageTurn } from './stage-sessions.js';
 import type { Candidate } from './stages.js';
 import { type CheckBinding, type TaskCheckCommand, taskCheckBehavior } from './task-check.js';
 
@@ -26,7 +26,7 @@ export function validTarget(target: CheckTarget): boolean {
 
 export async function openAttempt(
   system: ActorSystem,
-  sessions: ReturnType<typeof stageSessions>,
+  sessions: StageTurn,
   teamId: string,
   task: Task,
   candidate: Candidate,
@@ -48,7 +48,7 @@ export async function openAttempt(
   });
   let retained = false;
   try {
-    const decision = await owner.ask({ type: 'DISPATCH_CHECK' });
+    const decision = await sessions.ask(owner, { type: 'DISPATCH_CHECK' });
     if (!('value' in decision) || decision.value !== 'awaitingReceipt') {
       return refuse('CHECK_NOT_DISPATCHED');
     }

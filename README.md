@@ -105,6 +105,48 @@ messages and a single model call through tool grants, business gates, evaluation
 and recovery. Run `pnpm examples:dev:local` to open the
 [local gallery](http://127.0.0.1:4173/).
 
+### Storefront release review
+
+<!-- Storefront Vite review route, model settings, limits, and host trace from examples/parallel-sdlc-teams/storefront-host*.ts. -->
+
+Local generation defaults to **oMLX → Splash → Inkling 2 Mini**. On Apple
+Silicon, follow the [oMLX Splash setup](https://github.com/jundot/omlx/blob/main/docs/Splash.md)
+with oMLX 0.8.4+, Splash 1.7.3+, `mlx-community/Inkling-2-Mini-4bit` and
+the matching `incoai/Inkling-2-Mini-DFlash2` draft. Enable Splash for the
+target, not the draft. Bind oMLX to `127.0.0.1`; verify `curl
+http://127.0.0.1:8000/v1/models` lists `Inkling-2-Mini-4bit`. Warm the
+model with a short chat before timed examples: the first load can exceed
+the review deadline. Check the oMLX server log for “through Splash”.
+
+Run `pnpm examples:dev:local`, open the
+[team dashboard](http://127.0.0.1:4173/parallel-sdlc-teams/) and select
+**Storefront release review · local model**, then Publish → Allocate → Run.
+No cloud key is required. If your loopback port or served ID differs, set
+`ACTOR_WEB_LOCAL_BASE_URL` and `ACTOR_WEB_LOCAL_MODEL` in the root `.env.local`
+or shell, and restart Vite. Exported values override the same keys in the file.
+Remove an old `SDLC_MODEL_BASE_URL` / `SDLC_MODEL` pair to use the shared profile:
+both together are still supported as an explicit storefront-only override.
+
+The [Mesh Pong planner](./examples/mesh-pong/README.md#recommended-local-benchmark-path)
+and `pnpm examples:analyst:local`, `examples:gated-chain:local`,
+`examples:policy-retrieval:local`, and `examples:investigation:local` use the
+same local generation defaults. Offline demos, explicit hosted `:live` commands,
+and embedding models are separate. Configure OpenCode independently if you use it.
+
+The Vite-only `POST /__sdlc/review` route accepts same-origin loopback JSON. It
+has no credentials, redirects, tools, retries, or remote fallback. Each
+accepted review has at most one provider call, 768 output tokens, and a
+25-second provider deadline. Profile sends test receipts, not the candidate
+artifact. No release note is produced from a failed review.
+
+To count **attempted provider calls**, including timeouts, network failures,
+and malformed output, count the Vite terminal lines beginning
+`[sdlc:review] dispatch ` for that run's candidate IDs. Each line has a unique
+`callId`; a corresponding `settled` line reports host validation. An
+HTTP failure may still have a `callId`, and can include a rejected model
+verdict separately from the host decision. Rejected requests that never
+contact the provider have no `callId` and no dispatch line.
+
 ## 📖 Current Runtime Docs
 
 - [API reference](./docs/API.md) documents the public runtime surface, including the runtime gateway API.

@@ -1,0 +1,590 @@
+{
+  "started": "2026-12-01T19:51:30.554Z",
+  "finished": "2026-12-01T19:52:59.537Z",
+  "model": "Inkling-2-Mini-4bit",
+  "provider": "loopback oMLX 0.8.4; Splash 1.7.4; no retries",
+  "engineEvidence": "oMLX server.log: Serving Inkling-2-Mini-4bit through Splash 1.7.4 (service-level confirmation, not a per-call engine ID).",
+  "promptRevision": 2,
+  "cases": [
+    {
+      "label": "full",
+      "lanes": [
+        {
+          "task": "checkout",
+          "state": "Held for evidence",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "definition": "Pinned: planner@1",
+              "grants": "Evidence grants: read_target",
+              "session": "Ended local session: actor://sdlc/97e7a37d-1178-423b-b7de-acc92b6c9379-plan",
+              "output": "After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "definition": "Pinned: builder@1",
+              "grants": "Evidence grants: read_plan",
+              "session": "Ended local session: actor://sdlc/97e7a37d-1178-423b-b7de-acc92b6c9379-build",
+              "output": "Candidate: {\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "definition": "Pinned: tester@1",
+              "grants": "Evidence grants: read_candidate, read_target",
+              "session": "Ended local session: actor://sdlc/97e7a37d-1178-423b-b7de-acc92b6c9379-test",
+              "output": "double-click: Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1.\nlost-confirmation-retry: First confirmation dropped; client retries with new request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            },
+            {
+              "role": "review",
+              "state": "completed",
+              "definition": "Pinned: reviewer@1",
+              "grants": "Evidence grants: read_candidate, read_test",
+              "session": "Ended local session: actor://sdlc/97e7a37d-1178-423b-b7de-acc92b6c9379-review",
+              "output": "Inkling-2-Mini-4bit · ce9692dd-f510-458c-b826-59c3cdd0ecaa · 22355 ms · hold: Neither check exercises the required trigger: lost confirmation followed by retry of the same submission. double-click uses the same request ID but never drops a confirmation, while lost-confirmation-retry drops the confirmation but retries with a new request ID (a different submission). Need a check where the confirmation is lost and the same request ID is retried, returning the original order ID with exactly one stored order. [double-click, lost-confirmation-retry]"
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "definition": "Pinned: documenter@1",
+              "grants": "Evidence grants: read_candidate, read_review",
+              "session": "",
+              "output": ""
+            }
+          ]
+        },
+        {
+          "task": "profile",
+          "state": "Complete",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "definition": "Pinned: planner@1",
+              "grants": "Evidence grants: read_target",
+              "session": "Ended local session: actor://sdlc/8a224b19-938e-427d-8888-54e898a3b671-plan",
+              "output": "With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "definition": "Pinned: builder@1",
+              "grants": "Evidence grants: read_plan",
+              "session": "Ended local session: actor://sdlc/8a224b19-938e-427d-8888-54e898a3b671-build",
+              "output": "Candidate: {\"feature\":\"profile\",\"revision\":2,\"ignoreOlderResponses\":true}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "definition": "Pinned: tester@1",
+              "grants": "Evidence grants: read_candidate, read_target",
+              "session": "Ended local session: actor://sdlc/8a224b19-938e-427d-8888-54e898a3b671-test",
+              "output": "out-of-order-save: Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            },
+            {
+              "role": "review",
+              "state": "completed",
+              "definition": "Pinned: reviewer@2",
+              "grants": "Evidence grants: read_test",
+              "session": "Ended local session: actor://sdlc/8a224b19-938e-427d-8888-54e898a3b671-review",
+              "output": "Inkling-2-Mini-4bit · 3a1eff84-4c27-4fef-9ed3-bc980c66bf20 · 11837 ms · approve: The check exercises two in-flight saves with the newer acknowledgment (request 2, Alex Rivera) delivered first, and the final screen retains the newer name and saved status. [out-of-order-save]"
+            },
+            {
+              "role": "document",
+              "state": "completed",
+              "definition": "Pinned: documenter@1",
+              "grants": "Evidence grants: read_candidate, read_review",
+              "session": "Ended local session: actor://sdlc/8a224b19-938e-427d-8888-54e898a3b671-document",
+              "output": "Keep a delayed save response from reverting a newer profile edit. Verified by out-of-order-save."
+            }
+          ]
+        }
+      ],
+      "reviewRequests": [
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "97e7a37d-1178-423b-b7de-acc92b6c9379-candidate",
+          "taskRequest": "Prevent duplicate orders when a customer retries checkout after losing confirmation. After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order.",
+          "instruction": "Judge the tested candidate against the ticket using only the supplied evidence.",
+          "checks": [
+            {
+              "id": "double-click",
+              "observations": "Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            },
+            {
+              "id": "lost-confirmation-retry",
+              "observations": "First confirmation dropped; client retries with new request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            }
+          ],
+          "candidate": "{\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "8a224b19-938e-427d-8888-54e898a3b671-candidate",
+          "taskRequest": "Keep a delayed save response from reverting a newer profile edit. With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status.",
+          "instruction": "Advise from the check record alone; do not read the candidate artifact.",
+          "checks": [
+            {
+              "id": "out-of-order-save",
+              "observations": "Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            }
+          ]
+        }
+      ],
+      "reviewResponses": [
+        {
+          "httpStatus": 200,
+          "body": {
+            "model": "Inkling-2-Mini-4bit",
+            "callId": "ce9692dd-f510-458c-b826-59c3cdd0ecaa",
+            "elapsedMs": 22355,
+            "taskId": "checkout",
+            "taskRevision": 4,
+            "candidateId": "97e7a37d-1178-423b-b7de-acc92b6c9379-candidate",
+            "decision": "hold",
+            "reason": "Neither check exercises the required trigger: lost confirmation followed by retry of the same submission. double-click uses the same request ID but never drops a confirmation, while lost-confirmation-retry drops the confirmation but retries with a new request ID (a different submission). Need a check where the confirmation is lost and the same request ID is retried, returning the original order ID with exactly one stored order.",
+            "citations": ["double-click", "lost-confirmation-retry"]
+          }
+        },
+        {
+          "httpStatus": 200,
+          "body": {
+            "model": "Inkling-2-Mini-4bit",
+            "callId": "3a1eff84-4c27-4fef-9ed3-bc980c66bf20",
+            "elapsedMs": 11837,
+            "taskId": "profile",
+            "taskRevision": 2,
+            "candidateId": "8a224b19-938e-427d-8888-54e898a3b671-candidate",
+            "decision": "approve",
+            "reason": "The check exercises two in-flight saves with the newer acknowledgment (request 2, Alex Rivera) delivered first, and the final screen retains the newer name and saved status.",
+            "citations": ["out-of-order-save"]
+          }
+        }
+      ],
+      "trace": [
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "97e7a37d-1178-423b-b7de-acc92b6c9379-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "promptRevision": 2,
+          "callId": "ce9692dd-f510-458c-b826-59c3cdd0ecaa",
+          "checkIds": ["double-click", "lost-confirmation-retry"],
+          "phase": "dispatch"
+        },
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "97e7a37d-1178-423b-b7de-acc92b6c9379-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "callId": "ce9692dd-f510-458c-b826-59c3cdd0ecaa",
+          "elapsedMs": 22355,
+          "validation": "passed",
+          "decision": "hold",
+          "citations": ["double-click", "lost-confirmation-retry"],
+          "phase": "settled"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "8a224b19-938e-427d-8888-54e898a3b671-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "promptRevision": 2,
+          "callId": "3a1eff84-4c27-4fef-9ed3-bc980c66bf20",
+          "checkIds": ["out-of-order-save"],
+          "phase": "dispatch"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "8a224b19-938e-427d-8888-54e898a3b671-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "callId": "3a1eff84-4c27-4fef-9ed3-bc980c66bf20",
+          "elapsedMs": 11837,
+          "validation": "passed",
+          "decision": "approve",
+          "citations": ["out-of-order-save"],
+          "phase": "settled"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "label": "broken",
+      "lanes": [
+        {
+          "task": "checkout",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "definition": "Pinned: planner@1",
+              "grants": "Evidence grants: read_target",
+              "session": "Ended local session: actor://sdlc/29c71e7d-1c36-4b77-a181-f47b24d64313-plan",
+              "output": "After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "definition": "Pinned: builder@1",
+              "grants": "Evidence grants: read_plan",
+              "session": "Ended local session: actor://sdlc/29c71e7d-1c36-4b77-a181-f47b24d64313-build",
+              "output": "Candidate: {\"feature\":\"checkout\",\"revision\":1,\"deduplicateBy\":\"request\"}"
+            },
+            {
+              "role": "test",
+              "state": "refused",
+              "definition": "Pinned: tester@1",
+              "grants": "Evidence grants: read_candidate, read_target",
+              "session": "Ended local session: actor://sdlc/29c71e7d-1c36-4b77-a181-f47b24d64313-test",
+              "output": "CHECK_FAILED · double-click: Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1.\nlost-confirmation-retry: First confirmation dropped; client retries with new request ID. Server order IDs: order-1, order-2. Stored orders: 2."
+            },
+            {
+              "role": "review",
+              "state": "skipped",
+              "definition": "Pinned: reviewer@1",
+              "grants": "Evidence grants: read_candidate, read_test",
+              "session": "",
+              "output": ""
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "definition": "Pinned: documenter@1",
+              "grants": "Evidence grants: read_candidate, read_review",
+              "session": "",
+              "output": ""
+            }
+          ]
+        },
+        {
+          "task": "profile",
+          "state": "Complete",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "definition": "Pinned: planner@1",
+              "grants": "Evidence grants: read_target",
+              "session": "Ended local session: actor://sdlc/5f2407d9-030e-4815-a2af-a5a7d45eb8b1-plan",
+              "output": "With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "definition": "Pinned: builder@1",
+              "grants": "Evidence grants: read_plan",
+              "session": "Ended local session: actor://sdlc/5f2407d9-030e-4815-a2af-a5a7d45eb8b1-build",
+              "output": "Candidate: {\"feature\":\"profile\",\"revision\":2,\"ignoreOlderResponses\":true}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "definition": "Pinned: tester@1",
+              "grants": "Evidence grants: read_candidate, read_target",
+              "session": "Ended local session: actor://sdlc/5f2407d9-030e-4815-a2af-a5a7d45eb8b1-test",
+              "output": "out-of-order-save: Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            },
+            {
+              "role": "review",
+              "state": "completed",
+              "definition": "Pinned: reviewer@2",
+              "grants": "Evidence grants: read_test",
+              "session": "Ended local session: actor://sdlc/5f2407d9-030e-4815-a2af-a5a7d45eb8b1-review",
+              "output": "Inkling-2-Mini-4bit · 02b76bc2-6130-4948-a526-591d58c8709d · 11401 ms · approve: The out-of-order-save check exercises exactly the required trigger (two saves in flight, newer acknowledgment delivered first) and shows the required outcome (final screen retains the newer name \"Alex Rivera\" and saved status). [out-of-order-save]"
+            },
+            {
+              "role": "document",
+              "state": "completed",
+              "definition": "Pinned: documenter@1",
+              "grants": "Evidence grants: read_candidate, read_review",
+              "session": "Ended local session: actor://sdlc/5f2407d9-030e-4815-a2af-a5a7d45eb8b1-document",
+              "output": "Keep a delayed save response from reverting a newer profile edit. Verified by out-of-order-save."
+            }
+          ]
+        }
+      ],
+      "reviewRequests": [
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "5f2407d9-030e-4815-a2af-a5a7d45eb8b1-candidate",
+          "taskRequest": "Keep a delayed save response from reverting a newer profile edit. With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status.",
+          "instruction": "Advise from the check record alone; do not read the candidate artifact.",
+          "checks": [
+            {
+              "id": "out-of-order-save",
+              "observations": "Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            }
+          ]
+        }
+      ],
+      "reviewResponses": [
+        {
+          "httpStatus": 200,
+          "body": {
+            "model": "Inkling-2-Mini-4bit",
+            "callId": "02b76bc2-6130-4948-a526-591d58c8709d",
+            "elapsedMs": 11401,
+            "taskId": "profile",
+            "taskRevision": 2,
+            "candidateId": "5f2407d9-030e-4815-a2af-a5a7d45eb8b1-candidate",
+            "decision": "approve",
+            "reason": "The out-of-order-save check exercises exactly the required trigger (two saves in flight, newer acknowledgment delivered first) and shows the required outcome (final screen retains the newer name \"Alex Rivera\" and saved status).",
+            "citations": ["out-of-order-save"]
+          }
+        }
+      ],
+      "trace": [
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "5f2407d9-030e-4815-a2af-a5a7d45eb8b1-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "promptRevision": 2,
+          "callId": "02b76bc2-6130-4948-a526-591d58c8709d",
+          "checkIds": ["out-of-order-save"],
+          "phase": "dispatch"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "5f2407d9-030e-4815-a2af-a5a7d45eb8b1-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "callId": "02b76bc2-6130-4948-a526-591d58c8709d",
+          "elapsedMs": 11401,
+          "validation": "passed",
+          "decision": "approve",
+          "citations": ["out-of-order-save"],
+          "phase": "settled"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "label": "partial",
+      "lanes": [
+        {
+          "task": "checkout",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "definition": "Pinned: planner@1",
+              "grants": "Evidence grants: read_target",
+              "session": "Ended local session: actor://sdlc/2005d83f-ff75-4e24-a1b2-1b8cd8fbb33b-plan",
+              "output": "After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "definition": "Pinned: builder@1",
+              "grants": "Evidence grants: read_plan",
+              "session": "Ended local session: actor://sdlc/2005d83f-ff75-4e24-a1b2-1b8cd8fbb33b-build",
+              "output": "Candidate: {\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "definition": "Pinned: tester@1",
+              "grants": "Evidence grants: read_candidate, read_target",
+              "session": "Ended local session: actor://sdlc/2005d83f-ff75-4e24-a1b2-1b8cd8fbb33b-test",
+              "output": "double-click: Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            },
+            {
+              "role": "review",
+              "state": "refused",
+              "definition": "Pinned: reviewer@1",
+              "grants": "Evidence grants: read_candidate, read_test",
+              "session": "Ended local session: actor://sdlc/2005d83f-ff75-4e24-a1b2-1b8cd8fbb33b-review",
+              "output": "REVIEW_PROVIDER_RESPONSE_INVALID: The local model did not return a complete assistant message. · Inkling-2-Mini-4bit · 29860e28-0bc4-41d5-846e-60944454ca87 · 19520 ms"
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "definition": "Pinned: documenter@1",
+              "grants": "Evidence grants: read_candidate, read_review",
+              "session": "",
+              "output": ""
+            }
+          ]
+        },
+        {
+          "task": "profile",
+          "state": "Complete",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "definition": "Pinned: planner@1",
+              "grants": "Evidence grants: read_target",
+              "session": "Ended local session: actor://sdlc/ade0e1c8-bfae-4b12-879f-fb4c31341438-plan",
+              "output": "With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "definition": "Pinned: builder@1",
+              "grants": "Evidence grants: read_plan",
+              "session": "Ended local session: actor://sdlc/ade0e1c8-bfae-4b12-879f-fb4c31341438-build",
+              "output": "Candidate: {\"feature\":\"profile\",\"revision\":2,\"ignoreOlderResponses\":true}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "definition": "Pinned: tester@1",
+              "grants": "Evidence grants: read_candidate, read_target",
+              "session": "Ended local session: actor://sdlc/ade0e1c8-bfae-4b12-879f-fb4c31341438-test",
+              "output": "out-of-order-save: Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            },
+            {
+              "role": "review",
+              "state": "completed",
+              "definition": "Pinned: reviewer@2",
+              "grants": "Evidence grants: read_test",
+              "session": "Ended local session: actor://sdlc/ade0e1c8-bfae-4b12-879f-fb4c31341438-review",
+              "output": "Inkling-2-Mini-4bit · 7a7ea88d-6179-47a2-a083-6281beac80bd · 10926 ms · approve: The out-of-order-save check exercises two in-flight saves with the newer acknowledgment (request 2) delivered before request 1, and the final screen retains the newer name (Alex Rivera) with saved status. [out-of-order-save]"
+            },
+            {
+              "role": "document",
+              "state": "completed",
+              "definition": "Pinned: documenter@1",
+              "grants": "Evidence grants: read_candidate, read_review",
+              "session": "Ended local session: actor://sdlc/ade0e1c8-bfae-4b12-879f-fb4c31341438-document",
+              "output": "Keep a delayed save response from reverting a newer profile edit. Verified by out-of-order-save."
+            }
+          ]
+        }
+      ],
+      "reviewRequests": [
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "2005d83f-ff75-4e24-a1b2-1b8cd8fbb33b-candidate",
+          "taskRequest": "Prevent duplicate orders when a customer retries checkout after losing confirmation. After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order.",
+          "instruction": "Judge the tested candidate against the ticket using only the supplied evidence.",
+          "checks": [
+            {
+              "id": "double-click",
+              "observations": "Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            }
+          ],
+          "candidate": "{\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "ade0e1c8-bfae-4b12-879f-fb4c31341438-candidate",
+          "taskRequest": "Keep a delayed save response from reverting a newer profile edit. With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status.",
+          "instruction": "Advise from the check record alone; do not read the candidate artifact.",
+          "checks": [
+            {
+              "id": "out-of-order-save",
+              "observations": "Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            }
+          ]
+        }
+      ],
+      "reviewResponses": [
+        {
+          "httpStatus": 502,
+          "body": {
+            "error": {
+              "code": "REVIEW_PROVIDER_RESPONSE_INVALID",
+              "message": "The local model did not return a complete assistant message."
+            },
+            "model": "Inkling-2-Mini-4bit",
+            "callId": "29860e28-0bc4-41d5-846e-60944454ca87",
+            "elapsedMs": 19520
+          }
+        },
+        {
+          "httpStatus": 200,
+          "body": {
+            "model": "Inkling-2-Mini-4bit",
+            "callId": "7a7ea88d-6179-47a2-a083-6281beac80bd",
+            "elapsedMs": 10926,
+            "taskId": "profile",
+            "taskRevision": 2,
+            "candidateId": "ade0e1c8-bfae-4b12-879f-fb4c31341438-candidate",
+            "decision": "approve",
+            "reason": "The out-of-order-save check exercises two in-flight saves with the newer acknowledgment (request 2) delivered before request 1, and the final screen retains the newer name (Alex Rivera) with saved status.",
+            "citations": ["out-of-order-save"]
+          }
+        }
+      ],
+      "trace": [
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "2005d83f-ff75-4e24-a1b2-1b8cd8fbb33b-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "promptRevision": 2,
+          "callId": "29860e28-0bc4-41d5-846e-60944454ca87",
+          "checkIds": ["double-click"],
+          "phase": "dispatch"
+        },
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "2005d83f-ff75-4e24-a1b2-1b8cd8fbb33b-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "callId": "29860e28-0bc4-41d5-846e-60944454ca87",
+          "elapsedMs": 19520,
+          "validation": "failed",
+          "code": "REVIEW_PROVIDER_RESPONSE_INVALID",
+          "phase": "settled"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "ade0e1c8-bfae-4b12-879f-fb4c31341438-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "promptRevision": 2,
+          "callId": "7a7ea88d-6179-47a2-a083-6281beac80bd",
+          "checkIds": ["out-of-order-save"],
+          "phase": "dispatch"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "ade0e1c8-bfae-4b12-879f-fb4c31341438-candidate",
+          "model": "Inkling-2-Mini-4bit",
+          "callId": "7a7ea88d-6179-47a2-a083-6281beac80bd",
+          "elapsedMs": 10926,
+          "validation": "passed",
+          "decision": "approve",
+          "citations": ["out-of-order-save"],
+          "phase": "settled"
+        }
+      ],
+      "diagnostics": [
+        {
+          "at": "2026-12-01T19:52:46.052Z",
+          "tab": "partial",
+          "type": "error",
+          "message": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+          "location": {
+            "url": "http://127.0.0.1:4173/__sdlc/review",
+            "line": 0,
+            "column": 0,
+            "lineNumber": 0,
+            "columnNumber": 0
+          }
+        }
+      ]
+    }
+  ],
+  "acceptance": {
+    "fullEvidenceDocumented": false,
+    "brokenCheckoutSkippedInference": true,
+    "insufficientEvidenceModelHeld": false,
+    "insufficientEvidenceCheckoutNotDocumented": true
+  }
+}

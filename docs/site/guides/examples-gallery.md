@@ -101,8 +101,21 @@ definitions only, run `pnpm examples:logistics:prompt`; it makes no model call.
 
 ### 10. Parallel SDLC Teams
 
-Run `pnpm examples:parallel-teams --fail-checkout`. One lane stops at its failed
-check while the other finishes. Then follow the
+Open the [team dashboard](http://127.0.0.1:4173/parallel-sdlc-teams/) for the
+offline workflow or [configure a loopback model](https://github.com/0xjcf/actor-web/blob/HEAD/README.md#storefront-release-review)
+and select **Storefront release review**. Only Review calls the model. The
+[first Inkling run](https://github.com/0xjcf/actor-web/blob/HEAD/examples/parallel-sdlc-teams/evals/20261201T195130554Z-storefront-inkling.json)
+held Checkout: the retry receipt did not identify the submission. After the fixture
+recorded both request and submission IDs, the
+[second Inkling run](https://github.com/0xjcf/actor-web/blob/HEAD/examples/parallel-sdlc-teams/evals/20261201T195718578Z-storefront-inkling.json)
+documented both tickets with full evidence. Broken Checkout stopped at Test and
+made no review call. With only double-click evidence, Inkling incorrectly approved
+Checkout, as in the [earlier Qwen run](https://github.com/0xjcf/actor-web/blob/HEAD/examples/parallel-sdlc-teams/evals/20261201T191049055Z-storefront-live.json).
+The host rejected that approval and skipped the release note. The guard worked;
+the reviewer did not pass the insufficient-evidence case.
+
+For a scripted failure, run `pnpm examples:parallel-teams --fail-checkout`.
+One lane stops at its failed check while the other finishes. Then follow the
 [loopback recovery walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#sprint-2-lose-a-process-not-the-task-identity)
 with `pnpm examples:parallel-teams:loopback`. A missing receipt stays unknown;
 recovery looks up the original attempt. This is a scripted, single-machine
