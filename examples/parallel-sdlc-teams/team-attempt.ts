@@ -1,13 +1,13 @@
-import type { ActorAddress, ActorSystem } from '@actor-web/runtime';
+import type { ActorSystem, TypedActorAddress } from '@actor-web/runtime';
 import { type ExecuteCheck, pinCandidate } from './check-protocol.js';
 import { ok, type Result, refuse, type Task } from './definitions.js';
 import type { StageSession, stageSessions } from './stage-sessions.js';
 import type { Candidate } from './stages.js';
-import { type CheckBinding, type TaskCheckReply, taskCheckBehavior } from './task-check.js';
+import { type CheckBinding, type TaskCheckCommand, taskCheckBehavior } from './task-check.js';
 
 export type CheckTarget = Pick<CheckBinding, 'workspaceId' | 'executorId' | 'executorGeneration'>;
 export type OpenAttempt = {
-  ownerAddress: ActorAddress;
+  ownerAddress: TypedActorAddress<CheckBinding, TaskCheckCommand>;
   candidate: Candidate;
   execute: ExecuteCheck;
 };
@@ -45,7 +45,7 @@ export async function openAttempt(
     id: `${teamId}-task-check`,
     supervision: { strategy: 'stop' },
   });
-  const decision = await owner.ask<TaskCheckReply>({ type: 'DISPATCH_CHECK' });
+  const decision = await owner.ask({ type: 'DISPATCH_CHECK' });
   if (!('value' in decision) || decision.value !== 'awaitingReceipt') {
     await owner.stop();
     return refuse('CHECK_NOT_DISPATCHED');

@@ -24,16 +24,18 @@ await system.start();
 
 try {
   const pong = await system.spawn(
-    defineBehavior<{ type: 'PING' }>().onMessage(() => ({ reply: 'PONG' })),
+    defineBehavior<{ type: 'PING' }>().onMessages({
+      PING: () => ({ reply: 'PONG' as const }),
+    }),
     { id: 'pong' },
   );
   const ping = await system.spawn(
-    defineBehavior<{ type: 'START' }>().onMessage(async () => ({
-      reply: await pong.ask<'PONG'>({ type: 'PING' }),
-    })),
+    defineBehavior<{ type: 'START' }>().onMessages({
+      START: async () => ({ reply: await pong.ask({ type: 'PING' }) }),
+    }),
     { id: 'ping' },
   );
-  console.log(await ping.ask<'PONG'>({ type: 'START' })); // PONG
+  console.log(await ping.ask({ type: 'START' })); // PONG
 } finally {
   await system.stop();
 }

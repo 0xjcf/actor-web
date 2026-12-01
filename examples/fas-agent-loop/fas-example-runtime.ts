@@ -1,4 +1,4 @@
-import type { ActorRef, GatewaySocket } from '@actor-web/runtime/browser';
+import type { ActorMessage, GatewaySocket, TypedActorAddress } from '@actor-web/runtime/browser';
 import { type ServedNode, serveNode } from '@actor-web/runtime/node';
 import { FAS_AGENT_TOOL_ACCESS, type FasAgentRole } from './fas-contract';
 import { createFasTaskLoop, type FasAgentPorts } from './fas-task-loop';
@@ -64,16 +64,16 @@ async function waitForWorkerPeer(coordinator: FasServedNode): Promise<void> {
   throw new Error('Timed out waiting for FAS worker runtime peer connection.');
 }
 
-async function requireRemoteActor<TRef extends ActorRef>(
+async function requireRemoteActor<TContext, TMessage extends ActorMessage, TReplies extends object>(
   coordinator: FasServedNode,
-  path: string,
+  path: TypedActorAddress<TContext, TMessage, TReplies>,
   label: string
-): Promise<TRef> {
+) {
   const deadline = Date.now() + 1500;
   while (Date.now() < deadline) {
     const actorRef = await coordinator.system.lookup(path);
     if (actorRef) {
-      return actorRef as TRef;
+      return actorRef;
     }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -83,26 +83,14 @@ async function requireRemoteActor<TRef extends ActorRef>(
 
 async function createAgentPorts(coordinator: FasServedNode): Promise<FasAgentPorts> {
   const [planner, implementer, verifier, reviewer] = await Promise.all([
-    requireRemoteActor<FasAgentPorts['planner']>(
-      coordinator,
-      fasAgentLoop.actors.plannerAgent.address,
-      'plannerAgent'
-    ),
-    requireRemoteActor<FasAgentPorts['implementer']>(
+    requireRemoteActor(coordinator, fasAgentLoop.actors.plannerAgent.address, 'plannerAgent'),
+    requireRemoteActor(
       coordinator,
       fasAgentLoop.actors.implementerAgent.address,
       'implementerAgent'
     ),
-    requireRemoteActor<FasAgentPorts['verifier']>(
-      coordinator,
-      fasAgentLoop.actors.verifierAgent.address,
-      'verifierAgent'
-    ),
-    requireRemoteActor<FasAgentPorts['reviewer']>(
-      coordinator,
-      fasAgentLoop.actors.reviewerAgent.address,
-      'reviewerAgent'
-    ),
+    requireRemoteActor(coordinator, fasAgentLoop.actors.verifierAgent.address, 'verifierAgent'),
+    requireRemoteActor(coordinator, fasAgentLoop.actors.reviewerAgent.address, 'reviewerAgent'),
   ]);
 
   return {

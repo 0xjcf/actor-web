@@ -1,16 +1,11 @@
 import type { ActorRef, ClosableSource, StartedNode } from '@actor-web/runtime/browser';
 import {
-  type FasPatch,
-  type FasPlan,
-  type FasReviewResult,
   type FasTaskBoardCommand,
   type FasTaskBoardContext,
   type FasTaskCommand,
   type FasTaskContext,
   type FasTaskEvent,
   type FasTaskSummary,
-  type FasToolInvocation,
-  type FasValidationResult,
   type ImplementerAgentCommand,
   type PlannerAgentCommand,
   type ReviewerAgentCommand,
@@ -31,10 +26,10 @@ type FasStartedNode = StartedNode<typeof fasOrchestration>;
 type FasTaskBoardSource = ClosableSource<FasTaskBoardContext, FasTaskBoardCommand, FasTaskEvent>;
 
 export interface FasAgentPorts {
-  readonly planner: ActorRef<unknown, PlannerAgentCommand>;
-  readonly implementer: ActorRef<unknown, ImplementerAgentCommand>;
-  readonly verifier: ActorRef<unknown, VerifierAgentCommand>;
-  readonly reviewer: ActorRef<unknown, ReviewerAgentCommand>;
+  readonly planner: Pick<ActorRef<unknown, PlannerAgentCommand>, 'ask'>;
+  readonly implementer: Pick<ActorRef<unknown, ImplementerAgentCommand>, 'ask'>;
+  readonly verifier: Pick<ActorRef<unknown, VerifierAgentCommand>, 'ask'>;
+  readonly reviewer: Pick<ActorRef<unknown, ReviewerAgentCommand>, 'ask'>;
 }
 
 interface FasTaskLoopHost {
@@ -43,21 +38,6 @@ interface FasTaskLoopHost {
   readonly agents: FasAgentPorts;
   createTaskBoardSource(): FasTaskBoardSource;
   stop(): Promise<void>;
-}
-
-interface PatchAgentReply {
-  readonly patch: FasPatch;
-  readonly toolCall: FasToolInvocation;
-}
-
-interface ValidationAgentReply {
-  readonly result: FasValidationResult;
-  readonly toolCall: FasToolInvocation;
-}
-
-interface ReviewAgentReply {
-  readonly result: FasReviewResult;
-  readonly toolCall: FasToolInvocation;
 }
 
 async function flush(nodes: {
@@ -76,7 +56,7 @@ async function upsertBoard(
   task: TaskRunRef
 ): Promise<FasTaskSummary> {
   const summary = taskContextToSummary(task.getSnapshot().context);
-  await nodes.coordinator.requireActor('taskBoard').ask(
+  await nodes.coordinator.actors.taskBoard.require().ask(
     {
       type: 'UPSERT_TASK_SUMMARY',
       task: summary,
@@ -90,7 +70,7 @@ async function upsertBoard(
 export function createFasTaskLoop(host: FasTaskLoopHost) {
   const { coordinator, agents } = host;
   const nodes = host;
-  const taskBoard = coordinator.requireActor('taskBoard');
+  const taskBoard = coordinator.actors.taskBoard.require();
   const taskRuns = new Map<string, TaskRunRef>();
   const taskBoardSources = new Set<FasTaskBoardSource>();
   const createTrackedTaskBoardSource = (): FasTaskBoardSource => {
@@ -117,7 +97,7 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
       return existing;
     }
 
-    await coordinator.requireActor('supervisor').ask(
+    await coordinator.actors.supervisor.require().ask(
       {
         type: 'TASK_SUBMITTED',
         taskId: input.taskId,
@@ -135,7 +115,7 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
     const taskRun = await submitTask(input);
 
     try {
-      const { plan } = await agents.planner.ask<{ plan: FasPlan }>(
+      const { plan } = await agents.planner.ask(
         {
           type: 'PLAN_TASK',
           ...input,
@@ -146,7 +126,7 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
       await upsertBoard(nodes, taskRun);
 
       for (let attempt = taskRun.getSnapshot().context.attempts + 1; attempt <= 3; attempt += 1) {
-        const implementation = await agents.implementer.ask<PatchAgentReply>(
+        const implementation = await agents.implementer.ask(
           {
             type: 'IMPLEMENT_TASK',
             taskId: input.taskId,
@@ -165,7 +145,7 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
         );
         await upsertBoard(nodes, taskRun);
 
-        const verification = await agents.verifier.ask<ValidationAgentReply>(
+        const verification = await agents.verifier.ask(
           {
             type: 'VERIFY_TASK',
             taskId: input.taskId,
@@ -187,7 +167,7 @@ export function createFasTaskLoop(host: FasTaskLoopHost) {
           continue;
         }
 
-        const review = await agents.reviewer.ask<ReviewAgentReply>(
+        const review = await agents.reviewer.ask(
           {
             type: 'REVIEW_TASK',
             taskId: input.taskId,

@@ -1,4 +1,4 @@
-import type { ActorAddress } from '@actor-web/runtime';
+import type { ActorAddress, ActorRef, ActorRequest } from '@actor-web/runtime';
 import { type ActorSystem, defineBehavior, startRuntime } from '@actor-web/runtime/browser';
 import { actor, defineTopology, node } from '@actor-web/runtime/topology';
 import { type ReviewHandoff, reviewHandoff } from './check-protocol.js';
@@ -26,7 +26,7 @@ import {
   scriptedReview,
   type TaskRevision,
 } from './stages.js';
-import { type ReceiptSignal, type TaskCheckReply, taskCheckBehavior } from './task-check.js';
+import { type ReceiptSignal, taskCheckBehavior } from './task-check.js';
 import {
   type CheckTarget,
   type OpenAttempt,
@@ -48,6 +48,11 @@ type Delivery =
   | { phase: 'documented'; handoffId: string; report: TeamReport };
 type AllocateTeam = { type: 'ALLOCATE_TEAM'; task: Task; roster: Roster };
 export type AllocatedTeam = { address: ActorAddress; assignment: Assignment };
+type TeamCommand =
+  | ActorRequest<RunTeam, Result<TeamReport>>
+  | ActorRequest<BeginAttempt, Result<OpenAttempt>>
+  | ActorRequest<ReceiptSignal | ReviewHandoff, Result<Delivery>>;
+type TeamRef = ActorRef<unknown, TeamCommand>;
 
 type TeamOptions = {
   recovery?: (taskId: string) => TeamRecovery;
@@ -119,7 +124,7 @@ function teamBehavior(
     );
   }
 
-  return defineBehavior<RunTeam | BeginAttempt | ReceiptSignal | ReviewHandoff>()
+  return defineBehavior<TeamCommand>()
     .withContext<{ used: boolean; pending: PendingAttempt | null }>({
       used: !!restored,
       pending: restored ?? null,
@@ -135,7 +140,8 @@ function teamBehavior(
         if (!pending) return { reply: refuse('NO_PENDING_CHECK') };
         const owner = await system.lookup(pending.ownerAddress);
         if (!owner) return { reply: refuse('OWNER_UNAVAILABLE') };
-        const decision = await owner.ask<TaskCheckReply>(message);
+        const signal: ReceiptSignal = message;
+        const decision = await owner.ask(signal);
         if (!('value' in decision)) return { reply: refuse(decision.error.code) };
         if (decision.value === 'unknown') {
           recovery?.decide('unknown', null);
@@ -208,7 +214,10 @@ export async function startTeams({
   recovery,
 }: TeamOptions = {}) {
   const admittedTasks = new Set<string>();
-  const readyTeams = new Map<ActorAddress, ReturnType<typeof stageSessions>['snapshot']>();
+  const readyTeams = new Map<
+    ActorAddress,
+    { ref: TeamRef; readStages: ReturnType<typeof stageSessions>['snapshot'] }
+  >();
   // One-way, detached projection; observer errors and mutations cannot affect stage acceptance.
   const reportStage: StageObserver = (progress) => {
     if (!observeStage) return;
@@ -216,7 +225,9 @@ export async function startTeams({
       .then(() => observeStage(structuredClone(progress)))
       .catch(() => console.error('SDLC stage observation failed.'));
   };
-  const orchestrator = defineBehavior<AllocateTeam>().onMessage(async ({ message }) => {
+  const orchestrator = defineBehavior<
+    ActorRequest<AllocateTeam, Result<AllocatedTeam>>
+  >().onMessage(async ({ message }) => {
     if (message?.type !== 'ALLOCATE_TEAM') return { reply: refuse('UNKNOWN_COMMAND') };
     const assignment = registry.pin(message.task, message.roster);
     if (!assignment.ok) return { reply: assignment };
@@ -237,7 +248,7 @@ export async function startTeams({
       { id: runId, supervision: { strategy: 'stop' } }
     );
     admittedTasks.add(task.id);
-    readyTeams.set(ref.address, sessions.snapshot);
+    readyTeams.set(ref.address, { ref, readStages: sessions.snapshot });
     const allocated: AllocatedTeam = {
       address: ref.address,
       assignment: structuredClone(assignment.value),
@@ -256,16 +267,15 @@ export async function startTeams({
     throw new Error('The SDLC node did not start');
   }
   const system: ActorSystem = local.system;
-  const allocator = runtime.requireActor('orchestrator');
+  const allocator = runtime.actors.orchestrator;
 
   function connect(
-    address: ActorAddress,
+    ref: TeamRef,
     attempt: OpenAttempt,
     readStages: ReturnType<typeof stageSessions>['snapshot']
   ) {
     async function send(event: ReceiptSignal | ReviewHandoff) {
-      const ref = await system.lookup(address);
-      return ref ? ref.ask<Result<Delivery>>(event, 15_000) : refuse('TEAM_NOT_FOUND');
+      return (await ref.isAlive()) ? ref.ask(event, 15_000) : refuse('TEAM_NOT_FOUND');
     }
     return {
       ...attempt,
@@ -278,7 +288,7 @@ export async function startTeams({
     registry,
     system, // Trusted host access for this local demo and for directory inspection in tests.
     allocateTeam: (task: Task, roster: Roster) =>
-      allocator.ask<Result<AllocatedTeam>>({ type: 'ALLOCATE_TEAM', task, roster }),
+      allocator.ask({ type: 'ALLOCATE_TEAM', task, roster }),
     async restoreAttempt(saved: TeamCheckpoint, port: TeamRecovery) {
       const { assignment, pending, records, reviewSessions, decision } = saved;
       const id = pending.execute.trace.teamId;
@@ -297,35 +307,34 @@ export async function startTeams({
         { id, supervision: { strategy: 'stop' } }
       );
       admittedTasks.add(assignment.task.id);
-      return connect(team.address, restored, sessions.snapshot);
+      return connect(team, restored, sessions.snapshot);
     },
     async beginAttempt(address: ActorAddress, target: CheckTarget, injectWrongCandidate = false) {
       if (!validTarget(target)) return refuse('INVALID_CHECK_TARGET');
-      const readStages = readyTeams.get(address);
-      if (!readStages) return refuse('NOT_A_READY_TEAM');
+      const ready = readyTeams.get(address);
+      if (!ready) return refuse('NOT_A_READY_TEAM');
       readyTeams.delete(address);
-      const team = await system.lookup(address);
-      if (!team) return refuse('TEAM_NOT_FOUND');
-      const opened = await team.ask<Result<OpenAttempt>>(
+      const { ref, readStages } = ready;
+      if (!(await ref.isAlive())) return refuse('TEAM_NOT_FOUND');
+      const opened = await ref.ask(
         { type: 'BEGIN_ATTEMPT', target: structuredClone(target), injectWrongCandidate },
         15_000
       );
       if (!opened.ok) return opened;
       // Local host capability, not part of the serializable executor request.
-      return ok(connect(address, opened.value, readStages));
+      return ok(connect(ref, opened.value, readStages));
     },
     async runTeam(
       address: ActorAddress,
       injectWrongCandidate = false
     ): Promise<Result<TeamReport>> {
-      if (!readyTeams.delete(address)) return refuse('NOT_A_READY_TEAM');
-      const team = await system.lookup(address);
-      if (!team) return refuse('TEAM_NOT_FOUND');
+      const ready = readyTeams.get(address);
+      if (!ready) return refuse('NOT_A_READY_TEAM');
+      readyTeams.delete(address);
+      const team = ready.ref;
+      if (!(await team.isAlive())) return refuse('TEAM_NOT_FOUND');
       try {
-        return await team.ask<Result<TeamReport>>(
-          { type: 'RUN_TEAM', injectWrongCandidate },
-          15_000
-        );
+        return await team.ask({ type: 'RUN_TEAM', injectWrongCandidate }, 15_000);
       } finally {
         await team.stop();
       }

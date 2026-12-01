@@ -1,10 +1,6 @@
 import type { ActorAgentLlmProvider, AgentValidationCheckReporter } from '@actor-web/agent';
-import {
-  type AgentToolDeclaration,
-  type AgentToolExample,
-  createAgent,
-} from '@actor-web/agent/portable';
-import { AgentRunnerError, createAgentRunner } from '@actor-web/agent/runner';
+import type { AgentToolDeclaration, AgentToolExample } from '@actor-web/agent/portable';
+import { AgentRunnerError, createAgent } from '@actor-web/agent/runner';
 import type { ShipmentContext, ShipmentStatus } from './logistics-contract';
 
 function lookup(
@@ -162,22 +158,6 @@ const spec = {
     'Finish with JSON matching the output schema using only observed tool results. When check_facility_alerts was run, set alerts_checked to true and alerts to the observed array ([] when empty). An empty alert list means no active alerts were reported; it does not establish whether the shipment is delayed or why.',
   ].join('\n'),
   tools: [status, alerts],
-  output: {
-    instructions: `Return one JSON value matching this schema:\n${JSON.stringify(outputSchema)}`,
-    parse(raw: string): ShipmentInquiryReport {
-      let parsedJson: unknown;
-      try {
-        parsedJson = JSON.parse(raw);
-      } catch {
-        throw new AgentRunnerError('INVALID_JSON', 'Agent output is not valid JSON.');
-      }
-      const report = parseReportCandidate(parsedJson);
-      if (!report) {
-        throw new AgentRunnerError('SCHEMA_MISMATCH', 'Agent output does not match the schema.');
-      }
-      return report;
-    },
-  },
 };
 
 function readSingleStringArg(input: unknown, key: string): string | null {
@@ -204,7 +184,7 @@ function validateReportAgainstReceipts(
   raw: string,
   observedStatus: ObservedStatusReceipt | undefined,
   observedAlerts: ObservedAlertsReceipt | undefined,
-  reportCheck: AgentValidationCheckReporter
+  reportCheck: AgentValidationCheckReporter = () => {}
 ): ShipmentInquiryReport {
   const fail = (index: number, code: string, message: string): never => {
     reportCheck({ id: validationChecks[index], outcome: 'failed', code });
@@ -327,13 +307,21 @@ export async function runShipmentInquiry(
   let observedStatus: ObservedStatusReceipt | undefined;
   let observedAlerts: ObservedAlertsReceipt | undefined;
 
-  const runner = createAgentRunner<{ tracking_id: string }, typeof spec.purpose>({
-    spec,
+  const agent = createAgent({
+    spec: {
+      ...spec,
+      output: {
+        instructions: `Return one JSON value matching this schema:\n${JSON.stringify(outputSchema)}`,
+        validator: { id: 'shipment-inquiry-evidence', revision: '1' },
+        parse: (raw, _task, reportCheck) =>
+          validateReportAgainstReceipts(raw, observedStatus, observedAlerts, reportCheck),
+      },
+    },
     provider,
     toolExampleMode: 'description',
     encodeTask: ({ tracking_id }: { tracking_id: string }) => JSON.stringify({ tracking_id }),
     grants: [status.name, alerts.name],
-    tools: [
+    toolHandlers: [
       {
         name: status.name,
         validateInput(input) {
@@ -412,24 +400,12 @@ export async function runShipmentInquiry(
     },
   });
 
-  const agent = createAgent(runner, spec);
   const assignmentId = `shipment-inquiry:${++inquirySerial}`;
-  const handle = runner.start(
-    {
-      purpose: agent.purpose,
-      systemPrompt: agent.systemPrompt,
-      tools: agent.tools,
-      task: { tracking_id: shipmentId },
-      signal,
-    },
-    { assignmentId, revision: 1 }
+  const handle = agent.start(
+    { tracking_id: shipmentId },
+    { signal, evidence: { assignmentId, revision: 1 } }
   );
-  const report = await handle.validateOutput({
-    id: 'shipment-inquiry-evidence',
-    revision: '1',
-    parse: (raw, reportCheck) =>
-      validateReportAgainstReceipts(raw, observedStatus, observedAlerts, reportCheck),
-  });
+  const report = await handle.validateOutput();
   signal.throwIfAborted();
   return formatShipmentInquirySummary(report);
 }

@@ -5,8 +5,7 @@ import type {
   AgentTraceModel,
   AgentTraceProfile,
 } from '@actor-web/agent';
-import { createAgent as bindAgent } from '@actor-web/agent/portable';
-import { AgentRunnerError, createAgentRunner } from '@actor-web/agent/runner';
+import { AgentRunnerError, createAgent } from '@actor-web/agent/runner';
 import { structured } from '@actor-web/agent/zod';
 import {
   Advisory,
@@ -50,7 +49,10 @@ export const fixtureDataPorts: AnalystDataPorts = {
   },
 };
 
-const output = structured(Advisory, { check: checkAdvisory });
+const output = structured(Advisory, {
+  validator: { id: 'retail-advisory', revision: '5' },
+  check: checkAdvisory,
+});
 const spec = {
   purpose: 'retail-evidence-explanation' as const,
   systemPrompt: [
@@ -163,11 +165,10 @@ export function createAnalyst({
           output: structuredClone(record),
         });
         signal.throwIfAborted();
-        const runner = createAgentRunner<Evidence, typeof spec.purpose>({
+        const agent = createAgent({
           spec,
           provider,
           grants: [],
-          tools: [],
           encodeTask: (facts) =>
             JSON.stringify({ facts, availableReferences: evidenceReferences(facts) }),
           limits: {
@@ -196,22 +197,12 @@ export function createAnalyst({
                   onEvent: onTrace,
                 },
         });
-        const agent = bindAgent(runner, spec);
-        const handle = runner.start(
-          {
-            purpose: agent.purpose,
-            systemPrompt: agent.systemPrompt,
-            tools: agent.tools,
-            task: facts,
-            signal,
-          },
-          { assignmentId: runId, revision: 5 }
-        );
-        readTrace = handle.readTrace;
-        const advisory = await handle.validateOutput((raw) => output.parse(raw, facts), {
-          id: 'retail-advisory',
-          revision: '5',
+        const handle = agent.start(facts, {
+          signal,
+          evidence: { assignmentId: runId, revision: 5 },
         });
+        readTrace = handle.readTrace;
+        const advisory = await handle.validateOutput();
         signal.throwIfAborted();
         const snapshot = readTrace();
         return {

@@ -81,7 +81,7 @@ export function providerShipmentActorId(shipmentId: string): string {
 export function createProviderShipmentSignalRejection(
   shipment: ShipmentContext | undefined,
   signal: ProviderSignal
-): ProviderShipmentSignalResult {
+): Extract<ProviderShipmentSignalResult, { ok: false }> {
   const expected = expectedProviderSignal(shipment);
   const expectedLabel = providerSignalExpectationLabel(expected);
   const shipmentId = shipment?.shipmentId ?? null;

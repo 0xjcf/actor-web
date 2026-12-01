@@ -43,7 +43,12 @@ export interface CreateMeshPongWebSocketDevHelperClientOptions {
 export interface StartedMeshPongBrowserWebSocketRuntime {
   readonly mode: 'websocket';
   readonly transportUrl: string;
-  readonly matchCoordinatorAddress: string;
+  readonly matchCoordinatorAddress: ReturnType<
+    typeof createPongTopology
+  >['actors']['matchCoordinator']['address'];
+  readonly playerSession: Awaited<
+    ReturnType<StartedPongNode['actors']['playerSession']['instance']>
+  >;
   readonly playerSessionAddress: string;
   readonly clientNodeAddress: string;
   readonly client: StartedPongNode;
@@ -233,6 +238,15 @@ export async function startMeshPongBrowserWebSocketClient(
 
   const clientNodeAddress = createPongClientNodeAddress(options.sessionId);
   const topology = createPongTopology({ clientNodeAddress });
+  const matchCoordinatorAddress = topology.actors.matchCoordinator.address;
+  if (helperStatus.matchAddress !== matchCoordinatorAddress) {
+    return {
+      ok: false,
+      state: 'transport-failed',
+      message: 'Mesh Pong WebSocket listener returned an unexpected match address.',
+      transportUrl: helperStatus.transportUrl,
+    };
+  }
   let client: StartedPongNode | null = null;
   try {
     const startClientNode = options.startClientNode ?? startNode;
@@ -254,7 +268,8 @@ export async function startMeshPongBrowserWebSocketClient(
     const runtime: StartedMeshPongBrowserWebSocketRuntime = {
       mode: 'websocket',
       transportUrl: helperStatus.transportUrl,
-      matchCoordinatorAddress: helperStatus.matchAddress,
+      matchCoordinatorAddress,
+      playerSession,
       playerSessionAddress: playerSession.address,
       clientNodeAddress,
       client,

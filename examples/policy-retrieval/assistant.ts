@@ -4,8 +4,7 @@ import type {
   AgentTraceOptions,
   AgentValidationCheckReporter,
 } from '@actor-web/agent';
-import { createAgent } from '@actor-web/agent/portable';
-import { AgentRunnerError, createAgentRunner } from '@actor-web/agent/runner';
+import { AgentRunnerError, createAgent } from '@actor-web/agent/runner';
 import { AgentOutputError, type AgentOutputErrorCode, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 import {
@@ -39,7 +38,7 @@ export type PolicyAssignment = {
   evidence: readonly Evidence[];
 };
 
-const output = structured(Decision);
+const output = structured<typeof Decision, PolicyAssignment>(Decision);
 const reviewChecks = [
   'citation.retrieved',
   'citation.supports-route',
@@ -69,7 +68,7 @@ function validateReview(
   raw: string,
   task: PolicyAssignment,
   delivery: DeliveryFacts,
-  report: AgentValidationCheckReporter
+  report: AgentValidationCheckReporter = () => {}
 ) {
   const skip = (from: number, code: string) => {
     for (const id of reviewChecks.slice(from)) report({ id, outcome: 'skipped', code });
@@ -139,7 +138,6 @@ const spec = {
     'If the evidence does not answer the question, abstain.',
   ].join('\n'),
   tools: [],
-  output,
 };
 
 const guidance = {
@@ -208,11 +206,17 @@ export async function answerPolicy(
     evidence,
   };
   const assignmentId = `policy:${randomUUID()}`;
-  const runner = createAgentRunner<PolicyAssignment, typeof spec.purpose>({
-    spec,
+  const agent = createAgent({
+    spec: {
+      ...spec,
+      output: {
+        instructions: output.instructions,
+        validator: { id: 'support-fee-review', revision: '1' },
+        parse: (raw, task: PolicyAssignment, report) => validateReview(raw, task, delivery, report),
+      },
+    },
     provider: options.provider,
     grants: [],
-    tools: [],
     limits: {
       runTimeoutMs: 35_000,
       askTimeoutMs: 32_000,
@@ -230,17 +234,9 @@ export async function answerPolicy(
       createRunId: () => assignmentId,
     },
   });
-  const { purpose, systemPrompt, tools } = createAgent(runner, spec);
-  const handle = runner.start(
-    { purpose, systemPrompt, tools, task, signal },
-    { assignmentId, revision: 1 }
-  );
+  const handle = agent.start(task, { signal, evidence: { assignmentId, revision: 1 } });
   try {
-    const decision = await handle.validateOutput({
-      id: 'support-fee-review',
-      revision: '1',
-      parse: (raw, report) => validateReview(raw, task, delivery, report),
-    });
+    const decision = await handle.validateOutput();
     signal.throwIfAborted();
     if (decision.status === 'abstain') return { status: 'abstained', reason: 'model-abstained' };
     return {

@@ -244,8 +244,11 @@ export interface PongControllerActorState {
 }
 
 export type ControllerCommand =
-  | { readonly type: 'GET_CONTROLLER' }
-  | { readonly type: 'RUN_CONTROLLER'; readonly snapshot: PongSnapshot };
+  | ActorRequest<{ readonly type: 'GET_CONTROLLER' }, PongControllerActorState>
+  | ActorRequest<
+      { readonly type: 'RUN_CONTROLLER'; readonly snapshot: PongSnapshot },
+      PongControllerResult
+    >;
 
 export type PongControllerType = 'human' | 'mlx';
 export type PongControllerMode = 'human' | 'reflex' | 'planner' | 'hybrid';
@@ -427,22 +430,28 @@ export type PlayerSessionRestoreResult =
     };
 
 export type PlayerSessionCommand =
-  | { readonly type: 'GET_SESSION' }
-  | {
-      readonly type: 'RESTORE_SESSION';
-      readonly session: PongPlayerSessionState;
-    }
+  | ActorRequest<{ readonly type: 'GET_SESSION' }, PongPlayerSessionState>
+  | ActorRequest<
+      {
+        readonly type: 'RESTORE_SESSION';
+        readonly session: PongPlayerSessionState;
+      },
+      PlayerSessionRestoreResult
+    >
   | {
       readonly type: 'CLAIM_SIDE';
       readonly side: PongSide;
       readonly controller?: PongControllerType;
     }
   | { readonly type: 'SET_READY'; readonly ready: boolean }
-  | {
-      readonly type: 'MOVE_CONTROLLER';
-      readonly direction: 'up' | 'down';
-      readonly amount?: number;
-    };
+  | ActorRequest<
+      {
+        readonly type: 'MOVE_CONTROLLER';
+        readonly direction: 'up' | 'down';
+        readonly amount?: number;
+      },
+      PongControllerInputResult
+    >;
 
 export type PlayerSessionEvent =
   | { readonly type: 'PLAYER_SESSION_CHANGED'; readonly session: PongPlayerSessionState }
@@ -452,11 +461,14 @@ export type PlayerSessionEvent =
     };
 
 export type PongLobbyCommand =
-  | { readonly type: 'GET_LOBBY' }
+  | ActorRequest<{ readonly type: 'GET_LOBBY' }, PongLobbyState>
   | { readonly type: 'RESET_LOBBY' }
   | { readonly type: 'SYNC_SESSION'; readonly session: PongPlayerSessionState }
   | { readonly type: 'REMOVE_SESSION'; readonly sessionId: string }
-  | { readonly type: 'START_MATCH'; readonly mode: PongMatchMode };
+  | ActorRequest<
+      { readonly type: 'START_MATCH'; readonly mode: PongMatchMode },
+      PongMatchStartResult
+    >;
 
 export type PongMatchCommand =
   | ActorRequest<{ readonly type: 'GET_MATCH' }, PongMatchState>

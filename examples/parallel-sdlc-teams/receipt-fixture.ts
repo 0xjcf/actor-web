@@ -2,7 +2,6 @@ import { createActorReadModelSource } from '@actor-web/runtime/browser';
 import { expectOk } from './definitions.js';
 import { startMemoryExecutor } from './memory-executor.js';
 import { allocateDemoTeams, publishDemoDefinitions } from './scenario.js';
-import type { CheckBinding } from './task-check.js';
 import type { CheckTarget } from './team-attempt.js';
 import { type AllocatedTeam, startTeams } from './teams.js';
 
@@ -35,7 +34,7 @@ export async function startHeldReceiptFixture(failCheckout = false) {
   async function connect(team: AllocatedTeam, target: CheckTarget, wrongLabel = false) {
     const attempt = expectOk(await app.beginAttempt(team.address, target, wrongLabel));
     const { execute, ownerAddress, candidate } = attempt;
-    const owner = await app.system.lookup<CheckBinding>(ownerAddress);
+    const owner = await app.system.lookup(ownerAddress);
     if (!owner) throw new Error(`Missing task owner: ${ownerAddress}`);
     const executor = await startMemoryExecutor(
       app.system,

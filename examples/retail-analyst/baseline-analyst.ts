@@ -4,8 +4,7 @@ import type {
   AgentTraceModel,
   AgentTraceProfile,
 } from '@actor-web/agent';
-import { createAgent } from '@actor-web/agent/portable';
-import { createAgentRunner } from '@actor-web/agent/runner';
+import { createAgent } from '@actor-web/agent/runner';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 import { sales, weather } from './fixtures.js';
@@ -67,7 +66,7 @@ export function expectedSpike() {
     .sort((a, b) => b.percentage_increase - a.percentage_increase)[0];
 }
 
-/** Host configuration is bound once. Each analysis owns a fresh runner and local observations. */
+/** Each analysis owns a fresh hosted agent and local observations. */
 export function createAnalyst({
   provider,
   toolExampleMode = 'description',
@@ -228,6 +227,7 @@ export function createAnalyst({
         ].join('\n'),
         tools: tools.map((tool) => tool.declaration),
         output: structured(Analysis, {
+          validator: { id: 'retail-analysis', revision: '4' },
           check(result, _task: Task) {
             const expected = expectedSpike();
             if (
@@ -256,7 +256,7 @@ export function createAnalyst({
           },
         }),
       };
-      const runner = createAgentRunner<Task, 'retail-spike-analysis'>({
+      const agent = createAgent({
         spec,
         provider,
         toolExampleMode,
@@ -276,9 +276,9 @@ export function createAnalyst({
                 onEvent: onTrace,
               },
         grants: tools.map((tool) => tool.declaration.name),
-        tools: tools.map(({ handler }) => ({
+        toolHandlers: tools.map(({ handler }) => ({
           ...handler,
-          async execute(input, task, context) {
+          async execute(input, task: Task, context) {
             const output = await handler.execute(input, task, context);
             const observation = {
               name: handler.name,
@@ -301,34 +301,22 @@ export function createAnalyst({
           maxPayloadBytes: 512 * 1024,
         },
       });
-      const agent = createAgent(runner, spec);
-      const handle = runner.start(
-        {
-          purpose: agent.purpose,
-          systemPrompt: agent.systemPrompt,
-          tools: agent.tools,
-          task: assignment,
-          signal,
-        },
-        { assignmentId: runId, revision: 4 }
-      );
-      const result = handle
-        .validateOutput((raw) => spec.output.parse(raw, assignment), {
-          id: 'retail-analysis',
-          revision: '4',
-        })
-        .then((analysis) => {
-          const snapshot = handle.readTrace();
-          return {
-            analysis,
-            observations,
-            trace: snapshot?.events ?? [],
-            traceCompleteness: snapshot?.completeness,
-            traceTruncated: snapshot?.completeness.status === 'incomplete',
-            traceDeliveryFailures: snapshot?.deliveryFailures ?? 0,
-            metrics: snapshot?.metrics,
-          };
-        });
+      const handle = agent.start(assignment, {
+        signal,
+        evidence: { assignmentId: runId, revision: 4 },
+      });
+      const result = handle.validateOutput().then((analysis) => {
+        const snapshot = handle.readTrace();
+        return {
+          analysis,
+          observations,
+          trace: snapshot?.events ?? [],
+          traceCompleteness: snapshot?.completeness,
+          traceTruncated: snapshot?.completeness.status === 'incomplete',
+          traceDeliveryFailures: snapshot?.deliveryFailures ?? 0,
+          metrics: snapshot?.metrics,
+        };
+      });
       return {
         result,
         readTrace: handle.readTrace,

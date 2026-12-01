@@ -494,9 +494,7 @@ export function createLogisticsRuntimeGatewayServer(
         continue;
       }
 
-      const providerRuntimeRef = await system().lookup<unknown, ProviderRuntimeCommand>(
-        providerRuntimeActorDescriptor.address
-      );
+      const providerRuntimeRef = await system().lookup(providerRuntimeActorDescriptor.address);
       if (providerRuntimeRef) {
         return providerRuntimeRef;
       }
@@ -627,7 +625,7 @@ export function createLogisticsRuntimeGatewayServer(
           type: 'SYNC_PROVIDER_RUNTIME_SHIPMENT',
           shipment,
         });
-        result = await providerRuntimeRef.ask<ProviderShipmentSignalResult>(
+        result = await providerRuntimeRef.ask(
           {
             type: 'PROCESS_PROVIDER_RUNTIME_SIGNAL',
             shipmentId: event.shipmentId,
@@ -658,9 +656,7 @@ export function createLogisticsRuntimeGatewayServer(
         return;
       }
 
-      result = await providerShipmentActor.ask<
-        ProviderShipmentSignalResult | ActorTransitionErrorValue
-      >(signalPlan.command, 1000);
+      result = await providerShipmentActor.ask(signalPlan.command, 1000);
     }
 
     if (isTransitionError(result)) {
@@ -836,11 +832,9 @@ export function createLogisticsRuntimeGatewayServer(
 
       await system().join([workerNode]);
       for (let attempt = 0; attempt < 20; attempt += 1) {
-        const routingRef = await system().lookup<unknown, ShipmentCommand>(
-          routingActorDescriptor.address
-        );
+        const routingRef = await system().lookup(routingActorDescriptor.address);
         if (routingRef) {
-          return await routingRef.ask<RoutePlan>(createRoutePlanCommand(input), 1000);
+          return await routingRef.ask(createRoutePlanCommand(input), 1000);
         }
 
         await wait(25);
@@ -879,7 +873,7 @@ export function createLogisticsRuntimeGatewayServer(
     });
     if (plan) {
       const driverAssignment = driverDirectoryActor
-        ? await driverDirectoryActor.ask<{ driverId: string }>(
+        ? await driverDirectoryActor.ask(
             createDriverAssignmentCommand({
               shipmentId,
               plan,
@@ -952,7 +946,7 @@ export function createLogisticsRuntimeGatewayServer(
         return response.ok(shipmentActor?.getSnapshot().context ?? null);
       })
       .get('/shipments/count', async (_request, response, context) => {
-        const count = await context.actor.ask<number>({ type: 'GET_SHIPMENT_COUNT' });
+        const count = await context.actor.ask({ type: 'GET_SHIPMENT_COUNT' });
         return response.ok({ count });
       })
       .get('/provider/status', (_request, response) => {
@@ -1095,11 +1089,11 @@ export function createLogisticsRuntimeGatewayServer(
             : {}),
         },
       });
-      shipmentActor = servedNode.requireActor('shipment');
-      logisticsSupervisorActor = servedNode.requireActor('logisticsSupervisor');
-      dispatcherActor = servedNode.requireActor('dispatcher');
-      driverDirectoryActor = servedNode.requireActor('driverDirectory');
-      providerHqActor = servedNode.requireActor('providerHq');
+      shipmentActor = servedNode.actors.shipment.require();
+      logisticsSupervisorActor = servedNode.actors.logisticsSupervisor.require();
+      dispatcherActor = servedNode.actors.dispatcher.require();
+      driverDirectoryActor = servedNode.actors.driverDirectory.require();
+      providerHqActor = servedNode.actors.providerHq.require();
       bindRuntimeOrchestration();
       await providerHqActor.send({ type: 'SET_PROVIDER_MODE', mode: lifecycleMode });
       await syncProviderSourceStatus();

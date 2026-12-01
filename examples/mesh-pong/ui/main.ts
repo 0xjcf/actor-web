@@ -1,4 +1,4 @@
-import type { ActorMessage, ActorRef } from '@actor-web/runtime';
+import type { ActorMessage, ActorRef, TypedActorAddress } from '@actor-web/runtime';
 import { ask } from '@actor-web/runtime/browser';
 import { startMeshPongBroadcast } from '../modes/broadcast';
 import { startMeshPongLocal } from '../modes/local';
@@ -1311,7 +1311,7 @@ export async function restoreAndSyncMeshPongPlayerSession(options: {
     return { ok: false, reason: 'cancelled' };
   }
 
-  const localSession = await options.playerSession.ask<PongPlayerSessionState>({
+  const localSession = await options.playerSession.ask({
     type: 'GET_SESSION',
   });
   if (!shouldApply()) {
@@ -1330,7 +1330,7 @@ export async function restoreAndSyncMeshPongPlayerSession(options: {
   );
   let session = localSession;
   if (authoritativeSession) {
-    const restoreResult = await options.playerSession.ask<PlayerSessionRestoreResult>({
+    const restoreResult = await options.playerSession.ask({
       type: 'RESTORE_SESSION',
       session: authoritativeSession,
     });
@@ -1366,7 +1366,7 @@ async function syncLocalMeshPongPlayerSession(options: {
   if (!options.shouldApply()) {
     return { ok: false, reason: 'cancelled' };
   }
-  const session = await options.playerSession.ask<PongPlayerSessionState>({
+  const session = await options.playerSession.ask({
     type: 'GET_SESSION',
   });
   if (!options.shouldApply()) {
@@ -1551,13 +1551,13 @@ function lookupNode(candidate: BrowserRuntime) {
   return server;
 }
 
-async function waitForActor<TContext, TMessage extends ActorMessage>(
+async function waitForActor<TContext, TMessage extends ActorMessage, TReplies extends object>(
   candidate: BrowserRuntime,
-  address: string
-): Promise<ActorRef<TContext, TMessage>> {
+  address: TypedActorAddress<TContext, TMessage, TReplies>
+) {
   const server = lookupNode(candidate);
   for (let attempt = 0; attempt < 80; attempt += 1) {
-    const actorRef = await server.system.lookup<TContext, TMessage>(address);
+    const actorRef = await server.system.lookup(address);
     if (actorRef) {
       return actorRef;
     }
@@ -1570,10 +1570,7 @@ async function waitForActor<TContext, TMessage extends ActorMessage>(
 
 async function resolveRefs(candidate: BrowserRuntime): Promise<RuntimeRefs> {
   const playerSession = isBrowserWebSocketRuntime(candidate)
-    ? await waitForActor<PongPlayerSessionState, PlayerSessionCommand>(
-        candidate,
-        candidate.playerSessionAddress
-      )
+    ? candidate.playerSession
     : isBrowserClusterRuntime(candidate)
       ? await candidate.client.actors.playerSession.instance({ sessionId: browserSessionId })
       : await (() => {
@@ -1584,21 +1581,15 @@ async function resolveRefs(candidate: BrowserRuntime): Promise<RuntimeRefs> {
           return clientNode.actors.playerSession.instance({ sessionId: browserSessionId });
         })();
   return {
-    controllerLeft: await waitForActor<PongControllerActorState, ControllerCommand>(
-      candidate,
-      pong.actors.controllerLeft.address
-    ),
-    controllerRight: await waitForActor<PongControllerActorState, ControllerCommand>(
-      candidate,
-      pong.actors.controllerRight.address
-    ),
-    matchCoordinator: await waitForActor<PongMatchState, PongMatchCommand>(
+    controllerLeft: await waitForActor(candidate, pong.actors.controllerLeft.address),
+    controllerRight: await waitForActor(candidate, pong.actors.controllerRight.address),
+    matchCoordinator: await waitForActor(
       candidate,
       isBrowserWebSocketRuntime(candidate)
         ? candidate.matchCoordinatorAddress
         : pong.actors.matchCoordinator.address
     ),
-    room: await waitForActor<PongRoomState, PongRoomCommand>(candidate, pong.actors.room.address),
+    room: await waitForActor(candidate, pong.actors.room.address),
     playerSession,
   };
 }
@@ -1737,7 +1728,7 @@ async function returnToRoom(): Promise<void> {
   }
 
   const currentMatch = await currentMatchState(currentRefs);
-  const result = await currentRefs.matchCoordinator.ask<PongMatchCommandResult>({
+  const result = await currentRefs.matchCoordinator.ask({
     type: 'RETURN_TO_ROOM',
     requestSessionId: browserSessionId,
     expectedGeneration: currentMatch.generation,
@@ -2073,7 +2064,7 @@ async function applyPaddleInput(
     return true;
   }
 
-  const input = await nextRefs.playerSession.ask<PongControllerInputResult>({
+  const input = await nextRefs.playerSession.ask({
     type: 'MOVE_CONTROLLER',
     direction,
   });
@@ -2227,14 +2218,14 @@ export function createMeshPongTurnStepper(deps: MeshPongTurnStepperDeps): MeshPo
     try {
       const result =
         request.side === 'left'
-          ? await request.refs.controllerLeft.ask<PongControllerResult>(
+          ? await request.refs.controllerLeft.ask(
               {
                 type: 'RUN_CONTROLLER',
                 snapshot: request.snapshot,
               },
               schedulePolicy.controllerAskTimeoutMs
             )
-          : await request.refs.controllerRight.ask<PongControllerResult>(
+          : await request.refs.controllerRight.ask(
               {
                 type: 'RUN_CONTROLLER',
                 snapshot: request.snapshot,
@@ -2901,7 +2892,7 @@ async function startMatch(
   if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)) {
     return;
   }
-  const result = await currentRefs.matchCoordinator.ask<PongMatchCommandResult>({
+  const result = await currentRefs.matchCoordinator.ask({
     type: 'START_MATCH',
     requestSessionId: ownerSessionId,
     expectedGeneration: currentMatch.generation,

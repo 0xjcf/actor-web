@@ -8,7 +8,10 @@ import {
 import { appendTimeline } from './logistics-provider';
 
 export function createRoutingBehavior() {
-  return defineBehavior<ShipmentCommand, ShipmentEvent>()
+  return defineBehavior<
+    Extract<ShipmentCommand, { type: 'PLAN_ROUTE' | 'RESET_SHIPMENT' }>,
+    ShipmentEvent
+  >()
     .withContext(createInitialShipmentContext())
     .onMessage(({ context, message }) => {
       if (message.type === 'RESET_SHIPMENT') {

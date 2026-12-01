@@ -35,16 +35,18 @@ export function stageSessions(
   async function run<T>(role: Role, work: (sessionId: string) => T | Promise<T>) {
     const behavior = defineBehavior<{ type: 'RUN_STAGE' }>()
       .withContext({ used: false })
-      .onMessage(async ({ message, context, actor }) => {
-        if (message?.type !== 'RUN_STAGE' || context.used) {
-          return { reply: refuse('INVALID_STAGE_RUN') };
-        }
-        try {
-          if (pace) await pace(role, { ...identity });
-          return { context: { used: true }, reply: ok(await work(actor.id)) };
-        } catch {
-          return { context: { used: true }, reply: refuse('STAGE_FAILED') };
-        }
+      .onMessages({
+        async RUN_STAGE({ context, actor }) {
+          if (context.used) {
+            return { reply: refuse('INVALID_STAGE_RUN') };
+          }
+          try {
+            if (pace) await pace(role, { ...identity });
+            return { context: { used: true }, reply: ok(await work(actor.id)) };
+          } catch {
+            return { context: { used: true }, reply: refuse('STAGE_FAILED') };
+          }
+        },
       });
     const session = await system.spawn(behavior, {
       id: `${runId}-${role}`,
@@ -58,7 +60,7 @@ export function stageSessions(
     const stage = { role, definition: { id, revision }, sessionAddress: session.address };
     observe({ ...identity, ...stage, status: 'running' });
     try {
-      const result = await session.ask<Result<T>>({ type: 'RUN_STAGE' }, 2_000);
+      const result = await session.ask({ type: 'RUN_STAGE' }, 2_000);
       return { stage, result };
     } finally {
       await session.stop();

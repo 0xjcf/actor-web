@@ -5,8 +5,7 @@ import type {
   AgentTraceOptions,
   AgentTraceProfile,
 } from '@actor-web/agent';
-import { createAgent as bindAgent } from '@actor-web/agent/portable';
-import { AgentRunnerError, createAgentRunner } from '@actor-web/agent/runner';
+import { AgentRunnerError, createAgent } from '@actor-web/agent/runner';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 import {
@@ -249,6 +248,7 @@ export function createInvestigator({
                 )
             : [];
         const output = structured(Assessment, {
+          validator: { id: 'retail-investigation-citations', revision: '3' },
           check: (assessment) => checkAssessment(assessment, observations),
         });
         const spec = {
@@ -262,14 +262,14 @@ export function createInvestigator({
           output,
         };
         const methodVersion = synthesisPrompt || hybrid ? 2 : strategy === 'adaptive' ? 4 : 3;
-        const runner = createAgentRunner<Assignment, typeof spec.purpose>({
+        const agent = createAgent({
           spec,
           provider: (request, context) => {
             modelCalls++;
             return provider(request, context);
           },
           grants: tools.map((t) => t.declaration.name),
-          tools: tools.map((t) => t.handler),
+          toolHandlers: tools.map((t) => t.handler),
           limits: {
             runTimeoutMs: 120_000,
             askTimeoutMs: 125_000,
@@ -293,7 +293,6 @@ export function createInvestigator({
                   createRunId: () => runId,
                 },
         });
-        const agent = bindAgent(runner, spec);
         const task: Assignment = {
           objective:
             'Assess which explanations the records support for the largest daily sales increase in the assigned scope.',
@@ -303,21 +302,12 @@ export function createInvestigator({
           ...(reconciliation ? { reconciliation } : {}),
           remainingReads: maxReads - attempted.size,
         };
-        const handle = runner.start(
-          {
-            purpose: agent.purpose,
-            systemPrompt: agent.systemPrompt,
-            tools: agent.tools,
-            task,
-            signal,
-          },
-          { assignmentId: runId, revision: methodVersion }
-        );
-        readTrace = handle.readTrace;
-        const assessment = await handle.validateOutput((raw) => output.parse(raw, task), {
-          id: 'retail-investigation-citations',
-          revision: '3',
+        const handle = agent.start(task, {
+          signal,
+          evidence: { assignmentId: runId, revision: methodVersion },
         });
+        readTrace = handle.readTrace;
+        const assessment = await handle.validateOutput();
         checkAbort(signal);
         const spike = calculateSpike(observations);
         if (spike.status !== 'found') return fail('SPIKE_REQUIRED');

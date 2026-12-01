@@ -370,18 +370,16 @@ describe('fas-agent-loop example', () => {
     });
 
     try {
-      const probe = worker.requireActor('asyncProbe');
+      const probe = worker.actors.asyncProbe.require();
 
-      await expect(
-        probe.ask<AsyncProbeReply>({ type: 'RUN_ASYNC_TOOL', value: 'fas' }, 500)
-      ).resolves.toEqual({
+      await expect(probe.ask({ type: 'RUN_ASYNC_TOOL', value: 'fas' }, 500)).resolves.toEqual({
         value: 'async:fas',
         signalProvided: true,
       });
-      await expect(probe.ask<AsyncProbeReply>({ type: 'RUN_HUNG_TOOL' }, 500)).resolves.toEqual({
+      await expect(probe.ask({ type: 'RUN_HUNG_TOOL' }, 500)).resolves.toEqual({
         code: 'ACTOR_TOOL_TIMEOUT',
       });
-      await expect(probe.ask<AsyncProbeReply>({ type: 'PING' }, 500)).resolves.toEqual({
+      await expect(probe.ask({ type: 'PING' }, 500)).resolves.toEqual({
         pong: true,
       });
       expect(delayedToolRan).toBe(true);

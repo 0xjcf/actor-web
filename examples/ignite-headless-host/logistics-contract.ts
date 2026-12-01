@@ -1,4 +1,8 @@
-import { Address } from '@actor-web/runtime/browser';
+import {
+  type ActorRequest,
+  type ActorTransitionErrorValue,
+  Address,
+} from '@actor-web/runtime/browser';
 
 export type ShipmentStatus =
   | 'idle'
@@ -109,7 +113,7 @@ export interface ProviderHqContext {
 
 export type ProviderShipmentCommand =
   | { type: 'SYNC_PROVIDER_SHIPMENT'; shipment: ShipmentContext }
-  | ProviderSignalCommand;
+  | ActorRequest<ProviderSignalCommand, ProviderShipmentSignalResult | ActorTransitionErrorValue>;
 
 export type ProviderShipmentSignalResult =
   | {
@@ -132,9 +136,12 @@ export type ProviderShipmentEvent =
 export type ShipmentCommand =
   | { type: 'CREATE_SHIPMENT'; shipmentId: string; destination: string; reference?: string }
   | { type: 'RESET_SHIPMENT'; shipmentId?: string }
-  | { type: 'GET_SHIPMENT_COUNT' }
+  | ActorRequest<{ type: 'GET_SHIPMENT_COUNT' }, number>
   | { type: 'UPSERT_SHIPMENT_PROJECTION'; shipment: ShipmentContext; event?: ShipmentEvent }
-  | { type: 'PLAN_ROUTE'; shipmentId: string; destination: string; reference?: string }
+  | ActorRequest<
+      { type: 'PLAN_ROUTE'; shipmentId: string; destination: string; reference?: string },
+      RoutePlan
+    >
   | { type: 'ASSIGN_ROUTE'; plan: RoutePlan }
   | { type: 'MARK_IN_TRANSIT'; shipmentId?: string }
   | { type: 'MARK_DELIVERED'; shipmentId?: string }
@@ -289,12 +296,15 @@ export interface DriverDirectoryContext {
   lastDriverId: string | null;
 }
 
-export type DriverDirectoryCommand = {
-  type: 'ASSIGN_DRIVER';
-  shipmentId: string;
-  carrier: string;
-  destination: string;
-};
+export type DriverDirectoryCommand = ActorRequest<
+  {
+    type: 'ASSIGN_DRIVER';
+    shipmentId: string;
+    carrier: string;
+    destination: string;
+  },
+  { driverId: string }
+>;
 
 export type DriverDirectoryEvent = {
   type: 'DRIVER_ASSIGNED';
@@ -370,14 +380,17 @@ export const PROVIDER_RUNTIME_ADDRESS = Address.from({
 export type ProviderRuntimeCommand =
   | { type: 'SYNC_PROVIDER_RUNTIME_SHIPMENT'; shipment: ShipmentContext }
   | { type: 'RESET_PROVIDER_RUNTIME' }
-  | {
-      type: 'PROCESS_PROVIDER_RUNTIME_SIGNAL';
-      shipmentId: string;
-      signal: ProviderSignal;
-      facility?: string;
-      loadId?: string;
-      note?: string;
-    };
+  | ActorRequest<
+      {
+        type: 'PROCESS_PROVIDER_RUNTIME_SIGNAL';
+        shipmentId: string;
+        signal: ProviderSignal;
+        facility?: string;
+        loadId?: string;
+        note?: string;
+      },
+      ProviderShipmentSignalResult
+    >;
 
 export const LOGISTICS_SUPERVISOR_ADDRESS = Address.from({
   id: LOGISTICS_SUPERVISOR_ACTOR_ID,

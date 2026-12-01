@@ -111,7 +111,7 @@ export async function startMeshPongWebSocketHost(
     startedNodes.push(client);
 
     const transportUrl = requireTransportUrl(server, 'server');
-    const matchAddress = server.requireActor('matchCoordinator').address;
+    const matchAddress = server.actors.matchCoordinator.require().address;
     const runtime: StartedMeshPongWebSocketHost = {
       mode: 'websocket',
       clientNodeAddress,

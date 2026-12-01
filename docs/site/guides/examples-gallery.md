@@ -45,9 +45,9 @@ present in the assigned inventory.
 
 ### 4. Gated Chain
 
-Run `pnpm examples:gated-chain`. Compare the successful extract-and-explain path
-with the rejected extraction: look for `EXPLAIN SKIPPED` and one model call
-instead of two. The
+Run `pnpm examples:gated-chain`. Compare first-pass success, a successful repair,
+and a repair that fails the same gate. Look for the `:repair` run after the
+failed check and `EXPLAIN SKIPPED` when Extract still cannot pass. The
 [chain guide](https://github.com/0xjcf/actor-web/blob/HEAD/packages/actor-agent/README.md#gate-a-prompt-chain)
 explains why preserving a verbatim quote does not validate the explanation.
 

@@ -1,3 +1,4 @@
+import type { ActorAddress } from '@actor-web/runtime';
 import type { ReviewHandoff } from './check-protocol.js';
 import type { Assignment } from './definitions.js';
 import type { StageRecord } from './stage-sessions.js';
@@ -6,7 +7,7 @@ import type { PendingAttempt } from './team-attempt.js';
 export type Decision = 'awaitingReceipt' | 'unknown' | 'reviewReady' | 'checkFailed';
 export type TeamCheckpoint = {
   assignment: Assignment;
-  pending: PendingAttempt;
+  pending: Omit<PendingAttempt, 'ownerAddress'> & { ownerAddress: ActorAddress };
   records: StageRecord[];
   decision: Decision;
   handoff: ReviewHandoff | null;

@@ -169,7 +169,7 @@ Use the split like this:
 
 ```ts
 const runtime = await startRuntime(logistics);
-const shipmentSource = runtime.shipment.commands();
+const shipmentSource = runtime.actors.shipment.commands();
 
 const shipmentHost = igniteCore({
   source: shipmentSource,

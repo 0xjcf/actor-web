@@ -1,8 +1,7 @@
-import type { ActorRef } from '@actor-web/runtime';
 import { test as igniteTest } from 'ignite-element';
 import { describe, expect, it } from 'vitest';
 import { startMeshPongLocal } from '../modes/local';
-import type { PongMatchCommand, PongMatchRosterHandoff, PongMatchState } from '../pong-contract';
+import type { PongMatchRosterHandoff } from '../pong-contract';
 import {
   createInitialPongRoom,
   type PongRoomCommand,
@@ -242,13 +241,8 @@ describe('Mesh Pong Ignite headless workflow', () => {
       if (!server) {
         throw new Error('Expected Mesh Pong local server node.');
       }
-      const room = (await server.system.lookup(pong.actors.room.address)) as ActorRef<
-        PongRoomState,
-        PongRoomCommand
-      > | null;
-      const matchCoordinator = (await server.system.lookup(
-        pong.actors.matchCoordinator.address
-      )) as ActorRef<PongMatchState, PongMatchCommand> | null;
+      const room = await server.system.lookup(pong.actors.room.address);
+      const matchCoordinator = await server.system.lookup(pong.actors.matchCoordinator.address);
       if (!room || !matchCoordinator) {
         throw new Error('Expected canonical Mesh Pong Room and MatchCoordinator actors.');
       }

@@ -1,3 +1,4 @@
+import type { ActorRequest } from '@actor-web/runtime';
 import type {
   PongControllerSlot,
   PongControllerType,
@@ -47,7 +48,9 @@ interface PongRoomRevisionedCommand {
   readonly expectedRevision: number;
 }
 
-export type PongRoomCommand =
+export type PongRoomCommand = ActorRequest<PongRoomMessage, PongRoomResult>;
+
+type PongRoomMessage =
   | { readonly type: 'GET_ROOM' }
   | (PongRoomRevisionedCommand & { readonly type: 'CREATE_ROOM'; readonly code: string })
   | (PongRoomRevisionedCommand & { readonly type: 'JOIN_ROOM' })

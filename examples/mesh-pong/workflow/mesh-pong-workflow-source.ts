@@ -1,4 +1,4 @@
-import type { ActorMessage, ActorRef } from '@actor-web/runtime';
+import type { ActorRef } from '@actor-web/runtime';
 import { ask } from '@actor-web/runtime/browser';
 import type { ActorWebSource } from 'ignite-element/actor-web';
 import { igniteCore } from 'ignite-element/actor-web';
@@ -187,7 +187,7 @@ export function createMeshPongWorkflowSource(
   };
   const refresh = async (): Promise<MeshPongWorkflowState> => {
     const [roomResult, match] = await Promise.all([
-      options.actors.room.ask<PongRoomResult>({ type: 'GET_ROOM' }),
+      options.actors.room.ask({ type: 'GET_ROOM' }),
       ask(options.actors.matchCoordinator, { type: 'GET_MATCH' }),
     ]);
     if (roomResult.ok) applyRoom(roomResult.room);
@@ -196,9 +196,7 @@ export function createMeshPongWorkflowSource(
     return context;
   };
 
-  const roomRef = options.actors.room as ActorRef<PongRoomState, PongRoomCommand> & {
-    subscribeEvent?: (listener: (event: ActorMessage) => void) => () => void;
-  };
+  const roomRef = options.actors.room;
   if (roomRef.subscribeSnapshot) {
     stops.push(
       roomRef.subscribeSnapshot((snapshot) => {
@@ -254,10 +252,10 @@ export function createMeshPongWorkflowSource(
       }
       if (message.type === 'REFRESH') return refresh();
 
-      const currentRoom = await options.actors.room.ask<PongRoomResult>({ type: 'GET_ROOM' });
+      const currentRoom = await options.actors.room.ask({ type: 'GET_ROOM' });
       if (!currentRoom.ok) return currentRoom;
-      const result = await options.actors.room.ask<PongRoomResult>(
-        roomCommand(message, options.sessionId, currentRoom.room.revision) as never
+      const result = await options.actors.room.ask(
+        roomCommand(message, options.sessionId, currentRoom.room.revision)
       );
       if (result.ok) applyRoom(result.room);
       context = reduceMeshPongWorkflow(context, {

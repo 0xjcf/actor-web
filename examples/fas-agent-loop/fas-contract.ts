@@ -1,3 +1,5 @@
+import type { ActorRequest } from '@actor-web/runtime';
+
 export type FasTaskPhase =
   | 'submitted'
   | 'planning'
@@ -105,32 +107,44 @@ export type FasSupervisorCommand =
   | { type: 'TASK_SUBMITTED'; taskId: string }
   | { type: 'GET_SUPERVISOR_STATUS' };
 
-export type PlannerAgentCommand = {
-  type: 'PLAN_TASK';
-  taskId: string;
-  title: string;
-  prompt: string;
-};
+export type PlannerAgentCommand = ActorRequest<
+  {
+    type: 'PLAN_TASK';
+    taskId: string;
+    title: string;
+    prompt: string;
+  },
+  { plan: FasPlan }
+>;
 
-export type ImplementerAgentCommand = {
-  type: 'IMPLEMENT_TASK';
-  taskId: string;
-  plan: FasPlan;
-  attempt: number;
-};
+export type ImplementerAgentCommand = ActorRequest<
+  {
+    type: 'IMPLEMENT_TASK';
+    taskId: string;
+    plan: FasPlan;
+    attempt: number;
+  },
+  { readonly patch: FasPatch; readonly toolCall: FasToolInvocation }
+>;
 
-export type VerifierAgentCommand = {
-  type: 'VERIFY_TASK';
-  taskId: string;
-  patch: FasPatch;
-};
+export type VerifierAgentCommand = ActorRequest<
+  {
+    type: 'VERIFY_TASK';
+    taskId: string;
+    patch: FasPatch;
+  },
+  { readonly result: FasValidationResult; readonly toolCall: FasToolInvocation }
+>;
 
-export type ReviewerAgentCommand = {
-  type: 'REVIEW_TASK';
-  taskId: string;
-  patch: FasPatch;
-  validation: FasValidationResult;
-};
+export type ReviewerAgentCommand = ActorRequest<
+  {
+    type: 'REVIEW_TASK';
+    taskId: string;
+    patch: FasPatch;
+    validation: FasValidationResult;
+  },
+  { readonly result: FasReviewResult; readonly toolCall: FasToolInvocation }
+>;
 
 export type FasTaskEvent =
   | { type: 'TASK_SUBMITTED'; taskId: string; title: string }

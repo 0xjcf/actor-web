@@ -19,16 +19,12 @@ import {
   type PlayerSessionCommand,
   type PlayerSessionEvent,
   PONG_FIELD,
-  type PongBallContext,
   type PongLobbyCommand,
   type PongLobbyEvent,
-  type PongLobbyState,
   type PongMatchCommand,
   type PongMatchEvent,
   type PongMatchMode,
-  type PongPaddleState,
   type PongPlayerSessionParams,
-  type PongPlayerSessionState,
   type PongScoreState,
   type PongSide,
   pauseMatchLifecycle,
@@ -82,9 +78,7 @@ function invalidMatchCommand() {
 
 export const ballBehavior = defineBehavior<BallCommand, BallEvent>()
   .withContext(createInitialBallContext(DEFAULT_PONG_SEED))
-  .onMessage(({ message, actor }) => {
-    const context = actor.getSnapshot().context as PongBallContext;
-
+  .onMessage(({ message, context }) => {
     if (message.type === 'GET_BALL') {
       return { reply: context };
     }
@@ -126,9 +120,7 @@ export const ballBehavior = defineBehavior<BallCommand, BallEvent>()
 export function createPaddleBehavior(side: PongSide) {
   return defineBehavior<PaddleCommand, PaddleEvent>()
     .withContext(createInitialPaddle(side))
-    .onMessage(({ message, actor }) => {
-      const context = actor.getSnapshot().context as PongPaddleState;
-
+    .onMessage(({ message, context }) => {
       if (message.type === 'GET_PADDLE') {
         return { reply: context };
       }
@@ -148,9 +140,7 @@ export function createPaddleBehavior(side: PongSide) {
 
 export const scoreBehavior = defineBehavior<ScoreCommand, ScoreEvent>()
   .withContext(createInitialScore())
-  .onMessage(({ message, actor }) => {
-    const context = actor.getSnapshot().context as PongScoreState;
-
+  .onMessage(({ message, context }) => {
     if (message.type === 'GET_SCORE') {
       return { reply: context };
     }
@@ -185,9 +175,7 @@ export const scoreBehavior = defineBehavior<ScoreCommand, ScoreEvent>()
 export function createPlayerSessionBehavior(params: PongPlayerSessionParams) {
   return defineBehavior<PlayerSessionCommand, PlayerSessionEvent>()
     .withContext(createInitialPlayerSession(params.sessionId))
-    .onMessage(({ message, actor }) => {
-      const context = actor.getSnapshot().context as PongPlayerSessionState;
-
+    .onMessage(({ message, context }) => {
       if (message.type === 'GET_SESSION') {
         return { reply: context };
       }
@@ -258,9 +246,7 @@ export function createPlayerSessionBehavior(params: PongPlayerSessionParams) {
 
 export const lobbyBehavior = defineBehavior<PongLobbyCommand, PongLobbyEvent>()
   .withContext(createInitialLobby())
-  .onMessage(({ message, actor }) => {
-    const context = actor.getSnapshot().context as PongLobbyState;
-
+  .onMessage(({ message, context }) => {
     if (message.type === 'GET_LOBBY') {
       return { reply: context };
     }
@@ -332,8 +318,7 @@ export const lobbyBehavior = defineBehavior<PongLobbyCommand, PongLobbyEvent>()
 
 export const matchCoordinatorBehavior = defineBehavior<PongMatchCommand, PongMatchEvent>()
   .withContext(createInitialMatchState())
-  .onMessage(({ message, actor }) => {
-    const context = actor.getSnapshot().context;
+  .onMessage(({ message, context }) => {
     if (message.type === 'GET_MATCH') {
       return { reply: context satisfies ReplyOf<typeof message> };
     }

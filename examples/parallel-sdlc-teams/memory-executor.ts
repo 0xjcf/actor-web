@@ -5,7 +5,7 @@ import {
   matchesCandidateBytes,
   type ReceiptLookupReply,
 } from './check-protocol.js';
-import { expectOk, ok, type Result, refuse } from './definitions.js';
+import { expectOk, ok, refuse } from './definitions.js';
 import {
   type CheckBinding,
   type HostReceipt,
@@ -34,40 +34,40 @@ export async function startMemoryExecutor(
   const expected = new TextEncoder().encode(expectedLabel);
   const behavior = defineBehavior<Command>()
     .withContext<Store>({ executions: 0, receipt: null })
-    .onMessage(({ context, message }) => {
-      if (message.type === 'LOOKUP_RECEIPT') {
+    .onMessages({
+      LOOKUP_RECEIPT({ context, message }) {
         const reply: ReceiptLookupReply =
           matchesBinding(binding, message.binding) && context.receipt
             ? found(context.receipt)
             : { type: 'RECEIPT_UNAVAILABLE', binding: { ...message.binding } };
         return { reply: ok(reply) };
-      }
-      if (
-        message.type !== 'EXECUTE_CHECK' ||
-        !matchesBinding(binding, message.binding) ||
-        binding.checkId !== 'expected-label' ||
-        message.expectedLabel !== expectedLabel
-      ) {
-        return { reply: refuse('CHECK_NOT_ADMITTED') };
-      }
-      if (!verified) return { reply: refuse('CANDIDATE_DIGEST_MISMATCH') };
-      if (context.receipt) return { reply: ok(found(context.receipt)) };
-      const passed =
-        bytes.length === expected.length && bytes.every((byte, i) => byte === expected[i]);
-      const receipt = { ...binding, passed };
-      return {
-        context: { executions: context.executions + 1, receipt },
-        reply: ok(found(receipt)),
-      };
+      },
+      EXECUTE_CHECK({ context, message }) {
+        if (
+          !matchesBinding(binding, message.binding) ||
+          binding.checkId !== 'expected-label' ||
+          message.expectedLabel !== expectedLabel
+        ) {
+          return { reply: refuse('CHECK_NOT_ADMITTED') };
+        }
+        if (!verified) return { reply: refuse('CANDIDATE_DIGEST_MISMATCH') };
+        if (context.receipt) return { reply: ok(found(context.receipt)) };
+        const passed =
+          bytes.length === expected.length && bytes.every((byte, i) => byte === expected[i]);
+        const receipt = { ...binding, passed };
+        return {
+          context: { executions: context.executions + 1, receipt },
+          reply: ok(found(receipt)),
+        };
+      },
     });
-  const ref = await system.spawn<Command, unknown, Store>(behavior, {
+  const ref = await system.spawn(behavior, {
     id: `executor-${binding.executorId}-${binding.attemptId}`,
     supervision: { strategy: 'stop' },
   });
   return {
-    execute: (request: ExecuteCheck) => ref.ask<Result<ReceiptEvent>>(request),
-    lookup: async (request: LookupReceipt) =>
-      expectOk(await ref.ask<Result<ReceiptLookupReply>>(request)),
+    execute: (request: ExecuteCheck) => ref.ask(request),
+    lookup: async (request: LookupReceipt) => expectOk(await ref.ask(request)),
     executions: () => ref.getSnapshot().context.executions,
   };
 }
