@@ -32,6 +32,8 @@ For machine output, `--json` prints one single-run JSON summary to stdout. `--co
 
 `--output` optionally writes a full report with observations and structured runner traces at the end; it refuses to overwrite an existing path. Model/provider failures are reported, not retried or dropped.
 
+Archived `evals/*-live.json` reports retain the bytes written by the runner; the repository formatter does not rewrite them.
+
 ## Tools and mock cases
 
 <!-- Scoped record schemas from evidence.ts; data generation from createDataset in fixtures.ts. -->

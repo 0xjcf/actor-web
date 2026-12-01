@@ -74,7 +74,7 @@ function teamBehavior(
 ) {
   const { task, team } = assignment;
   const identity: TaskRevision = { taskId: task.id, taskRevision: task.revision };
-  const { step, records: stages } = sessions;
+  const { step, readRecords } = sessions;
   const finish = <T>(reply: Result<T>) => ({ context: { used: true, pending: null }, reply });
 
   async function reviewAndDocument(
@@ -99,7 +99,7 @@ function teamBehavior(
     );
     if (!reviewed.ok) return reviewed;
     const documented = await step('document', () => documentLabel(candidate, reviewed.value), ok);
-    return documented.ok ? ok({ ...identity, stages }) : documented;
+    return documented.ok ? ok({ ...identity, stages: readRecords() }) : documented;
   }
 
   async function resume(pending: PendingAttempt, handoff: ReviewHandoff) {
@@ -112,7 +112,7 @@ function teamBehavior(
     };
     sessions.settle(pending.test, ok(check));
     const report = await reviewAndDocument(candidate, check);
-    recovery?.finish(stages);
+    recovery?.finish(readRecords());
     return finish(
       report.ok
         ? ok({
@@ -188,10 +188,17 @@ function teamBehavior(
 
       const candidate = build.value;
       if (message.type === 'BEGIN_ATTEMPT') {
-        const opened = await openAttempt(system, sessions, runId, task, candidate, message.target);
+        const opened = await openAttempt(
+          system,
+          sessions,
+          runId,
+          task,
+          candidate,
+          message.target,
+          recovery && ((pending) => recovery.open(assignment, pending, readRecords()))
+        );
         if (!opened.ok) return finish(opened);
         const { ownerAddress, execute } = opened.value;
-        recovery?.open(assignment, opened.value, stages);
         return {
           context: { used: true, pending: opened.value },
           reply: ok(structuredClone({ ownerAddress, execute, candidate } satisfies OpenAttempt)),
@@ -316,13 +323,20 @@ export async function startTeams({
       readyTeams.delete(address);
       const { ref, readStages } = ready;
       if (!(await ref.isAlive())) return refuse('TEAM_NOT_FOUND');
-      const opened = await ref.ask(
-        { type: 'BEGIN_ATTEMPT', target: structuredClone(target), injectWrongCandidate },
-        15_000
-      );
-      if (!opened.ok) return opened;
-      // Local host capability, not part of the serializable executor request.
-      return ok(connect(ref, opened.value, readStages));
+      let connected = false;
+      try {
+        const opened = await ref.ask(
+          { type: 'BEGIN_ATTEMPT', target: structuredClone(target), injectWrongCandidate },
+          15_000
+        );
+        if (!opened.ok) return opened;
+        // Local host capability, not part of the serializable executor request.
+        const attempt = connect(ref, opened.value, readStages);
+        connected = true;
+        return ok(attempt);
+      } finally {
+        if (!connected) await ref.stop();
+      }
     },
     async runTeam(
       address: ActorAddress,

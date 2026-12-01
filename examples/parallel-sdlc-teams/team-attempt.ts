@@ -30,7 +30,8 @@ export async function openAttempt(
   teamId: string,
   task: Task,
   candidate: Candidate,
-  { workspaceId, executorId, executorGeneration }: CheckTarget
+  { workspaceId, executorId, executorGeneration }: CheckTarget,
+  checkpoint?: (pending: PendingAttempt) => void
 ): Promise<Result<PendingAttempt>> {
   const binding: CheckBinding = {
     ...(await pinCandidate(workspaceId, new TextEncoder().encode(candidate.label))),
@@ -45,22 +46,28 @@ export async function openAttempt(
     id: `${teamId}-task-check`,
     supervision: { strategy: 'stop' },
   });
-  const decision = await owner.ask({ type: 'DISPATCH_CHECK' });
-  if (!('value' in decision) || decision.value !== 'awaitingReceipt') {
-    await owner.stop();
-    return refuse('CHECK_NOT_DISPATCHED');
+  let retained = false;
+  try {
+    const decision = await owner.ask({ type: 'DISPATCH_CHECK' });
+    if (!('value' in decision) || decision.value !== 'awaitingReceipt') {
+      return refuse('CHECK_NOT_DISPATCHED');
+    }
+    // Preparing a request is not a passing check. Only the owner can later settle this stage.
+    const { stage, result } = await sessions.run<ExecuteCheck>('test', (testSessionId) => ({
+      type: 'EXECUTE_CHECK',
+      binding,
+      trace: { teamId, testSessionId },
+      expectedLabel: task.expectedLabel,
+    }));
+    if (!result.ok) {
+      sessions.settle(stage, result);
+      return result;
+    }
+    const pending = { ownerAddress: owner.address, candidate, execute: result.value, test: stage };
+    checkpoint?.(pending);
+    retained = true;
+    return ok(pending);
+  } finally {
+    if (!retained) await owner.stop();
   }
-  // Preparing a request is not a passing check. Only the owner can later settle this stage.
-  const { stage, result } = await sessions.run<ExecuteCheck>('test', (testSessionId) => ({
-    type: 'EXECUTE_CHECK',
-    binding,
-    trace: { teamId, testSessionId },
-    expectedLabel: task.expectedLabel,
-  }));
-  if (!result.ok) {
-    sessions.settle(stage, result);
-    await owner.stop();
-    return result;
-  }
-  return ok({ ownerAddress: owner.address, candidate, execute: result.value, test: stage });
 }

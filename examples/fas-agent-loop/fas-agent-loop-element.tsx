@@ -14,13 +14,8 @@ export async function stopFasAgentLoopElementRuntime(): Promise<void> {
   await (await runtime).stop();
 }
 
-function taskInputFromForm(event: Event) {
-  event.preventDefault();
-  if (!(event.currentTarget instanceof HTMLFormElement)) {
-    return null;
-  }
-
-  const form = new FormData(event.currentTarget);
+function taskInputFromForm(element: HTMLFormElement) {
+  const form = new FormData(element);
   const title = String(form.get('title') ?? '').trim();
   const prompt = String(form.get('prompt') ?? '').trim();
   const taskId = String(form.get('taskId') ?? '').trim() || `task-${Date.now().toString(36)}`;
@@ -34,6 +29,26 @@ function taskInputFromForm(event: Event) {
     title,
     prompt,
   };
+}
+
+async function runTaskFromForm(event: Event, runTask: FasDashboardCommands['runTask']) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!(form instanceof HTMLFormElement)) return;
+
+  const input = taskInputFromForm(form);
+  if (!input) return;
+
+  const alert = form.querySelector('[role="alert"]');
+  if (alert) alert.textContent = '';
+  try {
+    const result = await runTask(input);
+    if (!result.ok && alert) {
+      alert.textContent = `Task ID "${result.taskId}" already has different input. Use a new ID.`;
+    }
+  } catch {
+    if (alert) alert.textContent = 'Could not run the workflow.';
+  }
 }
 
 function renderDashboard(view: FasTaskDashboardView & Pick<FasDashboardCommands, 'runTask'>) {
@@ -59,12 +74,7 @@ function renderDashboard(view: FasTaskDashboardView & Pick<FasDashboardCommands,
               <h2>Submit Task</h2>
               <form
                 class="form"
-                onSubmit={(event: Event) => {
-                  const input = taskInputFromForm(event);
-                  if (input) {
-                    void view.runTask(input);
-                  }
-                }}
+                onSubmit={(event: Event) => void runTaskFromForm(event, view.runTask)}
               >
                 <label>
                   Task ID
@@ -81,6 +91,7 @@ function renderDashboard(view: FasTaskDashboardView & Pick<FasDashboardCommands,
                   </textarea>
                 </label>
                 <button type="submit">Run Workflow</button>
+                <p class="tool-failed" role="alert" />
               </form>
             </section>
 

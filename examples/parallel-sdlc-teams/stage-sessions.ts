@@ -52,15 +52,20 @@ export function stageSessions(
       id: `${runId}-${role}`,
       supervision: { strategy: 'stop' },
     });
-    if (role === 'review') {
-      reviewSessions++;
-      recovery?.onReviewSpawn();
-    }
-    const { id, revision } = team[role];
-    const stage = { role, definition: { id, revision }, sessionAddress: session.address };
-    observe({ ...identity, ...stage, status: 'running' });
     try {
-      const result = await session.ask({ type: 'RUN_STAGE' }, 2_000);
+      if (role === 'review') {
+        reviewSessions++;
+        recovery?.onReviewSpawn();
+      }
+      const { id, revision } = team[role];
+      const stage = { role, definition: { id, revision }, sessionAddress: session.address };
+      observe({ ...identity, ...stage, status: 'running' });
+      const result = await session.ask({ type: 'RUN_STAGE' }, 2_000).catch((error: unknown) => {
+        // No local reply was accepted. This says nothing about external work or receipts.
+        if (error instanceof Error && error.name === 'AskPatternTimeout')
+          return refuse('STAGE_TIMEOUT');
+        throw error;
+      });
       return { stage, result };
     } finally {
       await session.stop();
@@ -90,5 +95,6 @@ export function stageSessions(
     reviewSessions,
     documented: records.some((stage) => stage.fact.kind === 'document'),
   });
-  return { run, settle, step, records, snapshot };
+  const readRecords = () => structuredClone(records);
+  return { run, settle, step, readRecords, snapshot };
 }

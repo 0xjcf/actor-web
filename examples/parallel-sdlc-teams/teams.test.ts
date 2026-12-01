@@ -16,6 +16,7 @@ import {
   publishDemoDefinitions,
   runDemoTeams,
 } from './scenario.js';
+import { stageSessions } from './stage-sessions.js';
 import { acceptCheck, buildLabel, checkLabel, planLabel, scriptedReview } from './stages.js';
 import { type StageProgress, startTeams } from './teams.js';
 
@@ -324,6 +325,35 @@ test('a projection that throws and mutates its copy cannot change the team outco
   } finally {
     await app.stop();
     diagnostic.mockRestore();
+  }
+});
+
+test('a throwing Review spawn checkpoint still closes the session without doing review work', async () => {
+  const app = await startTeams();
+  try {
+    const baseline = (await app.system.listActors()).sort();
+    const assignment = expectOk(app.registry.pin(checkout, registerDefaults(app.registry)));
+    const failure = new Error('Could not record Review spawn');
+    const work = vi.fn();
+    const sessions = stageSessions(
+      app.system,
+      assignment,
+      'review-checkpoint',
+      () => {},
+      undefined,
+      {
+        records: [],
+        reviewSessions: 0,
+        onReviewSpawn() {
+          throw failure;
+        },
+      }
+    );
+    await expect(sessions.run('review', work)).rejects.toBe(failure);
+    expect(work).not.toHaveBeenCalled();
+    expect((await app.system.listActors()).sort()).toEqual(baseline);
+  } finally {
+    await app.stop();
   }
 });
 
