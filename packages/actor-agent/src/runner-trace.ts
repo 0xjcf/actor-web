@@ -1,5 +1,9 @@
 import type { JsonValue } from '@actor-web/runtime';
-import type { ActorAgentLlmMessage, ActorAgentLlmRequest, ActorAgentTokenUsage } from './index.js';
+import type {
+  ActorAgentLlmMessage,
+  ActorAgentLlmRequest,
+  ActorAgentTokenUsage,
+} from './agent-loop.js';
 import { JsonPayloadTooLarge, snapshotJson } from './runner-json.js';
 import {
   AGENT_TRACE_SCHEMA_VERSION,

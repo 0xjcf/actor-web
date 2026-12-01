@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  ActorAgentLlmProvider,
-  AgentTraceOptions,
-  AgentValidationCheckReporter,
+import {
+  type ActorAgentLlmProvider,
+  AgentRunnerError,
+  type AgentTraceOptions,
+  type AgentValidationCheckReporter,
+  createAgent,
 } from '@actor-web/agent';
-import { AgentRunnerError, createAgent } from '@actor-web/agent/runner';
 import { AgentOutputError, type AgentOutputErrorCode, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 import {

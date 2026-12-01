@@ -114,7 +114,7 @@ export function validateActorWebRequiredTools(
   tools: ActorToolRegistry | undefined
 ): void {
   const missingTools = getActorWebRequiredToolNames(actorDescriptor).filter(
-    (toolName) => typeof tools?.[toolName] !== 'function'
+    (toolName) => !tools || !Object.hasOwn(tools, toolName) || typeof tools[toolName] !== 'function'
   );
   if (missingTools.length > 0) {
     throw new Error(

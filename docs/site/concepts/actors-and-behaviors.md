@@ -37,6 +37,7 @@ The builder steps:
   machine or a lightweight FSM constraint map (see
   [State & machines](/concepts/state-and-machines)).
 - **`onMessage(handler)`** — the catch-all handler.
+- **`on({ TYPE: handler })`** — handle each command by name and infer its reply.
 - **`onTransition({ TYPE: handler })`** — per-message handlers, used with a
   machine/FSM.
 - **`onStart` / `onStop`** — lifecycle hooks.
@@ -44,16 +45,17 @@ The builder steps:
 
 ## The handler
 
-Every handler receives the same shape:
+Ordinary message handlers receive two fields:
 
 ```ts
-({ message, context, actor, tools }) => result
+({ message, context }) => result
 ```
 
 - **`message`** — the incoming message (narrowed to its `type`).
 - **`context`** — current state.
-- **`actor`** — a handle to *this* actor (`getSnapshot()`, self `send`/`ask`).
-- **`tools`** — the actor's declared [tools](/concepts/tools) for I/O.
+- A behavior that opts in to [tools](/concepts/tools) additionally receives
+  `tools`. The host supplies its implementations. A plain handler has no actor
+  instance, toolbox, or outbound `ask` callback.
 
 What it returns is an `ActorHandlerResult` — see
 [Messages](/concepts/messages) for `context` / `reply` / `emit`, and the
@@ -70,5 +72,4 @@ declarative `MessagePlan` for talking to other actors.
   can be the whole behavior. Add an `onTransition` handler only for events that
   emit or do I/O.
 
-All three share the same handler signature, so you can start simple and add a
-machine later without rewriting handlers.
+All three can return facts without reading or dispatching the underlying machine.

@@ -12,9 +12,9 @@ state without giving the transport or view workflow authority.
 
 ### Ping/Pong: behaviors only
 
-Ping asks Pong when it receives `START`. Pong replies `PONG` when it receives
-`PING`. Both rules live in `defineBehavior`. Spawn the two actors directly,
-without a topology or a model.
+Ping replies to `START` with a `PING` command. The host delivers that command to
+Pong and receives `PONG`. Both actors finish their turn before the next request;
+neither needs a handle to the other actor.
 
 ```ts
 import { createActorSystem, defineBehavior } from '@actor-web/runtime';
@@ -24,24 +24,25 @@ await system.start();
 
 try {
   const pong = await system.spawn(
-    defineBehavior<{ type: 'PING' }>().onMessages({
+    defineBehavior<{ type: 'PING' }>().on({
       PING: () => ({ reply: 'PONG' as const }),
     }),
     { id: 'pong' },
   );
   const ping = await system.spawn(
-    defineBehavior<{ type: 'START' }>().onMessages({
-      START: async () => ({ reply: await pong.ask({ type: 'PING' }) }),
+    defineBehavior<{ type: 'START' }>().on({
+      START: () => ({ reply: { type: 'PING' } as const }),
     }),
     { id: 'ping' },
   );
-  console.log(await ping.ask({ type: 'START' })); // PONG
+  const command = await ping.ask({ type: 'START' });
+  console.log(await pong.ask(command)); // PONG
 } finally {
   await system.stop();
 }
 ```
 
-The caller starts the exchange; Ping's behavior owns the handoff. A
+The host routes the exchange; the behaviors decide the replies. A
 [topology](../site/getting-started/topology-and-runtime.md) declares where stable
 actors start. It does not decide how they respond.
 
@@ -65,8 +66,9 @@ Run `pnpm examples:dev:local` from Actor-Web and open
    revisions, definition revisions, and grants. Retirement then blocks new
    allocations that use the reviewer without changing either pin. No specialist
    sessions have opened yet.
-3. **Run both teams.** Each team opens a new, single-use actor for each stage,
-   with its own session address. Plan, Build, and Test produce typed facts.
+3. **Run both teams.** A team admits one stage at a time. Outside the Team's
+   mailbox turn, the host runs a single-use stage actor and delivers its
+   correlated result in a new turn. Plan, Build, and Test produce typed facts.
    Review sees only its pinned, task-local evidence: v1 gets the Test record
    and candidate artifact; v2 gets the Test record alone. The scripted advisor
    is not a provider and does not own a transition. The team accepts a
@@ -111,7 +113,7 @@ actor, not recovery after a process restart.
 
 | Current state | Event and condition | Next state |
 | --- | --- | --- |
-| `ready` | Team asks owner to `DISPATCH_CHECK` | `awaitingReceipt` |
+| `ready` | Host delivers the admitted `DISPATCH_CHECK` to the task owner | `awaitingReceipt` |
 | `awaitingReceipt` | `RECEIPT_TIMEOUT` names this `attemptId` | `unknown` (hold; no retry) |
 | `awaitingReceipt` or `unknown` | `HOST_RECEIPT` matches; `passed` is `true` | `reviewReady` |
 | `awaitingReceipt` or `unknown` | `HOST_RECEIPT` matches; `passed` is `false` | `checkFailed` |
@@ -136,10 +138,11 @@ closes and the call returns **before** a receipt exists. The successful result
 contains the candidate, the execution request, the task owner's address for
 observation, and a local `deliver(event)` method.
 
-Deliver `RECEIPT_TIMEOUT` or `HOST_RECEIPT` through that method. The team
-retains its candidate and forwards the event to its pinned owner. A timeout
-leaves the attempt held; a matching failure ends the lane. Only the owner's
-accepted pass produces the handoff that opens the pinned Review session.
+Deliver `RECEIPT_TIMEOUT` or `HOST_RECEIPT` through that method. The host
+asks the pinned task owner, then delivers its decision in a separate Team
+turn. The Team checks the attempt binding before advancing. A timeout leaves
+the attempt held; a matching failure ends the lane. Only the owner's accepted
+pass produces the handoff that opens the pinned Review session.
 In this in-memory path, the team refuses a caller-supplied `START_REVIEW`;
 a duplicate receipt cannot start more work. The owner stays observable until
 `app.stop()`.
@@ -172,8 +175,8 @@ count and Document fact. It receives no command handles. These measurements
 are for one task and attempt, not counts of deliveries or UI events.
 
 1. Start `checkout@3` (local fixture, `reviewer@1`) and `profile@1` (cloud
-   fixture, `reviewer@2`). Use a barrier to establish overlap: both teams must
-   have started before either can finish.
+   fixture, `reviewer@2`). Both teams can make progress independently;
+   a held receipt in one lane must not stall the other.
 2. Let Checkout execute and store a passing receipt. Withhold **delivery**,
    not execution. Signal the timeout for that attempt and keep the receipt held
    until Profile has reached Document. Checkout must still be `unknown`.
@@ -279,7 +282,7 @@ not send them.
 | --- | --- | --- |
 | `EXECUTE_CHECK` | Control → assigned worker | Run the Test session's prepared request against the admitted `expectedLabel`. This is distinct from the owner's local `DISPATCH_CHECK` transition. |
 | `LOOKUP_RECEIPT` | Control → assigned worker | Read the existing result for the original binding. A miss never executes the check. |
-| `HOST_RECEIPT` / `RECEIPT_UNAVAILABLE` | Worker → control | Control admits the source and binding, then delivers the receipt or a timeout through the team to the owner. Unavailable is not `passed: false`. |
+| `HOST_RECEIPT` / `RECEIPT_UNAVAILABLE` | Worker → control | Control admits the source and binding, delivers a receipt or timeout to the task owner, then presents the decision to the Team. Unavailable is not `passed: false`. |
 | `START_REVIEW` | Within control → pinned team | Deliver the saved handoff derived from the owner's `reviewReady` decision. Neither worker nor browser can send it to the team. |
 
 The artifact reference is the pair `(workspaceId, candidateDigest)` already in
@@ -334,7 +337,7 @@ Document in Parallel SDLC Teams is a generated summary, not a board column.
 
 ## Design note: proposed API names
 
-`toolHandlers`, `reply.ok`, `reply.refuse`, `ActorResult`,
+`reply.ok`, `reply.refuse`, `ActorResult`,
 and `runtime.createClient` are design ideas, not the APIs used by these lessons.
 Current examples use `defineTopology`, `startRuntime`, plain
 `{ reply, context }` handler returns, and refs from the started runtime.

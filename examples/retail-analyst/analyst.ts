@@ -1,11 +1,12 @@
-import type {
-  ActorAgentLlmProvider,
-  AgentRunTraceSnapshot,
-  AgentTraceEvent,
-  AgentTraceModel,
-  AgentTraceProfile,
+import {
+  type ActorAgentLlmProvider,
+  AgentRunnerError,
+  type AgentRunTraceSnapshot,
+  type AgentTraceEvent,
+  type AgentTraceModel,
+  type AgentTraceProfile,
+  createAgent,
 } from '@actor-web/agent';
-import { AgentRunnerError, createAgent } from '@actor-web/agent/runner';
 import { structured } from '@actor-web/agent/zod';
 import {
   Advisory,

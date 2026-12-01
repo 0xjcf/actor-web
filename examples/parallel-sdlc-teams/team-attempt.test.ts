@@ -1,13 +1,11 @@
 // @vitest-environment node
-import { ask, parse } from '@actor-web/runtime';
+import { parse } from '@actor-web/runtime';
 import { createActorReadModelSource } from '@actor-web/runtime/browser';
 import { expect, test, vi } from 'vitest';
 import { matchesCandidateBytes, reviewHandoff } from './check-protocol.js';
 import { expectOk, registerDefaults, roles } from './definitions.js';
 import { allocateDemoTeams, checkout, publishDemoDefinitions } from './scenario.js';
-import { stageSessions } from './stage-sessions.js';
-import { buildLabel, planLabel, scriptedReview } from './stages.js';
-import { openAttempt } from './team-attempt.js';
+import { scriptedReview } from './stages.js';
 import { type StageProgress, startTeams } from './teams.js';
 
 const local = { workspaceId: 'checkout-workspace', executorId: 'local', executorGeneration: 2 };
@@ -157,19 +155,23 @@ test.each(['STAGE_FAILED', 'STAGE_TIMEOUT'] as const)(
 );
 
 test('a failed attempt checkpoint releases the check owner before returning the error', async () => {
-  const app = await startTeams();
+  const failure = new Error('Could not save attempt');
+  const app = await startTeams({
+    recovery: () => ({
+      load: () => null,
+      open() {
+        throw failure;
+      },
+      decide: vi.fn(),
+      claim: () => false,
+      spawned: vi.fn(),
+      finish: vi.fn(),
+    }),
+  });
   try {
     const baseline = (await app.system.listActors()).sort();
-    const assignment = expectOk(app.registry.pin(checkout, registerDefaults(app.registry)));
-    const id = 'checkpoint-test';
-    const sessions = stageSessions(app.system, assignment, id, () => {});
-    const candidate = buildLabel(planLabel(checkout), 'candidate', false);
-    const failure = new Error('Could not save attempt');
-    await expect(
-      openAttempt(app.system, sessions.forTurn(ask), id, checkout, candidate, local, () => {
-        throw failure;
-      })
-    ).rejects.toBe(failure);
+    const { address } = expectOk(await app.allocateTeam(checkout, registerDefaults(app.registry)));
+    await expect(app.beginAttempt(address, local)).rejects.toBe(failure);
     expect((await app.system.listActors()).sort()).toEqual(baseline);
   } finally {
     await app.stop();

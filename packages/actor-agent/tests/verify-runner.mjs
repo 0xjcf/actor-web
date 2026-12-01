@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import * as agent from '@actor-web/agent';
+import * as runner from '@actor-web/agent/runner';
 import { build } from 'vite';
 import { smoke } from './runner-smoke.mjs';
 
@@ -20,6 +22,9 @@ const events = [
   'LOCAL_CLEANUP_OUTCOME',
   'LOCAL_OUTPUT_VALIDATION',
 ];
+assert.equal(runner.createAgent, agent.createAgent);
+assert.equal(runner.AgentRunnerError, agent.AgentRunnerError);
+assert.deepEqual(await smoke(undefined, runner.createAgent), { text: 'verified' });
 assert.deepEqual(await smoke(), { text: 'verified' });
 assert.deepEqual(await smoke(undefined, undefined, {}, true), {
   text: 'verified',
@@ -46,7 +51,15 @@ try {
   const agent = require('@actor-web/agent');
   assert.equal(agent.LLM_TOOL_NAME, 'llm');
   assert.equal(typeof agent.createLlmProvider, 'function');
-  const { createAgentRunner, createAgent } = require('@actor-web/agent/runner');
+  const {
+    createAgentRunner,
+    createAgent: legacyCreate,
+    AgentRunnerError,
+  } = require('@actor-web/agent/runner');
+  const { createAgent } = agent;
+  assert.equal(legacyCreate, createAgent);
+  assert.equal(AgentRunnerError, agent.AgentRunnerError);
+  assert.deepEqual(await smoke(createAgentRunner, legacyCreate), { text: 'verified' });
   assert.deepEqual(await smoke(createAgentRunner, createAgent), { text: 'verified' });
   assert.deepEqual(await smoke(createAgentRunner, createAgent, {}, true), {
     text: 'verified',
@@ -152,7 +165,10 @@ try {
   // Vite dispatches failed preload imports on window; allow the original error
   // to reach the assertion when evaluating a browser bundle in Node.
   globalThis.window = new EventTarget();
-  const { toolName, execution } = await import(pathToFileURL(join(esmOutput, 'entry.mjs')).href);
+  const { toolName, sameHostedEntry, execution } = await import(
+    pathToFileURL(join(esmOutput, 'entry.mjs')).href
+  );
+  assert.equal(sameHostedEntry, true);
   assert.equal(toolName, 'llm');
   assert.deepEqual(execution, { text: 'verified', status: 'settled', evidence: events });
 } finally {

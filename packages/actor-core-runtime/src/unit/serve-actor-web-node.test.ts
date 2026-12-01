@@ -20,8 +20,8 @@ type CounterCommand =
 function createCounterBehavior() {
   return defineBehavior<CounterCommand>()
     .withContext({ count: 0 })
-    .onMessage(async ({ message, actor, tools }) => {
-      const context = actor.getSnapshot().context;
+    .withTools()
+    .onMessage(async ({ message, context, tools }) => {
       if (message.type === 'GET_COUNT') {
         return { reply: context.count };
       }
@@ -1336,8 +1336,7 @@ type ReceiverQuery = { type: 'GET_RECEIVED' } | { type: 'COUNT_CHANGED'; count: 
 function createReceiverBehavior() {
   return defineBehavior<ReceiverQuery>()
     .withContext({ received: 0 })
-    .onMessage(({ message, actor }) => {
-      const context = actor.getSnapshot().context;
+    .onMessage(({ message, context }) => {
       if (message.type === 'GET_RECEIVED') {
         return { reply: context.received };
       }

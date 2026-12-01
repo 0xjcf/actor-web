@@ -16,7 +16,7 @@
     "build": "tsup src/index.ts src/browser.ts src/topology-entry.ts src/node.ts src/event-sourcing-entry.ts src/source.ts src/definition.ts --format cjs,esm && tsc --emitDeclarationOnly && node ../../scripts/verify-exports.mjs .",
     "build:watch": "pnpm build --watch",
     "dev": "vitest --watch",
-    "test": "vitest run",
+    "test": "tsc -p tsconfig.contracts.json && vitest run",
     "test:unit": "vitest run src/unit",
     "test:integration": "vitest run src/integration --exclude '**/distributed-actor-directory.test.ts'",
     "test:all": "vitest run",

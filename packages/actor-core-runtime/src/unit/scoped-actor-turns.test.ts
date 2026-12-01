@@ -3,6 +3,7 @@ import { createMachine, emit } from 'xstate';
 import type { ActorAddress, ActorBehavior } from '../actor-system.js';
 import type { ActorSystemImpl as RuntimeSystem } from '../actor-system-impl.js';
 import type { AutoPublishingRegistry } from '../auto-publishing.js';
+import { internalBehavior } from '../internal-behavior.js';
 import type { DeadLetterQueue } from '../messaging/dead-letter-queue.js';
 import type { ActorRequest, ask as runtimeAsk } from '../request-reply.js';
 import type { ActorSnapshot } from '../types.js';
@@ -411,7 +412,7 @@ describe('actor incarnation and scoped turns', () => {
       type Read = ActorRequest<{ type: 'READ'; label: string }, { actor?: string; label: string }>;
       type Count = { type: 'COUNT' };
       const child = await system.spawn(
-        defineBehavior<Read | Count>().onMessages({
+        defineBehavior<Read | Count>().on({
           READ: ({ message }) => ({
             reply: { actor: contexts.getCurrentActorId(), label: message.label },
           }),
@@ -424,31 +425,29 @@ describe('actor incarnation and scoped turns', () => {
         id: 'unrelated',
       });
       const parent = await system.spawn(
-        defineBehavior().onMessage(async (params) => {
-          const { ask } = params;
-          expectTypeOf(ask).toEqualTypeOf<typeof runtimeAsk>();
-          expectTypeOf<Parameters<ActorBehavior['onMessage']>[0]['ask']>().toEqualTypeOf<
-            typeof runtimeAsk
-          >();
-          expectTypeOf(params).not.toHaveProperty('dependencies');
-          const invalidCommands = () => {
-            // @ts-expect-error This command is not part of the target actor's protocol.
-            void ask(child, { type: 'START' });
-            // @ts-expect-error The target actor requires a label for READ.
-            void ask(child, { type: 'READ' });
-          };
-          expectTypeOf(invalidCommands).toBeFunction();
-          const current = contexts.getCurrentContext();
-          parentEntered.open();
-          await allowChild.pending;
-          const reply = await ask(child, { type: 'READ', label: 'child result' }, 1_000);
-          expectTypeOf(reply).toEqualTypeOf<{ actor: string | undefined; label: string }>();
-          const count = await ask(child, { type: 'COUNT' }, 1_000);
-          expectTypeOf(count).toEqualTypeOf<number>();
-          const restored = contexts.getCurrentContext() === current;
-          childFinished.open();
-          await releaseParent.pending;
-          return { reply: { ...reply, count, restored } };
+        internalBehavior({
+          async onMessage({ ask }) {
+            expectTypeOf(ask).toEqualTypeOf<typeof runtimeAsk>();
+            expectTypeOf<Parameters<ActorBehavior['onMessage']>[0]>().not.toHaveProperty('ask');
+            const invalidCommands = () => {
+              // @ts-expect-error This command is not part of the target actor's protocol.
+              void ask(child, { type: 'START' });
+              // @ts-expect-error The target actor requires a label for READ.
+              void ask(child, { type: 'READ' });
+            };
+            expectTypeOf(invalidCommands).toBeFunction();
+            const current = contexts.getCurrentContext();
+            parentEntered.open();
+            await allowChild.pending;
+            const reply = await ask(child, { type: 'READ', label: 'child result' }, 1_000);
+            expectTypeOf(reply).toEqualTypeOf<{ actor: string | undefined; label: string }>();
+            const count = await ask(child, { type: 'COUNT' }, 1_000);
+            expectTypeOf(count).toEqualTypeOf<number>();
+            const restored = contexts.getCurrentContext() === current;
+            childFinished.open();
+            await releaseParent.pending;
+            return { reply: { ...reply, count, restored } };
+          },
         }),
         { id: 'parent' }
       );

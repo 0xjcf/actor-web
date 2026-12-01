@@ -72,11 +72,7 @@ import type {
 } from './actor-system.js';
 import { isLocalAddress, parseActorPath } from './actor-system.js';
 import { createGuardianActor, GUARDIAN_ADDRESS } from './actor-system-guardian.js';
-import {
-  type ActorToolRegistry,
-  createActorToolbox,
-  type UntypedActorToolRegistry,
-} from './actor-tools.js';
+import { type ActorToolRegistry, createActorToolbox } from './actor-tools.js';
 import { createSystemEventActor, type SystemEventPayload } from './actors/system-event-actor.js';
 import { createAskTimeout } from './ask-pattern-safeguards.js';
 // ✅ UNIFIED API DESIGN Phase 2.1: Auto-publishing system for event subscriptions
@@ -88,6 +84,8 @@ import {
   explicitHandlerReply,
 } from './correlation-manager.js';
 import { DistributedActorDirectory } from './distributed-actor-directory.js';
+// ✅ PURE ACTOR MODEL: Import pure behavior handler and OTP message plan processor
+import { resolveRuntimeDispatch } from './internal-behavior.js';
 import { Logger } from './logger.js';
 import { MachineActor } from './machine-actor.js';
 import { getMachineFromBehavior } from './machine-registry.js';
@@ -105,7 +103,6 @@ import {
   createProjectionTransportStatus,
   type ProjectionTransportStatus,
 } from './projection-transport.js';
-// ✅ PURE ACTOR MODEL: Import pure behavior handler and OTP message plan processor
 import { type PureActorBehavior, PureActorBehaviorHandler } from './pure-behavior-handler.js';
 // ✅ PURE ACTOR MODEL: Import XState-based timeout management
 import { PureXStateTimeoutManager } from './pure-xstate-utilities.js';
@@ -537,21 +534,12 @@ function createSystemInstancePrefix(nodeAddress: string): string {
 /**
  * Normalize a behavior to the PureActorBehavior format for internal use
  */
-function normalizeBehavior<TMessage, TEmitted>(
-  behavior: ActorBehavior<TMessage, TEmitted>
+function normalizeBehavior(
+  behavior: ActorBehavior<ActorMessage, ActorMessage>
 ): PureActorBehavior<ActorMessage, ActorMessage> & { context?: unknown } {
-  // Convert to pure actor behavior format with proper type handling
   return {
     context: behavior.context,
-    onMessage: behavior.onMessage as unknown as PureActorBehavior<
-      ActorMessage,
-      ActorMessage
-    >['onMessage'],
-    onStart: behavior.onStart as unknown as PureActorBehavior<
-      ActorMessage,
-      ActorMessage
-    >['onStart'],
-    onStop: behavior.onStop as unknown as PureActorBehavior<ActorMessage, ActorMessage>['onStop'],
+    ...resolveRuntimeDispatch(behavior),
   };
 }
 
@@ -1093,7 +1081,7 @@ export class ActorSystemImpl implements ActorSystem {
     TMessage extends ActorMessage = ActorMessage,
     TEmitted = ActorMessage,
     TContext = unknown,
-    TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+    TTools extends ActorToolRegistry = never,
     TReplies extends object = object,
   >(
     behaviorOrBuilder:
@@ -1157,7 +1145,7 @@ export class ActorSystemImpl implements ActorSystem {
     }
 
     // Store the behavior with type-safe normalization
-    const normalizedBehavior = normalizeBehavior(actualBehavior);
+    const normalizedBehavior = normalizeBehavior(actualBehavior as ActorBehavior);
     this.actors.set(path, normalizedBehavior);
     // Keep the original reference so a supervised restart can respawn from it
     // (machine registrations key on this object's identity, which

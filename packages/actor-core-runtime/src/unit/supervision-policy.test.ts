@@ -39,8 +39,8 @@ type CrashableMessage = { type: 'INC' } | { type: 'GET' } | { type: 'BOOM' };
 function createCrashableCounter() {
   return defineBehavior<CrashableMessage>()
     .withContext({ count: 0 })
-    .onMessage(({ message, actor }) => {
-      const { count } = actor.getSnapshot().context;
+    .onMessage(({ message, context }) => {
+      const { count } = context;
       if (message.type === 'INC') {
         return { context: { count: count + 1 } };
       }

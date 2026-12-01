@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { Address, ask } from '@actor-web/runtime';
+import { Address } from '@actor-web/runtime';
 import { expect, test, vi } from 'vitest';
 import {
   DefinitionRegistry,
@@ -350,7 +350,9 @@ test('a throwing Review spawn checkpoint still closes the session without doing 
         },
       }
     );
-    await expect(sessions.forTurn(ask).run('review', work)).rejects.toBe(failure);
+    await expect(
+      sessions.run({ role: 'review', dispatchId: 'review-checkpoint' }, work)
+    ).rejects.toBe(failure);
     expect(work).not.toHaveBeenCalled();
     expect((await app.system.listActors()).sort()).toEqual(baseline);
   } finally {

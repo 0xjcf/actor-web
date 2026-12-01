@@ -64,19 +64,14 @@ async function waitFor(
 
 function createAsyncProbeBehavior() {
   return defineBehavior<AsyncProbeCommand, AsyncProbeReply>()
+    .withTools<AsyncProbeTools>()
     .onMessage(async ({ message, tools }) => {
-      const executeWithOptions = tools.execute as <TOutput, TInput>(
-        name: string,
-        input: TInput,
-        options: { readonly timeoutMs: number }
-      ) => Promise<TOutput>;
-
       if (message.type === 'PING') {
         return { reply: { pong: true } };
       }
 
       if (message.type === 'RUN_ASYNC_TOOL') {
-        const result = await executeWithOptions<AsyncProbeResult, AsyncProbeInput>(
+        const result = await tools.execute(
           'fas.async_probe',
           { mode: 'delay', value: message.value },
           { timeoutMs: 250 }
@@ -85,11 +80,7 @@ function createAsyncProbeBehavior() {
       }
 
       try {
-        await executeWithOptions<AsyncProbeResult, AsyncProbeInput>(
-          'fas.async_probe',
-          { mode: 'hang' },
-          { timeoutMs: 25 }
-        );
+        await tools.execute('fas.async_probe', { mode: 'hang' }, { timeoutMs: 25 });
       } catch (error) {
         return {
           reply: {

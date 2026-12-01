@@ -18,7 +18,6 @@ import { ComponentSymbols } from './actor-symbols.js';
 import type { ActorBehavior, ActorMessage, JsonValue } from './actor-system.js';
 import { SupervisionDirective } from './actor-system.js';
 import { Logger } from './logger.js';
-import type { ask } from './request-reply.js';
 import type { FanOutResult } from './runtime-fanout.js';
 // Import fan-out detection and types
 import { detectFanOutEvents } from './runtime-fanout.js';
@@ -279,7 +278,6 @@ export type ComponentMessageHandler = (params: {
   context: ComponentActorContext;
   machine: ActorInstance;
   dependencies: Record<string, ActorRef>;
-  ask: typeof ask;
 }) => Promise<FanOutResult<ComponentActorContext, never, unknown>>;
 
 // ============================================================================
@@ -383,8 +381,8 @@ export function createComponentActorBehavior(
 
   const behavior: ActorBehavior<ComponentActorMessage, ComponentActorContext> = {
     context: initialContext,
-    async onMessage({ message, actor, ask }) {
-      const jsonContext = actor.getSnapshot().context as {
+    async onMessage({ message, context: previous }) {
+      const jsonContext = previous as {
         dependencies?: Record<string, ActorRef>;
         messageCount?: number;
         renderCount?: number;
@@ -435,7 +433,7 @@ export function createComponentActorBehavior(
           return await handleUnmountComponent(newContext);
 
         case 'DOM_EVENT':
-          return await handleDOMEvent(message, newContext, ask, config.onMessage);
+          return await handleDOMEvent(message, newContext, config.onMessage);
 
         case 'RENDER':
           return await handleRender(newContext);
@@ -662,7 +660,6 @@ async function handleUnmountComponent(
 async function handleDOMEvent(
   message: DOMEventMessage,
   context: ComponentActorContext,
-  askFromHandler: typeof ask,
   customHandler?: ComponentMessageHandler
 ): Promise<{ context: ComponentActorContext; emit?: Message[] }> {
   if (!context.xstateActor || !context.isMounted) {
@@ -718,7 +715,6 @@ async function handleDOMEvent(
       context: newContext,
       machine: xstateToActorInstance(context.xstateActor),
       dependencies: context.dependencies,
-      ask: askFromHandler,
     });
 
     // 🚀 Process fan-out result using our Day 2 runtime logic

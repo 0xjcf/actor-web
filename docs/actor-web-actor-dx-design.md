@@ -153,8 +153,8 @@ defineBehavior<CounterMsg>()
 
 // (c) both — onTransition for specific events, onMessage as the catch-all
 defineBehavior<E>().withFSM(fsm)
+  .onMessage(({ context }) => ({ reply: context }))   // fallback for the rest
   .onTransition({ MERGE: ({ context }) => ({ context, emit: [/* … */] }) })
-  .onMessage(({ actor }) => ({ reply: actor.getSnapshot().value }))   // fallback for the rest
   .build();
 ```
 

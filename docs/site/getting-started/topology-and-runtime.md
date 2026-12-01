@@ -32,7 +32,7 @@ type CounterCommand = { type: 'INCREMENT' } | { type: 'READ' };
 
 const counterBehavior = defineBehavior<CounterCommand>()
   .withContext({ count: 0 })
-  .onMessages({
+  .on({
     INCREMENT({ context }) {
       const count = context.count + 1;
       return { context: { count }, reply: count };
@@ -144,7 +144,8 @@ The reverse is not supported: `startRuntime()` doesn't accept an existing
 system. Calling `createActorSystem()` separately creates a **second system**;
 it doesn't give you the one behind `runtime.nodes.local`.
 
-**Tool access differs.** A topology actor's `tools` list scopes the tools
+**Tool access differs.** A plain behavior receives no toolbox. After a behavior
+opts in with `.withTools<T>()`, a topology actor's `tools` list scopes the tools
 registered by the host. A raw `spawn()` does not inherit another actor's grants
 and has no `tools` option. In a manually configured system, set `toolAccess` for
 the actor's address if the registry contains tools it must not use. Without an

@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+
+// Evaluate the published portable entry in isolation: no runtime, no Zod, and no workspace aliases.
+const isolated = await mkdtemp(join(tmpdir(), 'agent-portable-'));
+try {
+  await cp(new URL('../package.json', import.meta.url), join(isolated, 'package.json'));
+  await cp(new URL('../dist/', import.meta.url), join(isolated, 'dist'), { recursive: true });
+  await cp(new URL('./portable-smoke.mjs', import.meta.url), join(isolated, 'portable-smoke.mjs'));
+  await import(pathToFileURL(join(isolated, 'portable-smoke.mjs')).href);
+} finally {
+  await rm(isolated, { recursive: true, force: true });
+}
 
 const require = createRequire(import.meta.url);
 for (const entry of [
@@ -30,7 +45,7 @@ for (const [portable, codec] of [
   [await import('@actor-web/agent/portable'), await import('@actor-web/agent/zod')],
   [require('@actor-web/agent/portable'), require('@actor-web/agent/zod')],
 ]) {
-  const agent = portable.createAgent(
+  const agent = portable.bindAgentSpec(
     { run: async ({ task }) => JSON.stringify({ id: task.id }) },
     {
       purpose: 'test',

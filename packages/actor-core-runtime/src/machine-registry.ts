@@ -159,10 +159,9 @@ export class SymbolBasedMachineRegistry {
 
     // Attach symbol to behavior for runtime access
     Object.defineProperty(behavior, ActorSymbols.MACHINE, {
-      value: machine,
+      get: () => this.machinesByBehavior.get(behavior)?.machine,
       enumerable: false,
       configurable: false,
-      writable: false,
     });
 
     // Attach registry metadata symbol for debugging
@@ -405,7 +404,9 @@ export function getMachineFromBehavior<TMessage, TEmitted>(
 ): AnyStateMachine | undefined {
   const registry = SymbolBasedMachineRegistry.getInstance();
   const registration = registry.getMachineByBehavior(behavior as ActorBehavior<unknown, unknown>);
-  return registration?.machine;
+  // Another package entry (e.g. topology.cjs vs node.cjs) can own the registration.
+  // Its getter consults the owning registry, so unregister still takes effect.
+  return registration?.machine ?? Reflect.get(behavior, ActorSymbols.MACHINE);
 }
 
 /**

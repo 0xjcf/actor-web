@@ -32,7 +32,7 @@ void [modelTool, registry({ llm: provider }).llm];
 
 declare const runner: portable.AgentRunner<{ request: string }, 'build'>;
 const sample: portable.AgentToolExample = { input: {}, result: null };
-const builder = portable.createAgent(runner, {
+const builder = portable.bindAgentSpec(runner, {
   purpose: 'build',
   systemPrompt: 'Implement the assignment.',
   tools: [{ name: 'inspect', description: 'Inspect state.', parameters: {}, examples: [sample] }],
@@ -54,7 +54,10 @@ const spec = {
   tools: [],
   parse: (raw: string, task: { request: string }) => ({ summary: raw, request: task.request }),
 } satisfies portable.AgentSpec<{ summary: string; request: string }, { request: string }, 'build'>;
-const localAgent = runners.createAgent({ ...hostOptions, spec });
+const localAgent = agent.createAgent({ ...hostOptions, spec });
+const legacyLocal: typeof localAgent = runners.createAgent({ ...hostOptions, spec });
+const legacyPortable: typeof builder = portable.createAgent(runner, spec);
+void [legacyLocal, legacyPortable];
 const typedLocal: portable.FocusedAgent<
   { summary: string; request: string },
   { request: string },

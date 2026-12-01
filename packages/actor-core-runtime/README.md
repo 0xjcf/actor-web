@@ -15,20 +15,14 @@ npm install @actor-web/runtime
 ```typescript
 import { createActorSystem, defineBehavior } from '@actor-web/runtime';
 
-const counter = defineBehavior<{ type: 'INCREMENT' | 'GET_COUNT' }>()
+const counter = defineBehavior<{ type: 'INCREMENT' } | { type: 'GET_COUNT' }>()
   .withContext({ count: 0 })
-  .onMessage(({ message, actor }) => {
-    const { count } = actor.getSnapshot().context;
-
-    switch (message.type) {
-      case 'INCREMENT':
-        return {
-          context: { count: count + 1 },
-          emit: [{ type: 'COUNT_CHANGED', newValue: count + 1 }],
-        };
-      case 'GET_COUNT':
-        return { reply: { count } };
-    }
+  .on({
+    INCREMENT: ({ context }) => {
+      const count = context.count + 1;
+      return { context: { count }, emit: [{ type: 'COUNT_CHANGED', newValue: count }] };
+    },
+    GET_COUNT: ({ context }) => ({ reply: { count: context.count } }),
   });
 // .build() is optional — the framework builds the behavior when you spawn it
 
@@ -200,12 +194,14 @@ the previous actor's teardown is still in progress.
 Actor restarts begin from the behavior's initial context — durable state
 belongs in external stores, re-derived in `onStart`.
 
-<!-- Message handler's ask contract from src/unified-actor-builder.ts and src/request-reply.ts. -->
-From a `defineBehavior()` message handler, use the injected `ask(ref, message,
-timeout?)` to await another actor. It infers the reply from the target ref's
-command protocol and binds the request to the current turn. Use it within that
-handler, rather than saving it for later. Outside a handler, use `ref.ask(...)`
-or the exported `ask(...)` helper.
+A `defineBehavior()` message handler receives `message` and `context`. Return
+`{ reply }` to answer a request. For work that completes later, retain a pending
+operation ID and handle its completion in a separate message. Do not await a
+child's `ref.ask()` from the handler: browser runtimes can queue that request
+behind the turn waiting for it. Host-side `ref.ask(...)` is unchanged.
+
+A non-agent actor can opt in to a toolbox via `.withTools<TRegistry>()`;
+registration and per-actor access are still configured by the host.
 
 ## Part of Actor-Web
 

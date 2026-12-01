@@ -383,14 +383,19 @@ type ToolScopedParameterizedActor<
 
 type ToolScopedActorHelper<TRegistry extends ActorToolRegistry> = {
   <
-    const TTools extends readonly ToolReference[],
+    const TTools extends readonly ToolReference<keyof TRegistry & string>[],
     const TId extends string,
     const TNode extends string,
     TBehavior,
   >(
     definition: ToolScopedActorDefinition<TRegistry, TTools, TId, TNode, TBehavior>
   ): ToolScopedActor<TTools, TId, TNode, TBehavior>;
-  <const TTools extends readonly ToolReference[], TParams, const TNode extends string, TBehavior>(
+  <
+    const TTools extends readonly ToolReference<keyof TRegistry & string>[],
+    TParams,
+    const TNode extends string,
+    TBehavior,
+  >(
     definition: ToolScopedParameterizedActorDefinition<TRegistry, TTools, TParams, TNode, TBehavior>
   ): ToolScopedParameterizedActor<TTools, TParams, TNode, TBehavior>;
 };
@@ -464,39 +469,42 @@ function actorDefinition(
 }
 
 function createToolScopedActor<TRegistry extends ActorToolRegistry>() {
-  type RuntimeDefineActor = TypedDefineActor<ActorToolRegistry>;
-  type RuntimeDefinition = Readonly<
-    Record<string, unknown> & {
-      id: string | ((params: unknown) => string);
-      behavior:
-        | ((defineBehavior: RuntimeDefineActor) => unknown)
-        | ((params: unknown, defineBehavior: RuntimeDefineActor) => unknown);
-    }
-  >;
-  const scopedActor = (definition: RuntimeDefinition) => {
-    const defineBehavior = defineTopologyActorBehavior as RuntimeDefineActor;
-
+  function scopedActor<
+    const TTools extends readonly ToolReference[],
+    const TId extends string,
+    const TNode extends string,
+    TBehavior,
+  >(
+    definition: ToolScopedActorDefinition<TRegistry, TTools, TId, TNode, TBehavior>
+  ): ToolScopedActor<TTools, TId, TNode, TBehavior>;
+  function scopedActor<
+    const TTools extends readonly ToolReference[],
+    TParams,
+    const TNode extends string,
+    TBehavior,
+  >(
+    definition: ToolScopedParameterizedActorDefinition<TRegistry, TTools, TParams, TNode, TBehavior>
+  ): ToolScopedParameterizedActor<TTools, TParams, TNode, TBehavior>;
+  function scopedActor<const TTools extends readonly ToolReference[], TParams, TBehavior>(
+    definition:
+      | ToolScopedActorDefinition<TRegistry, TTools, string, string, TBehavior>
+      | ToolScopedParameterizedActorDefinition<TRegistry, TTools, TParams, string, TBehavior>
+  ) {
+    const defineBehavior = <TMsg extends ActorMessage = ActorMessage, TEmitted = unknown>() =>
+      defineTopologyActorBehavior<TMsg, TEmitted>().withTools<
+        AllowedToolRegistry<TRegistry, TTools>
+      >(definition.tools.map((ref) => (typeof ref === 'string' ? ref : ref.name)));
     if (typeof definition.id === 'function') {
-      const parameterizedBehavior = definition.behavior as (
-        params: unknown,
-        defineBehavior: RuntimeDefineActor
-      ) => unknown;
-
-      return actorDefinition({
-        ...definition,
-        behavior: (params: unknown) => parameterizedBehavior(params, defineBehavior),
-      } as ParameterizedActorDefinition<unknown, string, unknown>);
+      const factory = definition.behavior as (
+        params: TParams,
+        define: typeof defineBehavior
+      ) => TBehavior;
+      return { ...definition, behavior: (params: TParams) => factory(params, defineBehavior) };
     }
-
-    const behavior = definition.behavior as (defineBehavior: RuntimeDefineActor) => unknown;
-
-    return actorDefinition({
-      ...definition,
-      behavior: behavior(defineBehavior),
-    } as ActorDefinition<string, string, unknown>);
-  };
-
-  return scopedActor as ToolScopedActorHelper<TRegistry>;
+    const factory = definition.behavior as (define: typeof defineBehavior) => TBehavior;
+    return { ...definition, behavior: factory(defineBehavior) };
+  }
+  return scopedActor;
 }
 
 type ActorHelper = {
@@ -578,7 +586,7 @@ export function defineTopology<TInput extends TopologyInput>(
       if (input.tools) {
         for (const toolReference of definition.tools ?? []) {
           const toolName = typeof toolReference === 'string' ? toolReference : toolReference.name;
-          if (!toolCatalog[toolName]) {
+          if (!Object.hasOwn(toolCatalog, toolName)) {
             throw new Error(`Actor "${key}" references unknown tool "${toolName}".`);
           }
         }

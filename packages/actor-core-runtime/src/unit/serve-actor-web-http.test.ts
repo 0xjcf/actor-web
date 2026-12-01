@@ -26,8 +26,7 @@ interface CounterContext {
 function createCounterBehavior() {
   return defineBehavior<CounterCommand>()
     .withContext<CounterContext>({ count: 0 })
-    .onMessage(({ message, actor }) => {
-      const context = actor.getSnapshot().context;
+    .onMessage(({ message, context }) => {
       if (message.type === 'GET_COUNT') {
         return { reply: context.count };
       }

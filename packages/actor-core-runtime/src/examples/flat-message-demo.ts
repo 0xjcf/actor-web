@@ -45,9 +45,8 @@ const userBehavior = defineBehavior<UserMessage>()
       ['user-2', { id: 'user-2', name: 'Bob', email: 'bob@example.com' }],
     ]),
   })
-  .onMessage(({ message, actor }) => {
+  .onMessage(({ message, context }) => {
     // Get context from actor snapshot
-    const context = actor.getSnapshot().context as UserContext;
 
     // Direct field access - no message.userId nonsense!
     switch (message.type) {

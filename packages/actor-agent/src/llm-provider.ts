@@ -9,7 +9,7 @@ import type {
   ActorAgentTokenUsage,
   ActorAgentToolCall,
   ModelToolDefinition,
-} from './index.js';
+} from './agent-loop.js';
 
 export interface LlmProviderOptions {
   readonly endpoint: string;

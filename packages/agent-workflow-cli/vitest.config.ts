@@ -8,6 +8,10 @@ export default defineConfig({
         .pathname,
       '@actor-web/runtime/node': new URL('../actor-core-runtime/src/node.ts', import.meta.url)
         .pathname,
+      '@actor-web/runtime/topology': new URL(
+        '../actor-core-runtime/src/topology-entry.ts',
+        import.meta.url
+      ).pathname,
       '@actor-web/runtime': new URL('../actor-core-runtime/src/index.ts', import.meta.url).pathname,
     },
   },

@@ -23,21 +23,18 @@ type CounterMessage = { type: 'INCREMENT' } | { type: 'DECREMENT' };
 
 export const counter = defineBehavior<CounterMessage>()
   .withContext({ count: 0 })
-  .onMessage(({ message, context }) => {
-    switch (message.type) {
-      case 'INCREMENT':
-        return { context: { count: context.count + 1 } };
-      case 'DECREMENT':
-        return { context: { count: context.count - 1 } };
-    }
+  .on({
+    INCREMENT: ({ context }) => ({ context: { count: context.count + 1 } }),
+    DECREMENT: ({ context }) => ({ context: { count: context.count - 1 } }),
   })
   .build();
 ```
 
 A few things to notice:
 
-- The handler receives `{ message, context, actor, tools }`. Here we only need
-  `message` and the current `context`.
+- `.on()` selects a handler using `message.type`. Each handler receives
+  `{ message, context }`; here the command has no payload, so we only need `context`.
+  Use `.onMessage(fn)` instead when a single function handles the union.
 - Returning `{ context }` replaces the actor's state — the OTP `gen_server`
   pattern. Return nothing to leave state unchanged.
 - `count` is inferred as `number` from `withContext({ count: 0 })`, so

@@ -1,4 +1,5 @@
-import { createAgent, createAgentRunner } from '@actor-web/agent/runner';
+import { createAgent } from '@actor-web/agent';
+import { createAgentRunner } from '@actor-web/agent/runner';
 
 export async function smoke(
   createRunner = createAgentRunner,

@@ -67,7 +67,7 @@ export type AgentSpec<Content, Task, Purpose extends string = string> = AgentMet
   );
 
 /** Bind a method to a host runner. No actor, session, retry or tool grant is created here. */
-export function createAgent<Content, Task extends object, Purpose extends string>(
+export function bindAgentSpec<Content, Task extends object, Purpose extends string>(
   runner: AgentRunner<Task, NoInfer<Purpose>>,
   spec: AgentSpec<Content, Task, Purpose>
 ): FocusedAgent<Content, Task, Purpose> {
@@ -89,3 +89,6 @@ export function createAgent<Content, Task extends object, Purpose extends string
     },
   };
 }
+
+/** @deprecated Use `bindAgentSpec(runner, spec)` from `@actor-web/agent/portable`. */
+export const createAgent = bindAgentSpec;

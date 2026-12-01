@@ -237,16 +237,17 @@ export async function runPolicyDemo(
     if (generated && caseId === 'on-time-control') continue;
     let modelCalls = 0;
     let embeddingCalls = 0;
+    const countedProvider: ActorAgentLlmProvider = (request, context) => {
+      modelCalls++;
+      return provider(request, context);
+    };
     const result = await answerPolicy(
       request,
       fixturePrincipal(caller),
       {
         policies,
         tickets,
-        provider: (request, context) => {
-          modelCalls++;
-          return provider(request, context);
-        },
+        provider: countedProvider,
         embed:
           embed &&
           ((texts, signal) => {

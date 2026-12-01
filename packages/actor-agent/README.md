@@ -1,11 +1,34 @@
 # @actor-web/agent
 
-LLM tool and agent-loop utilities for Actor-Web runtime hosts.
+Use `createAgent` from `@actor-web/agent` for one-purpose model assignments.
+The host supplies a provider, grants, and limits. Under the hood the factory
+hosts `createAgentLoopBehavior()` and registers the provider as its private
+`llm` tool. Do not declare or grant `llm` as an application tool.
 
-This package is the agent layer for Actor-Web. It does not introduce a second
-behavior authoring model: `createAgentLoopBehavior()` returns a normal
-Actor-Web behavior built with `defineBehavior()`. Use `defineBehavior()` for
-custom agent behavior and this package when you want the standard LLM tool loop.
+```ts
+import { createAgent, createLlmProvider } from '@actor-web/agent';
+
+const provider = createLlmProvider({
+  endpoint: 'http://127.0.0.1:8000/v1/chat/completions',
+  model: 'Inkling-2-Mini-4bit',
+});
+const reviewer = createAgent({
+  spec: {
+    purpose: 'review',
+    systemPrompt: 'Review the supplied change in one paragraph.',
+    tools: [],
+    parse: (raw: string, _task: { change: string }) => raw.trim(),
+  },
+  provider,
+  grants: [],
+  limits: {
+    runTimeoutMs: 60_000, askTimeoutMs: 55_000, providerTimeoutMs: 50_000,
+    toolTimeoutMs: 1_000, maxToolCallsPerBatch: 1, maxModelTurns: 1,
+    maxToolAttempts: 0, maxPayloadBytes: 65_536,
+  },
+});
+const review = await reviewer.run({ change: 'Rename a command.', signal: new AbortController().signal });
+```
 
 ## Install
 
@@ -37,13 +60,13 @@ with `reset`, or the `./portable`, `./runner` and `./zod` entry points.
 | `createTerminalTraceReporter`, `formatTerminalTraceEvent` from `@actor-web/agent/terminal` | Stream human-readable events to a host-selected writer, or format one event without writing |
 | `AGENT_TRACE_SCHEMA_VERSION`, `AgentRunTraceSnapshot`, `AgentTraceRecord`, `AgentTraceRunSummary`, `serializeAgentTraceJsonl` | Canonical version, snapshot and JSONL records, and portable serialization |
 | `AgentSpec<Content, Task, Purpose>` from `@actor-web/agent/portable` | Purpose, instructions, requested tools, and output contract |
-| `createAgent({ spec, ...options })`, `HostedAgent` from `@actor-web/agent/runner` | Typed results and observable local execution from one spec |
-| `createAgent(runner, spec)` from `@actor-web/agent/portable` | Portable binding for a custom runner |
+| `createAgent({ spec, provider, grants, limits })`, `HostedAgent`, `AgentRunnerError` | Typed results and observable local execution from one spec |
+| `bindAgentSpec(runner, spec)` from `@actor-web/agent/portable` | Portable binding for a custom runner |
 | `createAgentRunner(options)` from `@actor-web/agent/runner` | Local runner implementing the portable `AgentRunner` contract |
 
 ## Evaluation trace schema
 
-<!-- Evaluation trace types from src/trace.ts and runner instrumentation in src/runner.ts and src/runner-trace.ts. -->
+<!-- Evaluation trace types from src/trace.ts and runner instrumentation in src/hosted-agent.ts and src/runner-trace.ts. -->
 
 `AgentTracePayload` is a discriminated TypeScript union for evaluation capture.
 The local runner emits this vocabulary in `AgentTraceEvent` envelopes when its
@@ -91,7 +114,7 @@ An enabled profile requires `methodRevision` and a `model` descriptor
 (`provider`, `model`, and explicitly captured/omitted `settings`). For example:
 
 ```ts
-import { createAgent } from '@actor-web/agent/runner';
+import { createAgent } from '@actor-web/agent';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
 
 const agent = createAgent({
@@ -230,7 +253,10 @@ incomplete stream should silently pass an evaluator that needs that evidence.
 Versioned evaluation scores/findings remain separate records referencing the
 run/events, so saved runs can be re-scored without changing the original facts.
 
-## Usage
+## Lower-level usage: host the loop yourself
+
+Use this only when your topology needs to drive the loop's messages and observe
+tool results directly. For a bounded assignment use the root factory above.
 
 ```ts
 import { createAgentLoopBehavior, createActorAgentTools } from '@actor-web/agent';
@@ -271,14 +297,13 @@ supervision stay under the runtime.
 
 ## Portable agent specs
 
-<!-- AgentSpec and portable createAgent behavior from src/portable.ts. -->
+<!-- AgentSpec and portable binding from src/portable.ts. -->
 
 `AgentSpec<Content, Task, Purpose>` describes a purpose, system prompt, requested
 tools, and output contract (`output` or `parse`). It requests capabilities; the
 host supplies grants and implementations.
 
-`@actor-web/agent/portable` exports `createAgent(runner, spec)`. Unlike
-`createAgentLoopBehavior`, it does not start an actor or drive a tool loop. Each
+`@actor-web/agent/portable` exports `bindAgentSpec(runner, spec)`. It does not start an actor or drive a tool loop. Each
 call to `run` sends one assignment to the supplied runner, forwarding its signal
 separately from the flat task data, and returns the decoded result. Supply a
 plain data object for the task; `signal` is reserved. The host still owns tool
@@ -286,7 +311,7 @@ grants, cancellation, independent sessions, and acceptance of the candidate.
 
 The [portable tests](tests/portable.test.ts) use supplied functions to exercise
 assignment binding, task-aware output checks, and error propagation. A cancellation
-test uses a runner that honors the signal. `createAgent` forwards the
+test uses a runner that honors the signal. `bindAgentSpec` forwards the
 signal, but does not enforce pre-dispatch abort, reject late output from a
 runner that ignores abort, or wait for cleanup. Those are runner concerns.
 The [specialist execution contract](../../docs/specialist-execution-contract.md)
@@ -294,15 +319,15 @@ specifies what that host must enforce from assignment through settlement.
 
 ### In-process agent runner
 
-<!-- createAgent, CreateAgentOptions, and createAgentRunner from src/runner.ts; shipment inquiry in ../../examples/ignite-headless-host/logistics-inquiry.ts. -->
+<!-- Hosted implementation in src/hosted-agent.ts; shipment inquiry in ../../examples/ignite-headless-host/logistics-inquiry.ts. -->
 
 Use `startRuntime(shipmentTopology)` to host the shipment lifecycle actors.
 Use the `createAgent` factory for a separate task such as a [shipment inquiry](../../examples/ignite-headless-host/logistics-inquiry.ts):
 
 ```ts
-import { createAgent } from '@actor-web/agent/runner';
+import { createAgent } from '@actor-web/agent';
 
-const inquiry = createAgent({ ...options, spec: inquirySpec });
+const inquiry = createAgent({ spec: inquirySpec, provider, grants, toolHandlers, limits });
 const task = { tracking_id: shipmentId };
 const handle = inquiry.start(task, { signal, evidence: { assignmentId, revision: 1 } });
 const answer = await handle.validateOutput();
@@ -325,7 +350,7 @@ For hosted `createAgent`, rename the old top-level `tools` option to
 - Add `evidence: { assignmentId, revision }` for `readEvidence()` and local
   validation receipts. The evidence binding is not required for validation.
 
-Use `createAgent(runner, spec)` from `/portable` only when supplying a custom
+Use `bindAgentSpec(runner, spec)` from `/portable` only when supplying a custom
 execution backend. `createAgentRunner({ spec, ...options })` remains available
 as a lower-level raw executor. Its `run({ task, signal })` and
 `start({ task, signal }, evidence)` reuse the bound method. A lower-level handle
@@ -342,7 +367,9 @@ instead of `DEFINITION_MISMATCH`. In portable specs use `AgentRunner`,
 the trusted implementation, not a declaration or a grant. Other error codes and
 actor messages are unchanged; the error class is now `AgentRunnerError`.
 
-Import `createAgent` and `AgentRunnerError` from `@actor-web/agent/runner`.
+Import `createAgent` and `AgentRunnerError` from `@actor-web/agent`. The old
+`/runner` factory name is a deprecated alias. If you previously passed
+`(runner, spec)` to the `/portable` factory, import `bindAgentSpec` instead.
 In addition to the spec, supply `provider`,
 `grants` (use `[]` to grant no application tools), and `limits`.
 Supply `encodeTask` when a custom model-context projection is needed. The limits are
@@ -500,7 +527,7 @@ schema validation, and each configured check; later checks are marked skipped
 after the first failure. Schema constraints are reported as one schema result.
 
 ```ts
-import { createAgent, type AgentRunner } from '@actor-web/agent/portable';
+import { bindAgentSpec, type AgentRunner } from '@actor-web/agent/portable';
 import { structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 
@@ -520,7 +547,7 @@ const reviewOutput = structured(z.strictObject({ findings: z.array(finding) }), 
 });
 
 function createReviewer(runner: AgentRunner<Assignment, 'review'>) {
-  return createAgent(runner, {
+  return bindAgentSpec(runner, {
     purpose: 'review',
     systemPrompt: 'Review the assigned sources and cite each finding.',
     tools: [],

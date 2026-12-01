@@ -70,9 +70,7 @@ function createCheckoutBehavior() {
       submittedOrders: [],
       lastSubmittedOrderId: null,
     })
-    .onMessage(({ actor, message }) => {
-      const context = actor.getSnapshot().context as CheckoutContext;
-
+    .onMessage(({ context, message }) => {
       if (message.type === 'GET_COUNT') {
         return { reply: context.submittedOrders.length };
       }

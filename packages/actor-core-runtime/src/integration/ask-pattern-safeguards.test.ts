@@ -27,8 +27,7 @@ describe.skip('Ask Pattern Safeguards - Integration', () => {
       // Create an actor that doesn't return a reply
       const NoReplyActor = defineBehavior()
         .withContext({ count: 0 })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context;
+        .onMessage(({ message, context }) => {
           if (message.type === 'GET_COUNT') {
             // Missing reply field!
             return { context };
@@ -59,8 +58,7 @@ describe.skip('Ask Pattern Safeguards - Integration', () => {
       // Create an actor that returns a reply
       const ReplyActor = defineBehavior()
         .withContext({ count: 0 })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context;
+        .onMessage(({ message, context }) => {
           if (message.type === 'GET_COUNT') {
             return {
               context,
@@ -100,8 +98,7 @@ describe.skip('Ask Pattern Safeguards - Integration', () => {
       // Create an actor that doesn't return a reply
       const WarningActor = defineBehavior()
         .withContext({ data: 'test' })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context;
+        .onMessage(({ message, context }) => {
           if (message.type === 'FETCH_DATA') {
             // Missing reply field!
             return { context };
@@ -135,8 +132,7 @@ describe.skip('Ask Pattern Safeguards - Integration', () => {
       // Test with various message types, not just GET_*
       const CustomActor = defineBehavior()
         .withContext({ users: ['Alice', 'Bob'] })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context;
+        .onMessage(({ message, context }) => {
           switch (message.type) {
             case 'FETCH_USERS':
               return {
@@ -179,9 +175,7 @@ describe.skip('Ask Pattern Safeguards - Integration', () => {
       // Test timeout behavior without actual delays
       const TestActor = defineBehavior()
         .withContext({ requestCount: 0 })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context;
-
+        .onMessage(({ message, context }) => {
           // Don't reply to TIMEOUT_TEST messages
           if (message.type === 'TIMEOUT_TEST') {
             return {

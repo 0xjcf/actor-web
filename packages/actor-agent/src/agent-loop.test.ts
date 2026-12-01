@@ -108,9 +108,6 @@ function createAgentParams(input: {
   return {
     message: input.message,
     context,
-    actor: {
-      getSnapshot: () => ({ context }),
-    },
     tools: input.tools,
   };
 }
@@ -307,14 +304,12 @@ describe('@actor-web/agent loop behavior', () => {
     const continued = await behavior.onMessage?.({
       message: { type: 'START_AGENT', prompt: 'plan task-2' },
       context: startedContext,
-      actor: { getSnapshot: () => ({ context: startedContext }) },
       tools,
     });
     const continuedContext = readAgentLoopContext(continued);
     await behavior.onMessage?.({
       message: { type: 'START_AGENT', prompt: 'plan task-3', reset: true },
       context: continuedContext,
-      actor: { getSnapshot: () => ({ context: continuedContext }) },
       tools,
     });
 
@@ -594,9 +589,6 @@ describe('@actor-web/agent loop behavior', () => {
         output: { diff: 'changed files' },
       },
       context: resumedBehavior.context,
-      actor: {
-        getSnapshot: () => ({ context: resumedBehavior.context }),
-      },
       tools,
     });
 
@@ -716,9 +708,6 @@ describe('@actor-web/agent loop behavior', () => {
         output: { diff: 'changed files' },
       },
       context: resumedBehavior.context,
-      actor: {
-        getSnapshot: () => ({ context: resumedBehavior.context }),
-      },
       tools: resumedTools,
     });
 
@@ -983,9 +972,6 @@ describe('@actor-web/agent loop behavior', () => {
     const afterRespawn = await behavior.onMessage?.({
       message: { type: 'GET_AGENT_CONTEXT' },
       context: behavior.context,
-      actor: {
-        getSnapshot: () => ({ context: behavior.context }),
-      },
       tools,
     });
 
@@ -1794,9 +1780,6 @@ describe('@actor-web/agent loop behavior', () => {
     const started = await behavior.onMessage?.({
       message: { type: 'START_AGENT', prompt: 'plan task-1' },
       context: behavior.context,
-      actor: {
-        getSnapshot: () => ({ context: behavior.context }),
-      },
       tools,
     });
 
@@ -1820,9 +1803,6 @@ describe('@actor-web/agent loop behavior', () => {
         output: { diff: 'changed files' },
       },
       context: startedContext,
-      actor: {
-        getSnapshot: () => ({ context: startedContext }),
-      },
       tools,
     });
 
@@ -1927,9 +1907,6 @@ describe('@actor-web/agent loop behavior', () => {
         output: { diff: 'changed files' },
       },
       context: startedContext,
-      actor: {
-        getSnapshot: () => ({ context: startedContext }),
-      },
       tools,
     });
 
@@ -2089,9 +2066,6 @@ describe('@actor-web/agent loop behavior', () => {
     const resumed = await behavior.onMessage?.({
       message: { type: 'START_AGENT', prompt: 'next request' },
       context: reconciledContext,
-      actor: {
-        getSnapshot: () => ({ context: reconciledContext }),
-      },
       tools,
     });
 
@@ -2235,9 +2209,6 @@ describe('@actor-web/agent loop behavior', () => {
     const started = await behavior.onMessage?.({
       message: { type: 'START_AGENT', prompt: 'plan task-1' },
       context: behavior.context,
-      actor: {
-        getSnapshot: () => ({ context: behavior.context }),
-      },
       tools,
     });
     const startedContext = readAgentLoopContext(started);
@@ -2251,9 +2222,6 @@ describe('@actor-web/agent loop behavior', () => {
         output: { error: 'tool execution failed' },
       },
       context: startedContext,
-      actor: {
-        getSnapshot: () => ({ context: startedContext }),
-      },
       tools,
     });
 

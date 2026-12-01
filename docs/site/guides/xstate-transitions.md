@@ -33,14 +33,15 @@ import { defineBehavior } from '@actor-web/runtime';
 const compare = defineBehavior<CompareEvent>()
   .withMachine(compareMachine)
   .onTransition({
-    ACCEPT_FORK: ({ actor }) => ({ reply: actor.getSnapshot().value }),
-    APPROVE:     ({ actor }) => ({ reply: actor.getSnapshot().value }),
+    ACCEPT_FORK: () => ({ emit: [{ type: 'FORK_ACCEPTED' }] }),
+    APPROVE:     () => ({ emit: [{ type: 'REVIEW_APPROVED' }] }),
   })
   .build();
 ```
 
 The runtime checks the machine before running a handler: a message that isn't a
 legal transition from the current state is rejected, and the handler never runs.
+Omit the handler if all you need is the default post-transition snapshot reply.
 
 ## Guards and rejection
 

@@ -70,14 +70,14 @@ type ActorToolOutput<TTool> = TTool extends (
 export interface ActorToolbox<TTools extends ActorToolRegistry = UntypedActorToolRegistry> {
   has(name: string): boolean;
   list(): string[];
-  get(name: string): ActorToolExecutor | undefined;
+  get<TName extends keyof TTools & string>(name: TName): TTools[TName] | undefined;
   execute<TName extends keyof TTools & string>(
     name: TName,
     input: ActorToolInput<TTools[TName]>,
     options?: ActorToolExecutionOptions
   ): Promise<ActorToolOutput<TTools[TName]>>;
   execute<TOutput = unknown, TInput = unknown>(
-    name: string,
+    name: string extends keyof TTools ? string : never,
     input: TInput,
     options?: ActorToolExecutionOptions
   ): Promise<TOutput>;
@@ -118,22 +118,24 @@ export function createActorToolbox<TTools extends ActorToolRegistry = UntypedAct
   const timers = options.timers ?? defaultActorToolTimers;
 
   const isAllowed = (name: string): boolean => {
-    return !allowedTools || allowedTools.has(name);
+    return (
+      Object.hasOwn(tools, name) &&
+      typeof tools[name] === 'function' &&
+      (!allowedTools || allowedTools.has(name))
+    );
   };
 
   return {
-    has(name: string): boolean {
-      return isAllowed(name) && typeof tools[name] === 'function';
-    },
+    has: isAllowed,
     list(): string[] {
       return Object.keys(tools).filter((name) => isAllowed(name));
     },
-    get(name: string): ActorToolExecutor | undefined {
+    get(name) {
       if (!isAllowed(name)) {
         return undefined;
       }
 
-      return tools[name];
+      return registry?.[name];
     },
     async execute<TOutput = unknown, TInput = unknown>(
       name: string,
@@ -180,6 +182,23 @@ export function createActorToolbox<TTools extends ActorToolRegistry = UntypedAct
           timers.clearTimeout(timeoutHandle);
         }
       }
+    },
+  };
+}
+
+/** Narrow an existing host toolbox without replacing its admission checks or call options. */
+export function restrictActorToolbox(
+  host: ActorToolbox<ActorToolRegistry>,
+  names: ReadonlySet<string>
+): ActorToolbox<ActorToolRegistry> {
+  return {
+    has: (name) => names.has(name) && host.has(name),
+    list: () => host.list().filter((name) => names.has(name)),
+    get: (name) => (names.has(name) ? host.get(name) : undefined),
+    execute<TOutput, TInput>(name: string, input: TInput, options?: ActorToolExecutionOptions) {
+      if (!names.has(name))
+        return Promise.reject(new Error(`Actor tool "${name}" is not registered.`));
+      return host.execute<TOutput, TInput>(name, input, options);
     },
   };
 }

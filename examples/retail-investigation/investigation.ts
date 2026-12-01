@@ -1,11 +1,12 @@
-import type {
-  ActorAgentLlmProvider,
-  AgentRunTraceSnapshot,
-  AgentTraceModel,
-  AgentTraceOptions,
-  AgentTraceProfile,
+import {
+  type ActorAgentLlmProvider,
+  AgentRunnerError,
+  type AgentRunTraceSnapshot,
+  type AgentTraceModel,
+  type AgentTraceOptions,
+  type AgentTraceProfile,
+  createAgent,
 } from '@actor-web/agent';
-import { AgentRunnerError, createAgent } from '@actor-web/agent/runner';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 import {
@@ -262,12 +263,13 @@ export function createInvestigator({
           output,
         };
         const methodVersion = synthesisPrompt || hybrid ? 2 : strategy === 'adaptive' ? 4 : 3;
+        const countedProvider: ActorAgentLlmProvider = (request, context) => {
+          modelCalls++;
+          return provider(request, context);
+        };
         const agent = createAgent({
           spec,
-          provider: (request, context) => {
-            modelCalls++;
-            return provider(request, context);
-          },
+          provider: countedProvider,
           grants: tools.map((t) => t.declaration.name),
           toolHandlers: tools.map((t) => t.handler),
           limits: {

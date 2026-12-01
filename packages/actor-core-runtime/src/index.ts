@@ -656,6 +656,7 @@ export {
   type ActorFSMTransitionInput,
   type ActorSpec,
   type ActorTransitionErrorValue,
+  type BuiltActorBehavior,
   defineBehavior,
   defineFSM,
   UnifiedActorBuilder,

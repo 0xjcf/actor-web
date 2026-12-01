@@ -60,9 +60,7 @@ const checkoutMachine = setup({
 function createCheckoutBehavior() {
   return defineBehavior<CheckoutMessage>()
     .withMachine(checkoutMachine)
-    .onMessage(({ actor, message }) => {
-      const context = actor.getSnapshot().context as CheckoutContext;
-
+    .onMessage(({ context, message }) => {
       if (message.type === 'GET_COUNT') {
         return {
           reply: context.submittedOrders.length,

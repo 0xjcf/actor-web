@@ -304,7 +304,7 @@ async function main() {
     await Promise.all(
       [
         'examples',
-        'packages/actor-agent/src/runner.ts',
+        'packages/actor-agent/src/hosted-agent.ts',
         'packages/actor-core-runtime/src/serve-actor-web-http.ts',
         'packages/actor-lattice/src/runtime.ts',
         'packages/agent-workflow-cli/src/host/runtime-host.ts',

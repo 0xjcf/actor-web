@@ -148,13 +148,11 @@ describe('Graceful Shutdown and Lifecycle Management', () => {
       // ✅ PURE ACTOR MODEL: Use defineBehavior with context for OTP-style reply pattern
       const behavior = defineBehavior<ActorMessage>()
         .withContext({ state: 'idle' })
-        .onMessage(async ({ message, actor }) => {
+        .onMessage(async ({ message, context }) => {
           log.debug('🔍 TEST DEBUG: Actor received message', {
             type: message.type,
             hasCorrelationId: !!message._correlationId,
           });
-
-          const context = actor.getSnapshot().context;
           if (message.type === 'PROCESS') {
             log.debug('Processing message', { message });
 
@@ -436,9 +434,7 @@ describe('Graceful Shutdown and Lifecycle Management', () => {
       // ✅ PURE ACTOR MODEL: Use defineBehavior with context tracking message count
       const behavior = defineBehavior<ActorMessage>()
         .withContext({ messageCount: 0 })
-        .onMessage(async ({ message, actor }) => {
-          const context = actor.getSnapshot().context as { messageCount: number };
-
+        .onMessage(async ({ message, context }) => {
           // Use OTP-style reply for ask pattern
           if (message._correlationId) {
             return {

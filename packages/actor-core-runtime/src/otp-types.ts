@@ -17,7 +17,6 @@ import type { ActorInstance } from './actor-instance.js';
 import type { ActorDependencies, ActorMessage } from './actor-system.js';
 import { Logger } from './logger.js';
 import type { MessagePlan } from './message-plan.js';
-import type { ActorSnapshot } from './types.js';
 
 const log = Logger.namespace('OTP_TYPES');
 
@@ -31,8 +30,7 @@ const log = Logger.namespace('OTP_TYPES');
  */
 export type BehaviorFunction<TContext, TMessage = ActorMessage> = (params: {
   readonly message: TMessage;
-  readonly actor: ActorInstance & { getSnapshot(): ActorSnapshot<TContext> };
-  readonly dependencies: ActorDependencies;
+  readonly context: TContext;
 }) =>
   | ActorHandlerResult<TContext, unknown>
   | Promise<ActorHandlerResult<TContext, unknown>>
@@ -169,8 +167,7 @@ export type OTPMessageHandler<
   TDomainEvent = unknown,
 > = (params: {
   readonly message: TMessage;
-  readonly actor: ActorInstance & { getSnapshot(): ActorSnapshot<TContext> };
-  readonly dependencies: ActorDependencies;
+  readonly context: TContext;
 }) =>
   | ActorHandlerResult<TContext, TResponse>
   | Promise<ActorHandlerResult<TContext, TResponse>>

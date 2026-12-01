@@ -14,9 +14,9 @@
 
 import type { ActorInstance } from './actor-instance.js';
 import type { ActorRef, SpawnedActorRef, TypedActorAddress } from './actor-ref.js';
-import type { ActorToolbox, ActorToolRegistry, UntypedActorToolRegistry } from './actor-tools.js';
+import type { ActorToolbox, ActorToolRegistry } from './actor-tools.js';
 import type { UniversalTemplate } from './create-actor.js';
-import type { ask } from './request-reply.js';
+import type { behaviorToolType } from './internal-behavior.js';
 import type { JsonValue, Message } from './types.js';
 import { Address, parse } from './utils/factories.js';
 
@@ -61,7 +61,7 @@ export type SpawnBehavior<
   TContext,
   TTools extends ActorToolRegistry,
   TReplies extends object,
-> = ActorBehavior<TMessage, TEmitted, TTools> & {
+> = ActorBehavior<TMessage, TEmitted, TTools, TContext> & {
   readonly __contextType?: TContext;
   readonly __replyTypes?: TReplies;
 };
@@ -83,10 +83,7 @@ export type CorrelationId = string;
 /**
  * Internal actor dependencies injected by the runtime.
  *
- * Public `defineBehavior(...)` and `ActorBehavior` handlers should use `message`,
- * `context`, `tools`, `ask`, and advanced `actor` access instead of depending on this
- * plumbing directly.
- * Enhanced for pure actor model with machine + dependencies pattern
+ * These ports belong to runtime dispatch, not public behavior callbacks.
  */
 export interface ActorDependencies {
   readonly actorId: string;
@@ -95,7 +92,7 @@ export interface ActorDependencies {
   readonly emit: (event: ActorMessage) => void;
   readonly send: (to: unknown, message: ActorMessage) => Promise<void>;
   readonly ask: <T>(to: unknown, message: ActorMessage, timeout?: number) => Promise<T>;
-  readonly tools: ActorToolbox;
+  readonly tools: ActorToolbox<ActorToolRegistry>;
   readonly logger: unknown; // Logger - avoiding circular dependency
   readonly actorSystem?: unknown; // Will be properly typed when available
   readonly correlationManager?: unknown; // Will be properly typed when available
@@ -255,11 +252,20 @@ export interface SupervisionStrategy {
  * @template TMessage - The message type this actor handles
  * @template TEmitted - The domain events this actor can emit
  */
-export interface ActorBehavior<
+export type BehaviorMessageParams<TMessage, TContext, TTools extends ActorToolRegistry = never> = {
+  readonly message: TMessage;
+  readonly context: TContext;
+} & ([TTools] extends [never] ? unknown : { readonly tools: ActorToolbox<TTools> });
+
+export type ActorBehavior<
   TMessage = ActorMessage,
   TEmitted = ActorMessage,
-  TTools extends ActorToolRegistry = UntypedActorToolRegistry,
-> {
+  TTools extends ActorToolRegistry = never,
+  TContext = unknown,
+> = Pick<
+  { readonly [behaviorToolType]: TTools },
+  [TTools] extends [never] ? never : typeof behaviorToolType
+> & {
   /**
    * Optional type definitions for compile-time validation
    * Inherited from BehaviorActorConfig to support type checking
@@ -279,35 +285,29 @@ export interface ActorBehavior<
    * Message handler - pure function that processes messages and returns communication plans
    *
    * @param params.message - The incoming message to process
-   * @param params.actor - Actor instance for state access and transitions
-   * @param params.tools - Tool ports assigned to this actor by the topology/node runner
-   * @param params.ask - Ask another actor from the current turn using its typed protocol
+   * @param params.context - The actor's context at the start of this turn
+   * @param params.tools - Granted tool ports, only on tool-enabled behaviors
    * @returns MessagePlan describing communication intentions, or void for no action
    */
-  readonly onMessage: (params: {
-    readonly message: TMessage;
-    readonly actor: ActorInstance;
-    readonly tools: ActorToolbox<TTools>;
-    readonly ask: typeof ask;
-  }) => MessagePlan<TEmitted> | Promise<MessagePlan<TEmitted>> | void | Promise<void>;
+  readonly onMessage: (
+    params: BehaviorMessageParams<TMessage, TContext, TTools>
+  ) => MessagePlan<TEmitted> | Promise<MessagePlan<TEmitted>> | void | Promise<void>;
 
   /**
    * Optional lifecycle hook - actor start
    * Called when the actor is first started
    */
-  readonly onStart?: (params: {
-    readonly actor: ActorInstance;
-    readonly tools: ActorToolbox<TTools>;
-  }) => MessagePlan<TEmitted> | Promise<MessagePlan<TEmitted>> | void | Promise<void>;
+  readonly onStart?: () =>
+    | MessagePlan<TEmitted>
+    | Promise<MessagePlan<TEmitted>>
+    | void
+    | Promise<void>;
 
   /**
    * Optional lifecycle hook - actor stop
    * Called when the actor is being stopped
    */
-  readonly onStop?: (params: {
-    readonly actor: ActorInstance;
-    readonly tools: ActorToolbox<TTools>;
-  }) => Promise<void> | void;
+  readonly onStop?: () => Promise<void> | void;
 
   /**
    * Supervision strategy for fault tolerance
@@ -320,7 +320,7 @@ export interface ActorBehavior<
    * Phase 2.1: Templates are extracted from behavior definitions, not options
    */
   readonly template?: UniversalTemplate | ((context: unknown) => string) | string;
-}
+};
 
 /**
  * Directory synchronization status for one connected peer.
@@ -456,7 +456,7 @@ export interface ActorSystem {
     TMessage extends ActorMessage = ActorMessage,
     TEmitted = ActorMessage,
     TContext = unknown,
-    TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+    TTools extends ActorToolRegistry = never,
     TReplies extends object = object,
   >(
     behavior:

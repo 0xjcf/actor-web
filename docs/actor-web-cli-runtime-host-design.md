@@ -288,33 +288,21 @@ browser/runtime sources:
 - the operator surface stays separate from event `watch`, so receipt tails do
   not get conflated with domain event streams
 
-## Agent layer (sketch)
+## Agent layer
 
-These pieces ship in **`@actor-web/agent`**. The v1 dogfood slice keeps the
-vendor-specific SDK behind an injected provider port: the package exports an
-`llm` tool registry helper plus an agent-loop behavior, while
-`@actor-web/runtime` remains free of LLM dependencies. An agent is just a
-behavior that calls an `llm` tool:
+Use the hosted factory for an assignment. It registers the supplied provider
+as `llm`, runs the standard loop, and checks application tool grants.
+`@actor-web/runtime` remains free of LLM dependencies.
 
 ```ts
-const researcher = defineBehavior<AgentMsg, AgentEvent>()
-  .withContext({ history: [] })
-  .onMessage(async ({ message, context, tools, actor }) => {
-    if (message.type !== 'START') return {};
-    const plan = await tools.execute('llm', {
-      system: 'You are a research agent…',
-      messages: [...context.history, { role: 'user', content: message.goal }],
-      tools: tools.list(), // only what toolAccess allows
-    });
-    // emit progress; optionally call tools; loop by sending self the next step
-    return { context: { history: [...] }, emit: [{ type: 'STEP_DONE', … }] };
-  });
+import { createAgent, createLlmProvider } from '@actor-web/agent';
+
+const provider = createLlmProvider({ endpoint, model });
+const researcher = createAgent({ spec, provider, grants, toolHandlers, limits });
 ```
 
-The `llm` tool is registered in the `ActorToolRegistry` passed to `serveNode`.
-`toolAccess` decides which agents may call `llm` and which may call, say, `fetch`
-or `git`. Supervision restarts the agent if its loop throws. Multiple agents
-coordinate via `emit`/`subscribe` instead of a central conductor.
+If the CLI itself hosts the actor topology, it can install
+`createAgentLoopBehavior()` and wire its `llm` port explicitly instead.
 
 The current CLI host registration seam is programmatic:
 
@@ -331,7 +319,6 @@ The host merges that provider into the runtime tool registry as `llm`; topology
 
 ## Runtime gaps to close before this is real
 
-- **Agent loop + LLM tool** — does not exist; build in the agent layer.
 - **General durable actor recovery** — the v2 slice now ships an explicit
   host-wired checkpoint seam plus agent-session restart recovery for the
   recoverable agent-host path. What remains deferred is a more generic

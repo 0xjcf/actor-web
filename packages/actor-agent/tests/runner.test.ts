@@ -14,12 +14,12 @@ import type {
   ActorAgentToolCall,
   AgentTraceEvent,
 } from '../src/index.js';
+import { createAgent } from '../src/index.js';
 import type { AgentRunRequest, AgentToolExample } from '../src/portable.js';
 import {
   AgentRunnerError,
   type AgentRunnerOptions,
   type AgentToolHandler,
-  createAgent,
   createAgentRunner,
   type ObservedAgentRunHandle,
 } from '../src/runner.js';

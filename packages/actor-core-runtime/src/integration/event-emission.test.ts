@@ -87,8 +87,8 @@ describe('Actor Event Emission', () => {
 
       const counterBehavior = defineBehavior<CounterMessage>()
         .withContext<CounterContext>({ count: 0 })
-        .onMessage(({ message, actor }) => {
-          const ctx = actor.getSnapshot().context;
+        .onMessage(({ message, context }) => {
+          const ctx = context;
           // Cast to ActorMessage to access correlationId
           const actorMessage = message as unknown as ActorMessage;
           log.debug('🎯 COUNTER ACTOR: Processing message', {
@@ -431,11 +431,11 @@ describe('Actor Event Emission', () => {
 
       const behavior = defineBehavior<ActorMessage>()
         .withMachine(valueMachine)
-        .onMessage(({ message, actor }) => {
+        .onMessage(({ message, context }) => {
           if (message.type === 'INCREMENT') {
             // Update machine state using the UPDATE_VALUE event
-            const currentSnapshot = actor.getSnapshot();
-            const currentValue = (currentSnapshot.context as { value?: number })?.value || 0;
+
+            const currentValue = (context as { value?: number })?.value || 0;
             const newValue = currentValue + 1;
 
             // Use OTP pattern to return updated context
@@ -445,8 +445,7 @@ describe('Actor Event Emission', () => {
           }
           // ✅ FRAMEWORK-STANDARD: Use business message type, never 'RESPONSE'
           if (message.type === 'GET_VALUE') {
-            const currentSnapshot = actor.getSnapshot();
-            const currentValue = (currentSnapshot.context as { value?: number })?.value || 0;
+            const currentValue = (context as { value?: number })?.value || 0;
 
             // Return value as reply using OTP pattern
             return {
@@ -504,7 +503,7 @@ describe('Actor Event Emission', () => {
 
       const batchBehavior = defineBehavior<ActorMessage>()
         .withMachine(batchMachine)
-        .onMessage(({ message, actor }) => {
+        .onMessage(({ message, context }) => {
           log.debug('🔄 BATCH PROCESSOR: Message received', {
             type: message.type,
             hasCorrelationId: !!message._correlationId,
@@ -520,9 +519,8 @@ describe('Actor Event Emission', () => {
             });
 
             // Get current state from machine
-            const currentSnapshot = actor.getSnapshot();
-            const currentProcessed =
-              (currentSnapshot.context as { processed?: number })?.processed || 0;
+
+            const currentProcessed = (context as { processed?: number })?.processed || 0;
             const newProcessed = currentProcessed + items.length;
 
             // ✅ UNIFIED API DESIGN Phase 2.1: Emit multiple events
@@ -562,9 +560,7 @@ describe('Actor Event Emission', () => {
           }
           // ✅ FRAMEWORK-STANDARD: Use business message type, never 'RESPONSE'
           if (message.type === 'GET_STATS') {
-            const currentSnapshot = actor.getSnapshot();
-            const currentProcessed =
-              (currentSnapshot.context as { processed?: number })?.processed || 0;
+            const currentProcessed = (context as { processed?: number })?.processed || 0;
 
             // Return stats as reply using OTP pattern
             return {

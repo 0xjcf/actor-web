@@ -58,7 +58,7 @@ it('carries distinct replies from behavior to spawn, lookup, and command sources
   const behavior = browser
     .defineBehavior<Command>()
     .withContext({ count: 0 })
-    .onMessages({
+    .on({
       async ADD({ context, message }) {
         expectTypeOf(message.amount).toEqualTypeOf<number>();
         const count = context.count + message.amount;
@@ -78,7 +78,7 @@ it('carries distinct replies from behavior to spawn, lookup, and command sources
         node: 'local',
         behavior: browser
           .defineBehavior<{ type: 'GET_LABEL' }>()
-          .onMessages({ GET_LABEL: () => ({ reply: 'counter' }) }),
+          .on({ GET_LABEL: () => ({ reply: 'counter' }) }),
       }),
       instance: topology.actor({
         id: (params: { id: string }) => params.id,
@@ -213,18 +213,18 @@ it('carries distinct replies from behavior to spawn, lookup, and command sources
 it('checks keyed handler coverage and declared reply types', () => {
   type Command = runtime.ActorRequest<{ type: 'READ' }, number> | { type: 'CLEAR' };
   const builder = browser.defineBehavior<Command>();
-  expectTypeOf(() => builder.onMessages({ READ: () => ({ reply: 1 }), CLEAR: () => {} }));
+  expectTypeOf(() => builder.on({ READ: () => ({ reply: 1 }), CLEAR: () => {} }));
   // @ts-expect-error Each declared command must have a handler.
-  expectTypeOf(() => builder.onMessages({ READ: () => ({ reply: 1 }) }));
+  expectTypeOf(() => builder.on({ READ: () => ({ reply: 1 }) }));
   expectTypeOf(() =>
-    builder.onMessages({
+    builder.on({
       // @ts-expect-error The reply declared by the producer is numeric.
       READ: () => ({ type: 'COUNT', reply: 'incorrect' }),
       CLEAR: () => {},
     })
   );
   expectTypeOf(() =>
-    builder.onMessages({
+    builder.on({
       READ: () => ({ reply: 1 }),
       CLEAR: () => {},
       // @ts-expect-error Unknown command keys are not accepted.

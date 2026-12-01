@@ -25,8 +25,8 @@
  */
 
 import type { ActorMessage } from '../actor-system.js';
+import { internalBehavior } from '../internal-behavior.js';
 import { Logger } from '../logger.js';
-import { defineBehavior } from '../unified-actor-builder.js';
 
 const log = Logger.namespace('EVENT_COLLECTOR');
 
@@ -123,18 +123,11 @@ const waiterTimeouts = new Map<string, NodeJS.Timeout>();
  *
  * The event collector uses pure actor patterns to collect events via message passing.
  * It responds to control messages and collects all other ActorMessages as events.
- *
- * ✅ Uses defineBehavior().withContext() for proper context persistence
  */
 export function createEventCollectorBehavior() {
-  return defineBehavior<ActorMessage>()
-    .withContext<EventCollectorContext>({
-      collectedEvents: [],
-      totalReceived: 0,
-      isActive: true,
-      pendingWaiters: [],
-    })
-    .onMessage(({ message, actor }) => {
+  return internalBehavior<ActorMessage>({
+    context: { collectedEvents: [], totalReceived: 0, isActive: true, pendingWaiters: [] },
+    onMessage({ message, actor }) {
       const messageType = message.type || 'unknown';
       const context = actor.getSnapshot().context as EventCollectorContext;
 
@@ -467,8 +460,8 @@ export function createEventCollectorBehavior() {
           return { context };
         }
       }
-    })
-    .build();
+    },
+  });
 }
 
 /**

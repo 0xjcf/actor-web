@@ -720,7 +720,7 @@ admitted command
 
 Read:
 
-1. [`index.ts` in `@actor-web/agent`](../packages/actor-agent/src/index.ts)
+1. [`agent-loop.ts` in `@actor-web/agent`](../packages/actor-agent/src/agent-loop.ts)
 2. [`agent-session-checkpoint-store.ts`](../packages/actor-core-runtime/src/agent-session-checkpoint-store.ts)
 3. [`node-agent-session-checkpoint-store.ts`](../packages/actor-core-runtime/src/node-agent-session-checkpoint-store.ts)
 4. [`agent-session-checkpoint-conformance.ts`](../packages/actor-core-testing/src/agent-session-checkpoint-conformance.ts)

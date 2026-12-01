@@ -57,9 +57,7 @@ describe('Async Messaging with Mailboxes', () => {
     // ✅ PURE ACTOR MODEL: Use context-based actor for ask pattern support
     const slowActor = defineBehavior<ActorMessage>()
       .withContext({ processedMessages: [] as string[], slowMessageProcessed: false })
-      .onMessage(async ({ message, actor }) => {
-        const context = actor.getSnapshot().context;
-
+      .onMessage(async ({ message, context }) => {
         if (message.type === 'SLOW') {
           // ✅ PURE ACTOR MODEL: Use XState delay instead of setTimeout
           await createActorDelay(100);
@@ -97,9 +95,7 @@ describe('Async Messaging with Mailboxes', () => {
     // Create a slow actor that will cause mailbox to fill up
     const slowActor = defineBehavior<ActorMessage>()
       .withContext({ processedCount: 0 })
-      .onMessage(async ({ message, actor }) => {
-        const context = actor.getSnapshot().context;
-
+      .onMessage(async ({ message, context }) => {
         if (message.type === 'SLOW_PROCESS') {
           // ✅ PURE ACTOR MODEL: Use XState delay instead of setTimeout
           await createActorDelay(10);
@@ -136,8 +132,7 @@ describe('Async Messaging with Mailboxes', () => {
   it('should maintain message ordering within an actor', async () => {
     const orderActor = defineBehavior<TestMessage>()
       .withContext({ receivedMessages: [] as number[] })
-      .onMessage(({ message, actor }) => {
-        const context = actor.getSnapshot().context;
+      .onMessage(({ message, context }) => {
         const updatedMessages = [...context.receivedMessages];
 
         if (message.type === 'NUMBER') {
@@ -179,9 +174,7 @@ describe('Async Messaging with Mailboxes', () => {
     const createSlowActor = (messages: string[]) =>
       defineBehavior<TestMessage>()
         .withContext({ messages: [] as string[] })
-        .onMessage(async ({ message, actor }) => {
-          const context = actor.getSnapshot().context;
-
+        .onMessage(async ({ message, context }) => {
           if (message.type === 'PROCESS') {
             // ✅ PURE ACTOR MODEL: Use XState delay instead of setTimeout
             await createActorDelay(50);

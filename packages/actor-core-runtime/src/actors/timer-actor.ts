@@ -89,9 +89,8 @@ export const createTimerActor = (testMode = false) => {
       nextId: 1,
       testMode,
     })
-    .onMessage(({ message, actor }) => {
+    .onMessage(({ message, context }) => {
       log.debug('🎯 Timer actor received message:', message.type);
-      const context = actor.getSnapshot().context;
 
       switch (message.type) {
         case 'SCHEDULE': {

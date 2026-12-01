@@ -1,12 +1,12 @@
 import type { ActorToolExecutionContext } from '@actor-web/runtime/browser';
 import { z } from 'zod';
+import type { AgentToolHandler } from './hosted-agent.js';
 import type {
   AgentOutput,
   AgentOutputValidatorIdentity,
   AgentToolDeclaration,
   AgentToolExample,
 } from './portable.js';
-import type { AgentToolHandler } from './runner.js';
 import { snapshotJson } from './runner-json.js';
 
 export type AgentOutputErrorCode = 'invalidJson' | 'schemaMismatch' | 'taskMismatch';

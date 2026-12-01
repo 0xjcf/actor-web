@@ -42,11 +42,12 @@ async function run(
   trace: GatedChainOptions['trace']
 ): Promise<Report> {
   let modelCalls = 0;
+  const countedProvider: ActorAgentLlmProvider = (request, context) => {
+    modelCalls++;
+    return provider(request, context);
+  };
   const result = await runGatedPromptChain(task, {
-    provider: (request, context) => {
-      modelCalls++;
-      return provider(request, context);
-    },
+    provider: countedProvider,
     signal: new AbortController().signal,
     trace,
   });

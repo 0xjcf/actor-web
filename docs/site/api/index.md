@@ -16,9 +16,9 @@ the narrowest one that fits — browser code should not pull in Node entry point
 | `@actor-web/runtime/topology` | [`defineTopology`](/api/topology) and the `actor`/`node`/`supervisor`/`tool` DSL. |
 | `@actor-web/runtime/browser` | Browser-safe sources & clients (no Node built-ins). |
 | `@actor-web/runtime/node` | [`serveNode`](/api/runtimes), HTTP ingress — server only. |
-| `@actor-web/agent` | `createAgentLoopBehavior` and provider-facing tools (`ModelToolDefinition`, `createLlmToolRegistry`). |
-| `@actor-web/agent/portable` | `AgentSpec` and `createAgent(runner, spec)` for binding to a custom `AgentRunner`. |
-| `@actor-web/agent/runner` | `createAgent({ spec, ...options })` for typed results or observable execution in fresh in-process actor sessions. |
+| `@actor-web/agent` | `createAgent` for hosted assignments; `createLlmProvider` for the model adapter. `createAgentLoopBehavior` is the lower-level loop. |
+| `@actor-web/agent/portable` | `AgentSpec` and `bindAgentSpec(runner, spec)` for binding to a custom `AgentRunner`. |
+| `@actor-web/agent/runner` | `createAgentRunner` for a lower-level in-process executor. |
 | `@actor-web/agent/zod` | Optional structured output parsing and assignment-aware validation. |
 | `@actor-web/agent/terminal` | `createTerminalTraceReporter` for opt-in human-readable `trace.onEvent` output; `formatTerminalTraceEvent` to format a single event without writing. |
 | `@actor-web/testing` | [State-machine analysis](/api/testing) test helpers. |
@@ -44,13 +44,17 @@ is the base envelope, not a replacement for the extractor.
 ## Actor runtime or agent runner?
 
 ```ts
-import { createAgent } from '@actor-web/agent/runner';
+import { createAgent, createLlmProvider } from '@actor-web/agent';
 
 // Host the actors that own shipment state and process lifecycle messages.
 const runtime = await startRuntime(shipmentTopology);
 
 // Ask a specialist to investigate one shipment; it does not own that lifecycle.
-const inquiry = createAgent({ ...options, spec: inquirySpec });
+const provider = createLlmProvider({
+  endpoint: 'http://127.0.0.1:8000/v1/chat/completions',
+  model: 'Inkling-2-Mini-4bit',
+});
+const inquiry = createAgent({ ...options, spec: inquirySpec, provider });
 const task = { tracking_id: shipmentId };
 const handle = inquiry.start(task, { signal, evidence: { assignmentId, revision: 1 } });
 const answer = await handle.validateOutput();
@@ -69,9 +73,11 @@ bound task, or pass a custom parser instead. Validation runs at most once per
 handle; awaiting raw output does not validate it. Add
 `evidence: { assignmentId, revision }` only when you need local receipts.
 
-For a custom execution backend, use `createAgent(runner, spec)` from
+For a custom execution backend, use `bindAgentSpec(runner, spec)` from
 `@actor-web/agent/portable`. `createAgentRunner` remains available as a
 lower-level raw executor; applications using the built-in host do not need it.
+The old `/runner` and `/portable` `createAgent` exports are deprecated aliases
+for their respective operations. Neither is another execution mode of root `createAgent`.
 
 `actor(...)` declares a topology entry; `system.spawn(behavior)` starts a live
 actor. The deprecated `createActor(behavior)` only returns its argument. Pass

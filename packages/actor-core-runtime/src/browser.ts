@@ -429,6 +429,7 @@ export {
   type ActorFSMTransition,
   type ActorFSMTransitionInput,
   type ActorTransitionErrorValue,
+  type BuiltActorBehavior,
   defineBehavior,
   defineFSM,
   type UnifiedTransitionHandler,

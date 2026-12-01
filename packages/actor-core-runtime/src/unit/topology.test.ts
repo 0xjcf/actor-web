@@ -24,8 +24,7 @@ interface ShipmentContext {
 function createShipmentBehavior() {
   return defineBehavior<ShipmentCommand>()
     .withContext<ShipmentContext>({ shipmentId: null, status: 'idle' })
-    .onMessage(({ message, actor }) => {
-      const context = actor.getSnapshot().context;
+    .onMessage(({ message, context }) => {
       if (message.type === 'CREATE_SHIPMENT') {
         return {
           context: {

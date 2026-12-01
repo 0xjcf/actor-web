@@ -3,12 +3,12 @@
 AW-00-02 contract for the [Actor-Web milestone](todos.md). This specifies the
 host obligations for one local specialist assignment without changing the portable
 API. The scripted, in-memory source reviewer is the first consumer of the initial
-[`@actor-web/agent/runner` runner](../packages/actor-agent/README.md#in-process-agent-runner).
+[hosted `createAgent` implementation](../packages/actor-agent/README.md#in-process-agent-runner).
 
 ## Boundaries
 
 - A specialist spec fixes one purpose, a system prompt, requested tool
-  descriptions, and an output parser. [`createAgent`](../packages/actor-agent/src/portable.ts)
+  descriptions, and an output parser. [`bindAgentSpec`](../packages/actor-agent/src/portable.ts)
   creates a `FocusedAgent`. Its `run(context): Promise<Content>` calls
   `AgentRunner.run(request): Promise<string>` and parses the returned text
   with the original assignment. Expected host execution failures reject the
@@ -17,7 +17,7 @@ API. The scripted, in-memory source reviewer is the first consumer of the initia
   assignment revision. Actor-Web runs the actor and enforces configured toolbox
   grants. The product or workflow owner decides whether validated content is
   usable for the current assignment; parsing does not advance a workflow.
-- The actor loop speaks [`ActorAgentLoopReply`](../packages/actor-agent/src/index.ts).
+- The actor loop speaks [`ActorAgentLoopReply`](../packages/actor-agent/src/agent-loop.ts).
   Its `{ ok: false, error }` replies remain data at the actor boundary. A host
   adapter must preserve the failure category when rejecting the portable
   promise, rather than turn an actor error into model text.
@@ -70,7 +70,7 @@ API. The scripted, in-memory source reviewer is the first consumer of the initia
 
 ## Stop, settlement, and evidence
 
-The portable `createAgent` forwards an `AbortSignal`; it does not prevent dispatch or wait
+`bindAgentSpec` forwards an `AbortSignal`; it does not prevent dispatch or wait
 for cleanup by itself. In the bounded profile, a stop request closes admission
 to new turns and tool calls and invalidates unaccepted results. It signals
 admitted work to stop where supported. Track underlying provider/tool work
@@ -159,14 +159,14 @@ the typed result and the observed local handle.
 ## Consumer example
 
 For the built-in local executor, `createAgent({ spec, ...options })` from
-`@actor-web/agent/runner` binds the spec once. Use `agent.run` for the typed
+`@actor-web/agent` binds the spec once. Use `agent.run` for the typed
 result or `agent.start` for a handle with settlement and optional evidence.
 
 For a custom backend, the portable factory binds a typed reviewer to a supplied
 runner. It neither starts an actor nor grants the requested read tool.
 
 ```ts
-import { createAgent, type AgentRunner } from '@actor-web/agent/portable';
+import { bindAgentSpec, type AgentRunner } from '@actor-web/agent/portable';
 import { structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 
@@ -176,7 +176,7 @@ type Assignment = {
 };
 
 export function createReviewer(runner: AgentRunner<Assignment, 'review'>) {
-  return createAgent(runner, {
+  return bindAgentSpec(runner, {
     purpose: 'review',
     systemPrompt: 'Review the supplied sources and cite the relevant excerpt.',
     tools: [{

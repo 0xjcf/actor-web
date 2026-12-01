@@ -131,13 +131,11 @@ const counterMachine = setup({
 
 export const xstateCounter = defineBehavior<CounterMessage>()
   .withMachine(counterMachine)
-  .onMessage(({ message, actor }) => {
-    const state = actor.getSnapshot();
-
+  .onMessage(({ message, context }) => {
     switch (message.type) {
       case 'GET_COUNT':
         return {
-          emit: [{ type: 'COUNT_RESPONSE', count: state.context.count }],
+          emit: [{ type: 'COUNT_RESPONSE', count: context.count }],
         };
 
       default:

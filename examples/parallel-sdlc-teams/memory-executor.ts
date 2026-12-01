@@ -34,7 +34,7 @@ export async function startMemoryExecutor(
   const expected = new TextEncoder().encode(expectedLabel);
   const behavior = defineBehavior<Command>()
     .withContext<Store>({ executions: 0, receipt: null })
-    .onMessages({
+    .on({
       LOOKUP_RECEIPT({ context, message }) {
         const reply: ReceiptLookupReply =
           matchesBinding(binding, message.binding) && context.receipt

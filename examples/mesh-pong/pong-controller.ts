@@ -248,7 +248,7 @@ export function createPongControllerBehavior(side: PongSide) {
         side,
         message.snapshot,
         (request, _context) =>
-          tools.execute<ActorAgentLlmResult, ActorAgentLlmRequest>(LLM_TOOL_NAME, request, {
+          tools.execute(LLM_TOOL_NAME, request, {
             timeoutMs: CONTROLLER_LLM_TIMEOUT_MS,
           }),
         CONTROLLER_LLM_TIMEOUT_MS + 1

@@ -13,7 +13,7 @@ export interface TypedActorInstance<TContext> extends Omit<ActorInstance, 'getSn
 }
 
 /**
- * Updated OTP message handler that uses TypedActorInstance
+ * OTP message handler receiving its typed context, not the runtime instance.
  */
 export type TypedOTPMessageHandler<
   TMessage,
@@ -22,8 +22,7 @@ export type TypedOTPMessageHandler<
   TDomainEvent = unknown,
 > = (params: {
   readonly message: TMessage;
-  readonly actor: TypedActorInstance<TContext>;
-  readonly dependencies: import('./actor-system.js').ActorDependencies;
+  readonly context: TContext;
 }) =>
   | import('./otp-types.js').ActorHandlerResult<TContext, TResponse>
   | Promise<import('./otp-types.js').ActorHandlerResult<TContext, TResponse>>

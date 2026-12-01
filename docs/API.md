@@ -118,9 +118,12 @@ Handler context:
 - `message`: incoming actor message.
 - `context`: current actor context when `.withContext(...)` or
   `.withMachine(...)` provides one.
-- `tools`: actor tool ports assigned by topology and implemented by the node
-  runner.
-- `actor`: advanced state/machine inspection when needed.
+
+These are the only fields on ordinary handlers. Use `.on({ TYPE: handler })`
+for an exhaustive table of commands with inferred replies, or `.onMessage(fn)`
+for a catch-all. An explicitly tool-enabled handler also receives `tools`.
+There is no actor instance or `ask` callback. Use `{ reply }` to answer the
+caller; hosts use `ref.ask(message)` outside the turn.
 
 Handler result:
 
@@ -374,7 +377,7 @@ such as `one-for-all` and `rest-for-one` are metadata-only until the supervision
 enforcement slice is completed; today they fall back to independent per-actor
 restart behavior rather than restarting or stopping sibling actors as a group.
 
-### Tools For Agents
+### Tools for effectful actors
 
 Tools are topology ports. Declare them once, assign them to actors, and implement
 them in the node runner that hosts those actors.
@@ -450,15 +453,13 @@ const server = await serveNode(logistics, {
 
 Actor behavior uses assigned tools from the handler context. The node runner
 implements those tool ports at the process boundary. `withTools<TRegistry>()`
-is type-only; it makes `tools.execute(...)` infer tool payload and result
-shapes, while topology actor `tools` still controls runtime least-privilege
-access. A runner can register additional tools, but an actor cannot execute a
-tool that is not assigned to that actor.
+adds the typed `tools` field to the handler at runtime. It does not grant a
+capability: a node may register tools the actor is not allowed to execute.
 
-This is the recommended agent pattern: the actor owns state, routing, emitted
-facts, and transition constraints; tools are explicit ports for outside
-capabilities such as model calls, scanners, payment providers, search, or
-workflow engines.
+Use `createAgent({ spec, provider, grants, toolHandlers, limits })` from
+`@actor-web/agent` for a bounded model assignment. The host registers the
+provider as the loop's internal `llm` tool. Application tools are declared in
+`spec.tools` and need both a grant and a handler; the model cannot request `llm`.
 
 ## Common Deployment Shapes
 

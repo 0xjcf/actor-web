@@ -10,13 +10,29 @@
  */
 
 import type { AnyStateMachine, ContextFrom } from 'xstate';
-import type { ActorBehavior, ActorMessage, JsonValue } from './actor-system.js';
-import type { ActorToolbox, ActorToolRegistry, UntypedActorToolRegistry } from './actor-tools.js';
+import type { ActorInstance } from './actor-instance.js';
+import type {
+  ActorBehavior,
+  ActorMessage,
+  BehaviorMessageParams,
+  JsonValue,
+} from './actor-system.js';
+import {
+  type ActorToolbox,
+  type ActorToolRegistry,
+  restrictActorToolbox,
+  type UntypedActorToolRegistry,
+} from './actor-tools.js';
+import {
+  attachRuntimeDispatch,
+  behaviorToolType,
+  requiresRuntimeTurn,
+} from './internal-behavior.js';
 import { registerMachineWithBehavior } from './machine-registry.js';
 import type { DomainEvent, MessagePlan } from './message-plan.js';
 import type { ActorHandlerResult } from './otp-types.js';
-import type { ActorReplyFor, ask } from './request-reply.js';
-import type { TypedActorInstance } from './typed-actor-instance.js';
+import type { PureMessageHandler } from './pure-behavior-handler.js';
+import type { ActorReplyFor } from './request-reply.js';
 
 /**
  * Unified message handler that supports all return patterns
@@ -30,16 +46,9 @@ export type UnifiedMessageHandler<
   TMsg,
   TCtx,
   _TEmitted,
-  TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+  TTools extends ActorToolRegistry = never,
   TReply = unknown,
-> = (params: {
-  readonly message: TMsg;
-  readonly context: TCtx;
-  readonly actor: TypedActorInstance<TCtx>;
-  readonly tools: ActorToolbox<TTools>;
-  /** Ask another actor from this handler's turn, inferring types from the target ref. */
-  readonly ask: typeof ask;
-}) =>
+> = (params: BehaviorMessageParams<TMsg, TCtx, TTools>) =>
   | ActorHandlerResult<TCtx, TReply>
   | DomainEvent
   | MessagePlan<DomainEvent>
@@ -59,14 +68,14 @@ export type UnifiedTransitionHandler<
   TType extends TMsg['type'],
   TCtx,
   TEmitted,
-  TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+  TTools extends ActorToolRegistry = never,
 > = UnifiedMessageHandler<Extract<TMsg, { type: TType }>, TCtx, TEmitted, TTools>;
 
 export type UnifiedTransitionHandlers<
   TMsg extends ActorMessage,
   TCtx,
   TEmitted,
-  TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+  TTools extends ActorToolRegistry = never,
 > = {
   readonly [TType in TMsg['type']]?: UnifiedTransitionHandler<TMsg, TType, TCtx, TEmitted, TTools>;
 };
@@ -177,21 +186,34 @@ export interface ActorSpec<
   TMsg extends ActorMessage,
   TCtx,
   TEmitted,
-  TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+  TTools extends ActorToolRegistry = never,
 > {
   readonly initialContext?: TCtx;
   readonly handler?: UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools>;
-  readonly transitionHandlers?: UnifiedTransitionHandlers<
-    TMsg & ActorMessage,
-    TCtx,
-    TEmitted,
-    TTools
-  >;
+  readonly transitionHandlers?: UnifiedTransitionHandlers<TMsg, TCtx, TEmitted, TTools>;
   readonly fsm?: ActorFSMDefinition<TMsg, TCtx, string>;
   readonly startHandler?: () => void | Promise<void>;
   readonly stopHandler?: () => void | Promise<void>;
   readonly machine?: AnyStateMachine;
 }
+
+interface ToolScope {
+  readonly toolsEnabled?: boolean;
+  readonly toolNames?: ReadonlySet<string>;
+}
+
+export type BuiltActorBehavior<
+  TMsg extends ActorMessage,
+  TCtx,
+  TEmitted,
+  TTools extends ActorToolRegistry,
+  TReplies extends object,
+> = ActorBehavior<TMsg, TEmitted, TTools, TCtx> & {
+  readonly __contextType: TCtx;
+  readonly __messageType: TMsg;
+  readonly __emittedType: TEmitted;
+  readonly __replyTypes: TReplies;
+};
 
 /**
  * Unified Actor Builder that supports all actor patterns
@@ -200,7 +222,7 @@ export class UnifiedActorBuilder<
   TMsg extends ActorMessage,
   TEmitted,
   TCtx,
-  TTools extends ActorToolRegistry = UntypedActorToolRegistry,
+  TTools extends ActorToolRegistry = never,
   TReplies extends object = object,
 > {
   // Phantom type carriers so an un-built builder passed directly as a topology
@@ -210,14 +232,21 @@ export class UnifiedActorBuilder<
   declare readonly __messageType: TMsg;
   declare readonly __emittedType: TEmitted;
   declare readonly __replyTypes: TReplies;
+  declare readonly [behaviorToolType]: TTools;
 
-  constructor(private readonly spec: ActorSpec<TMsg, TCtx, TEmitted, TTools> = {}) {}
+  private constructor(
+    private readonly spec: ActorSpec<TMsg, TCtx, TEmitted, TTools> & ToolScope = {}
+  ) {}
 
   /**
    * Create a new builder instance
    */
-  static define<TMsg extends ActorMessage>(): UnifiedActorBuilder<TMsg, unknown, unknown> {
-    return new UnifiedActorBuilder<TMsg, unknown, unknown>();
+  static define<TMsg extends ActorMessage, TEmitted = unknown>(): UnifiedActorBuilder<
+    TMsg,
+    TEmitted,
+    unknown
+  > {
+    return new UnifiedActorBuilder<TMsg, TEmitted, unknown>();
   }
 
   /**
@@ -226,6 +255,8 @@ export class UnifiedActorBuilder<
   withContext<NewCtx>(context: NewCtx): UnifiedActorBuilder<TMsg, TEmitted, NewCtx, TTools> {
     return new UnifiedActorBuilder<TMsg, TEmitted, NewCtx, TTools>({
       initialContext: context,
+      toolsEnabled: this.spec.toolsEnabled,
+      toolNames: this.spec.toolNames,
       // Don't copy the handler as it has the wrong context type
       startHandler: this.spec.startHandler,
       stopHandler: this.spec.stopHandler,
@@ -246,6 +277,8 @@ export class UnifiedActorBuilder<
 
     return new UnifiedActorBuilder<TMsg, TEmitted, ContextFrom<TMachine>, TTools>({
       initialContext: machine.config.context as ContextFrom<TMachine>,
+      toolsEnabled: this.spec.toolsEnabled,
+      toolNames: this.spec.toolNames,
       // Don't copy handlers as they have the wrong context type
       startHandler: this.spec.startHandler,
       stopHandler: this.spec.stopHandler,
@@ -279,16 +312,16 @@ export class UnifiedActorBuilder<
    * instead use actor.withTools<TRegistry>() so the actor's declared allowlist
    * drives the narrowed toolbox automatically.
    */
-  withTools<NewTools extends ActorToolRegistry>(): UnifiedActorBuilder<
-    TMsg,
-    TEmitted,
-    TCtx,
-    NewTools,
-    TReplies
-  > {
-    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, NewTools, TReplies>(
-      this.spec as unknown as ActorSpec<TMsg, TCtx, TEmitted, NewTools>
-    );
+  withTools<NewTools extends ActorToolRegistry = UntypedActorToolRegistry>(
+    names?: readonly string[]
+  ): UnifiedActorBuilder<TMsg, TEmitted, TCtx, NewTools, TReplies> {
+    const prior = this.spec.toolNames;
+    const toolNames = names ? new Set(names.filter((name) => !prior || prior.has(name))) : prior;
+    return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, NewTools, TReplies>({
+      ...this.spec,
+      toolsEnabled: true,
+      toolNames,
+    } as unknown as ActorSpec<TMsg, TCtx, TEmitted, NewTools>);
   }
 
   /**
@@ -299,17 +332,19 @@ export class UnifiedActorBuilder<
   ): UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools> {
     return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools>({
       ...this.spec,
+      transitionHandlers: undefined,
       handler,
     });
   }
 
   /** Register handlers by command type so each command's explicit reply can be inferred. */
-  onMessages<THandlers extends KeyedMessageHandlers<TMsg, TCtx, TEmitted, TTools>>(
+  on<THandlers extends KeyedMessageHandlers<TMsg, TCtx, TEmitted, TTools>>(
     handlers: THandlers & Record<Exclude<keyof THandlers, TMsg['type']>, never>
   ): UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, KeyedReplies<THandlers>> {
     const table: KeyedMessageHandlers<TMsg, TCtx, TEmitted, TTools> = { ...handlers };
     return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools, KeyedReplies<THandlers>>({
       ...this.spec,
+      transitionHandlers: undefined,
       handler: (params) => {
         const kind = params.message.type as TMsg['type'];
         // Dynamic callers can still send undeclared commands. Never dispatch to the prototype.
@@ -334,14 +369,9 @@ export class UnifiedActorBuilder<
       throw new Error('onTransition(...) requires withMachine(...) or withFSM(...).');
     }
 
-    const handler = this.spec.fsm
-      ? createFSMTransitionDispatcher(this.spec.fsm, handlers, this.spec.handler)
-      : createTransitionDispatcher(this.spec.machine, handlers, this.spec.handler);
-
     return new UnifiedActorBuilder<TMsg, TEmitted, TCtx, TTools>({
       ...this.spec,
       transitionHandlers: handlers,
-      handler,
     });
   }
 
@@ -373,13 +403,7 @@ export class UnifiedActorBuilder<
    * Build the actor behavior
    * Returns a properly typed ActorBehavior that includes phantom types for inference
    */
-  build(): ActorSpec<TMsg, TCtx, TEmitted, TTools> &
-    ActorBehavior<TMsg, TEmitted, TTools> & {
-      readonly __contextType: TCtx;
-      readonly __messageType: TMsg;
-      readonly __emittedType: TEmitted;
-      readonly __replyTypes: TReplies;
-    } {
+  build(): BuiltActorBehavior<TMsg, TCtx, TEmitted, TTools, TReplies> {
     if (this.spec.transitionHandlers && !this.spec.machine && !this.spec.fsm) {
       throw new Error('onTransition(...) requires withMachine(...) or withFSM(...).');
     }
@@ -388,32 +412,43 @@ export class UnifiedActorBuilder<
     // that runs each legal transition and resolves ask(...) with { value, context }.
     // Explicit onMessage/onTransition handlers, when present, take precedence; any
     // event without an explicit handler falls through to this same default.
-    let handler = this.spec.handler;
-    if (!handler) {
-      if (this.spec.machine) {
-        handler = createTransitionDispatcher<TMsg, TCtx, TEmitted, TTools>(
-          this.spec.machine,
-          {},
-          undefined
-        );
-      } else if (this.spec.fsm) {
-        handler = createFSMTransitionDispatcher<TMsg, TCtx, TEmitted, TTools>(
-          this.spec.fsm,
-          {},
-          undefined
-        );
-      } else {
-        throw new Error(
-          'A handler is required. Call onMessage(...), or attach a machine with withMachine(...)/withFSM(...), before build().'
-        );
-      }
+    const { handler, transitionHandlers, machine, fsm, toolsEnabled, toolNames } = this.spec;
+    if (!handler && !machine && !fsm) {
+      throw new Error(
+        'A handler is required. Call on(...), onMessage(...), withMachine(...) or withFSM(...) before build().'
+      );
     }
 
-    // Create the runtime ActorBehavior
-    // Note: The handler type mismatch is due to TypedActorInstance vs ActorInstance
-    // This is safe because TypedActorInstance is a compile-time helper that doesn't exist at runtime
-    const behavior: ActorBehavior<TMsg, TEmitted, TTools> = {
-      onMessage: handler as unknown as ActorBehavior<TMsg, TEmitted, TTools>['onMessage'],
+    const gated = !!transitionHandlers || !handler;
+    const transitions =
+      gated && fsm
+        ? createFSMTransitionDispatcher(fsm, transitionHandlers ?? {}, handler)
+        : gated && machine
+          ? createTransitionDispatcher(machine, transitionHandlers ?? {}, handler)
+          : undefined;
+    const publicHandler = transitions ? requiresRuntimeTurn : (handler ?? requiresRuntimeTurn);
+    // Caller-provided context comes from this actor's snapshot; a toolbox is always
+    // the intersection of its declaration and the execution host's effective grant.
+    const project = (source: { message: TMsg; context: unknown; tools?: unknown }) => {
+      const { message, context, tools } = source;
+      if (toolsEnabled && !tools)
+        throw new Error('A tool-enabled behavior requires a host toolbox.');
+      return (
+        toolsEnabled && tools
+          ? {
+              message,
+              context,
+              tools: toolNames
+                ? restrictActorToolbox(tools as ActorToolbox<ActorToolRegistry>, toolNames)
+                : tools,
+            }
+          : { message, context }
+      ) as BehaviorMessageParams<TMsg, TCtx, TTools>;
+    };
+    const builtBehavior = {
+      [behaviorToolType]: this[behaviorToolType],
+      onMessage: (params: BehaviorMessageParams<TMsg, TCtx, TTools>) =>
+        publicHandler(project(params)),
       onStart: this.spec.startHandler,
       onStop: this.spec.stopHandler,
       context:
@@ -424,17 +459,20 @@ export class UnifiedActorBuilder<
         message: undefined as TMsg | undefined,
         emitted: undefined as TEmitted | undefined,
       },
-    };
-
-    const builtBehavior = {
-      ...this.spec,
-      ...behavior,
-      handler,
       __contextType: this.spec.initialContext as TCtx,
       __messageType: {} as TMsg,
       __emittedType: this.__emittedType,
       __replyTypes: this.__replyTypes,
     };
+
+    attachRuntimeDispatch(builtBehavior, {
+      onMessage: (turn: Parameters<PureMessageHandler<TMsg>>[0]) => {
+        const params = project({ message: turn.message, context: turn.context, tools: turn.tools });
+        return transitions ? transitions(turn.actor, params) : publicHandler(params);
+      },
+      onStart: this.spec.startHandler && (() => this.spec.startHandler?.()),
+      onStop: this.spec.stopHandler && (() => this.spec.stopHandler?.()),
+    });
 
     // Register the machine when transition handlers drive it, or when no explicit
     // handler was supplied (the synthesized default dispatcher drives the machine).
@@ -460,18 +498,18 @@ function createTransitionDispatcher<
   machine: AnyStateMachine | undefined,
   handlers: UnifiedTransitionHandlers<TMsg, TCtx, TEmitted, TTools>,
   fallback: UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools> | undefined
-): UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools> {
-  return async (params) => {
-    const context = params.actor.getSnapshot().context;
-    const handlerParams = { ...params, context };
-    const handler = handlers[params.message.type as TMsg['type']] as
-      | UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools>
-      | undefined;
+) {
+  return async (actor: ActorInstance, params: BehaviorMessageParams<TMsg, TCtx, TTools>) => {
+    const handler = (
+      Object.hasOwn(handlers, params.message.type)
+        ? handlers[params.message.type as TMsg['type']]
+        : undefined
+    ) as UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools> | undefined;
 
     // No per-event transition handler: defer to the onMessage fallback, which
     // handles queries / non-transition messages without transition gating.
     if (!handler && fallback) {
-      return fallback(handlerParams);
+      return fallback(params);
     }
 
     if (!machine) {
@@ -480,7 +518,7 @@ function createTransitionDispatcher<
       );
     }
 
-    const snapshot = params.actor.getSnapshot();
+    const snapshot = actor.getSnapshot();
     if (!snapshot.can(params.message)) {
       return createInvalidTransitionResult<TCtx>(
         params.message,
@@ -489,15 +527,15 @@ function createTransitionDispatcher<
       );
     }
 
-    params.actor.send(params.message);
+    actor.send(params.message);
 
     if (handler) {
-      return handler(handlerParams);
+      return handler(params);
     }
 
     // No handler and no fallback: default to transition + resolve ask(...) with
     // the post-transition snapshot.
-    const resolved = params.actor.getSnapshot();
+    const resolved = actor.getSnapshot();
     return {
       reply: { value: resolved.value, context: resolved.context },
     } as ActorHandlerResult<TCtx, unknown>;
@@ -513,25 +551,29 @@ function createFSMTransitionDispatcher<
   fsm: ActorFSMDefinition<TMsg, TCtx>,
   handlers: UnifiedTransitionHandlers<TMsg, TCtx, TEmitted, TTools>,
   fallback: UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools> | undefined
-): UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools> {
-  const actorStates = new WeakMap<TypedActorInstance<TCtx>, string>();
+) {
+  const actorStates = new WeakMap<ActorInstance, string>();
 
-  return async (params) => {
-    const context = params.actor.getSnapshot().context;
-    const handlerParams = { ...params, context };
-    const handler = handlers[params.message.type as TMsg['type']] as
-      | UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools>
-      | undefined;
+  return async (actor: ActorInstance, params: BehaviorMessageParams<TMsg, TCtx, TTools>) => {
+    const { context } = params;
+    const handler = (
+      Object.hasOwn(handlers, params.message.type)
+        ? handlers[params.message.type as TMsg['type']]
+        : undefined
+    ) as UnifiedMessageHandler<TMsg, TCtx, TEmitted, TTools> | undefined;
 
     // No per-event transition handler: defer to the onMessage fallback, which
     // handles queries / non-transition messages without transition gating.
     if (!handler && fallback) {
-      return fallback(handlerParams);
+      return fallback(params);
     }
 
-    const currentState = actorStates.get(params.actor) ?? fsm.initial;
+    const currentState = actorStates.get(actor) ?? fsm.initial;
     const stateConfig = fsm.states[currentState];
-    const transition = stateConfig?.on?.[params.message.type as TMsg['type']];
+    const transition =
+      stateConfig?.on && Object.hasOwn(stateConfig.on, params.message.type)
+        ? stateConfig.on[params.message.type as TMsg['type']]
+        : undefined;
     const allowedTransitions = Object.keys(stateConfig?.on ?? {});
 
     if (!transition) {
@@ -556,7 +598,7 @@ function createFSMTransitionDispatcher<
       typeof normalizedTransition.target === 'function'
         ? normalizedTransition.target(transitionParams)
         : normalizedTransition.target;
-    actorStates.set(params.actor, target);
+    actorStates.set(actor, target);
 
     // No explicit handler or onMessage fallback: default to transition +
     // resolve ask(...) with the new FSM state and unchanged context.
@@ -566,7 +608,7 @@ function createFSMTransitionDispatcher<
       } as ActorHandlerResult<TCtx, unknown>;
     }
 
-    return handler(handlerParams);
+    return handler(params);
   };
 }
 
@@ -611,9 +653,8 @@ function getAllowedTransitionsFromSnapshot(snapshot: { toJSON(): object }): read
 export function defineBehavior<
   TMsg extends ActorMessage = ActorMessage,
   TEmitted = unknown,
-  TTools extends ActorToolRegistry = UntypedActorToolRegistry,
->(): UnifiedActorBuilder<TMsg, TEmitted, unknown, TTools> {
-  return new UnifiedActorBuilder<TMsg, TEmitted, unknown, TTools>();
+>(): UnifiedActorBuilder<TMsg, TEmitted, unknown> {
+  return UnifiedActorBuilder.define<TMsg, TEmitted>();
 }
 
 export function defineFSM<

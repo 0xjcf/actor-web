@@ -1,21 +1,11 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-
-async function readAgentPackageSource(): Promise<string> {
-  try {
-    return await readFile(join(process.cwd(), 'packages/actor-agent/src/index.ts'), 'utf8');
-  } catch {
-    return '';
-  }
-}
+import * as agent from '../packages/actor-agent/src/index.js';
 
 describe('@actor-web/agent package surface', () => {
-  it('exports the llm tool registry helper and agent-loop behavior constructor', async () => {
-    const source = await readAgentPackageSource();
-
-    expect(source).toContain('export const LLM_TOOL_NAME');
-    expect(source).toContain('createActorAgentToolRegistry');
-    expect(source).toContain('createAgentLoopBehavior');
+  it('exports the hosted factory, llm registry and lower-level behavior', () => {
+    expect(agent.createAgent).toBeTypeOf('function');
+    expect(agent.LLM_TOOL_NAME).toBe('llm');
+    expect(agent.createActorAgentToolRegistry).toBe(agent.createLlmToolRegistry);
+    expect(agent.createAgentLoopBehavior).toBeTypeOf('function');
   });
 });

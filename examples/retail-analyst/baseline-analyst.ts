@@ -1,10 +1,10 @@
-import type {
-  ActorAgentLlmProvider,
-  AgentTraceEvent,
-  AgentTraceModel,
-  AgentTraceProfile,
+import {
+  type ActorAgentLlmProvider,
+  type AgentTraceEvent,
+  type AgentTraceModel,
+  type AgentTraceProfile,
+  createAgent,
 } from '@actor-web/agent';
-import { createAgent } from '@actor-web/agent/runner';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 import { sales, weather } from './fixtures.js';

@@ -30,23 +30,16 @@ npm install @actor-web/runtime
 import { createActorSystem, defineBehavior } from '@actor-web/runtime';
 
 // Define an actor with the unified API
-const counterActor = defineBehavior<{ type: 'INCREMENT' | 'GET_COUNT' }>()
+const counterActor = defineBehavior<{ type: 'INCREMENT' } | { type: 'GET_COUNT' }>()
   .withContext({ count: 0 })
-  .onMessage(({ message, actor }) => {
-    const { count } = actor.getSnapshot().context;
-    
-    switch (message.type) {
-      case 'INCREMENT':
-        return {
-          context: { count: count + 1 },
-          emit: [{ type: 'COUNT_CHANGED', newValue: count + 1 }]
-        };
-        
-      case 'GET_COUNT':
-        return { reply: { count } };
-    }
+  .on({
+    INCREMENT: ({ context }) => {
+      const count = context.count + 1;
+      return { context: { count }, emit: [{ type: 'COUNT_CHANGED', newValue: count }] };
+    },
+    GET_COUNT: ({ context }) => ({ reply: { count: context.count } }),
   });
-  // .build() is optional — the framework builds the behavior when you spawn it
+// .build() is optional — the framework builds the behavior when you spawn it
 
 // Create and use the actor system
 const system = await createActorSystem({ nodeAddress: 'localhost:0' });
@@ -59,12 +52,17 @@ const { count } = await counter.ask({ type: 'GET_COUNT' });
 console.log(count); // 1
 ```
 
+Use `.on({ ... })` for an exhaustive command table or `.onMessage(fn)` for a
+catch-all. Both receive `{ message, context }`. An actor that performs I/O
+can opt in to a typed `tools` field with `.withTools<TRegistry>()`. For a
+model-driven assignment, use the hosted agent factory instead.
+
 ## ReAct system prompts for agent runners
 
-<!-- Agent construction from packages/actor-agent/src/runner.ts and prompt/tool policy from examples/ignite-headless-host/logistics-inquiry.ts. -->
+<!-- Agent construction from packages/actor-agent/src/hosted-agent.ts and prompt/tool policy from examples/ignite-headless-host/logistics-inquiry.ts. -->
 
 With [`createAgent({ spec, ...options })`](./packages/actor-agent/README.md#in-process-agent-runner)
-from `@actor-web/agent/runner`,
+from `@actor-web/agent`,
 ReAct means choosing the next action from the last **observed tool result**.
 Use native tool calls rather than asking the model to print a `Thought / Action / Observation`
 transcript. The runner executes granted tools and returns their results; text
@@ -194,16 +192,13 @@ const routerActor = defineBehavior<RouterMessage>()
 // Stateful actor (with context)
 const accountActor = defineBehavior<AccountMessage>()
   .withContext({ balance: 0 })
-  .onMessage(({ message, actor }) => {
-    // Handle deposits, withdrawals, etc.
+  .onMessage(({ message, context }) => {
+    // Return the next balance or a reply for this command.
   });
 
 // State machine actor (with XState)
 const orderActor = defineBehavior<OrderMessage>()
-  .withMachine(orderStateMachine)
-  .onMessage(({ message, actor }) => {
-    // Handle based on current state
-  });
+  .withMachine(orderStateMachine);
 ```
 
 ### 2. OTP-Style Return Patterns
@@ -287,157 +282,25 @@ const topology = defineTopology({
 ```typescript
 const trafficLightActor = defineBehavior<{ type: 'TIMER' | 'EMERGENCY' }>()
   .withMachine(trafficLightMachine)
-  .onMessage(({ message, actor }) => {
-    const snapshot = actor.getSnapshot();
-    
-    // Use state.matches for conditional behavior
-    if (message.type === 'EMERGENCY' && snapshot.matches('green')) {
-      return {
-        emit: [{ type: 'SWITCHING_TO_RED' }]
-      };
-    }
-    
-    // Let the state machine handle normal transitions
-    actor.send(message);
+  .onTransition({
+    EMERGENCY: () => ({ emit: [{ type: 'SWITCHING_TO_RED' }] }),
   });
 ```
 
 ### Ask Pattern (Request/Response)
 
 ```typescript
-// IMPORTANT: External resources (DB, APIs) must be wrapped in dedicated actors
-// This maintains actor isolation and enables location transparency
-
-// Create a database actor that manages its own connection pool
-const databaseActor = defineBehavior<
-  | { type: 'QUERY'; sql: string; params?: any[] }
-  | { type: 'INSERT'; table: string; data: Record<string, any> }
-  | { type: 'INIT_POOL'; config: any }
->()
-  .withContext({ 
-    isInitialized: false,
-    // In real implementation, you'd store pool reference here
-    // But remember: context must be JSON-serializable
-    poolConfig: null as any
-  })
-  .onMessage(({ message, actor }) => {
-    const { isInitialized } = actor.getSnapshot().context;
-    
-    switch (message.type) {
-      case 'INIT_POOL':
-        // Store configuration, actual pool creation happens in onStart
-        return {
-          context: { 
-            isInitialized: true,
-            poolConfig: message.config 
-          },
-          emit: [{ type: 'DATABASE_INITIALIZED' }]
-        };
-        
-      case 'QUERY':
-        if (!isInitialized) {
-          return { 
-            reply: { error: 'Database not initialized' }
-          };
-        }
-        
-        // In a real implementation, you would:
-        // 1. Send message to a worker actor that owns the actual connection
-        // 2. Use correlation to match the response
-        // 3. Return the result via reply
-        
-        // For this example, we simulate the async query result
-        return {
-          reply: { 
-            rows: [
-              { id: 1, name: 'Alice' },
-              { id: 2, name: 'Bob' }
-            ],
-            rowCount: 2
-          },
-          emit: [{ 
-            type: 'QUERY_EXECUTED',
-            sql: message.sql,
-            timestamp: Date.now()
-          }]
-        };
-        
-      case 'INSERT':
-        if (!isInitialized) {
-          return { 
-            reply: { error: 'Database not initialized' }
-          };
-        }
-        
-        // Simulate insert with generated ID
-        const newId = Date.now();
-        return {
-          reply: { 
-            id: newId,
-            ...message.data
-          },
-          emit: [{
-            type: 'RECORD_INSERTED',
-            table: message.table,
-            id: newId
-          }]
-        };
-    }
-  })
-  .onStart(() => {
-    // This is where you'd actually create the connection pool
-    // But remember: no direct external calls here either!
-    // Instead, emit a message that a worker actor handles
-    console.log('Database actor started');
-  })
-  .onStop(() => {
-    // Cleanup would also be message-based
-    console.log('Database actor stopped');
-  });
-
-// Usage: Database operations through actor messages
-const system = await createActorSystem({ nodeAddress: 'localhost:0' });
-await system.start();
-
-const dbActor = await system.spawn(databaseActor, { id: 'database' });
-
-// Initialize the database connection
-await dbActor.send({ 
-  type: 'INIT_POOL',
-  config: { 
-    host: 'localhost',
-    database: 'myapp',
-    max: 20 
-  }
-});
-
-// Query data using ask pattern
-const queryResult = await dbActor.ask({ 
-  type: 'QUERY', 
-  sql: 'SELECT * FROM users WHERE active = $1',
-  params: [true]
-});
-
-if ('error' in queryResult) {
-  console.error('Query failed:', queryResult.error);
-} else {
-  console.log('Active users:', queryResult.rows);
-}
-
-// Insert data
-const newUser = await dbActor.ask({
-  type: 'INSERT',
-  table: 'users',
-  data: { name: 'Charlie', email: 'charlie@example.com' }
-});
-
-console.log('Created user:', newUser);
+// The host requests a reply; the handler doesn't need an actor ref or an ask function.
+const counter = await system.spawn(counterActor, { id: 'orders-counted' });
+await counter.send({ type: 'INCREMENT' });
+const { count } = await counter.ask({ type: 'GET_COUNT' });
 ```
 
 ## 📦 Packages
 
 - **`actor-web`** - Private workspace root for scripts, examples, and verification
 - **`@actor-web/runtime`** - Core actor system implementation
+- **`@actor-web/agent`** - Hosted `createAgent`, provider adapters, and the underlying loop
 - **`@actor-web/testing`** - Testing utilities and mocks
 - **`@actor-web/cli`** - actor-web runtime host CLI (work in progress)
 
@@ -452,10 +315,12 @@ const myActor = defineBehavior()
   });
 
 // ✅ CORRECT: Create dedicated actors for external systems
-const databaseActor = defineBehavior<{ type: 'SAVE'; data: any }>()
-  .onMessage(async ({ message }) => {
-    // This actor's sole responsibility is database interaction
-    await database.save(message.data);
+type StorageTools = { save: (data: { id: string }) => Promise<void> };
+const databaseActor = defineBehavior<{ type: 'SAVE'; data: { id: string } }>()
+  .withTools<StorageTools>()
+  .onMessage(async ({ message, tools }) => {
+    // The host supplies the implementation and grants this actor access.
+    await tools.execute('save', message.data);
     return { emit: [{ type: 'DATA_SAVED', id: message.data.id }] };
   });
 
@@ -471,8 +336,8 @@ class MySingleton {
 // ✅ CORRECT: State as actor context
 const cacheActor = defineBehavior<{ type: 'GET' | 'SET'; key: string; value?: any }>()
   .withContext({ cache: new Map() })
-  .onMessage(({ message, actor }) => {
-    const { cache } = actor.getSnapshot().context;
+  .onMessage(({ message, context }) => {
+    const { cache } = context;
     if (message.type === 'GET') {
       return { reply: cache.get(message.key) };
     }

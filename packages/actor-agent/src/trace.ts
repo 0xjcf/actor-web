@@ -4,7 +4,7 @@ import type {
   ActorAgentTokenUsage,
   ActorAgentToolCall,
   ModelToolDefinition,
-} from './index.js';
+} from './agent-loop.js';
 
 /** Version of the canonical agent trace event and JSONL summary records. */
 export const AGENT_TRACE_SCHEMA_VERSION = 1;

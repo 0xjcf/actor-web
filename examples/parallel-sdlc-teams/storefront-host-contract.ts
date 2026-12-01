@@ -155,7 +155,10 @@ export class ReviewValidationError extends Error {
   }
 }
 
-export function parseModelReview(raw: string, task: ReviewTask): ModelReview {
+export function parseModelReview(
+  raw: string,
+  task: Binding & Pick<ReviewTask, 'checks'>
+): ModelReview {
   const malformed = new ReviewValidationError(
     'REVIEW_OUTPUT_INVALID',
     'The local model response did not match the review schema.'

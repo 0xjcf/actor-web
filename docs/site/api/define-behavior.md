@@ -22,9 +22,9 @@ emit.
 | `.withContext(initial)` | Set initial state. Infers the context type. |
 | `.withMachine(machine)` | Drive state with an XState machine. |
 | `.withFSM(fsm)` | Drive state with a lightweight FSM constraint map. |
-| `.withTools<TRegistry>()` | Narrow the tool registry (standalone actors). |
+| `.withTools<TRegistry>()` | Opt a standalone behavior into a typed toolbox. Does not register or grant a tool. |
 | `.onMessage(handler)` | Catch-all message handler. |
-| `.onMessages({ TYPE: handler })` | One handler per command; infers each explicit reply, including async replies. |
+| `.on({ TYPE: handler })` | One handler per command; infers each explicit reply, including async replies. |
 | `.onTransition({ TYPE: handler })` | Per-message handlers (requires a machine/FSM). Optional — see below. |
 | `.onStart(fn)` / `.onStop(fn)` | Lifecycle hooks. |
 | `.build()` | Produce the `ActorBehavior`. **Optional** — see below. |
@@ -56,17 +56,17 @@ actor({ id: 'compare', node: 'local', behavior: defineBehavior<CompareEvent>().w
 
 Call `.build()` explicitly only when you need the materialized `ActorBehavior`
 value (for example to inspect or reuse it). Building requires *either* a handler
-(`onMessage`/`onMessages`/`onTransition`) *or* an attached machine/FSM.
+(`onMessage`/`on`/`onTransition`) *or* an attached machine/FSM.
 
 ## Reply types
 
-With `onMessages`, each handler receives the message variant for its key.
+With `on`, each handler receives the message variant for its key.
 Return an explicit `reply` on every branch to infer its type:
 
 ```ts
 const counter = defineBehavior<{ type: 'READ' } | { type: 'LABEL'; prefix: string }>()
   .withContext({ count: 0 })
-  .onMessages({
+  .on({
     READ: ({ context }) => ({ reply: context.count }),
     LABEL: async ({ context, message }) => ({ reply: `${message.prefix}${context.count}` }),
   });
@@ -86,14 +86,21 @@ narrow or validate the result before using it.
 
 ## The handler
 
-```ts
-(params: {
-  message: TMessage;
-  context: TContext;
-  actor: TypedActorInstance<TContext>;
-  tools: ActorToolbox;
-}) => ActorHandlerResult | MessagePlan | DomainEvent | void
-```
+Plain `.onMessage(fn)` and `.on({ TYPE: fn })` callbacks receive **only**
+`{ message, context }`. Read state from `context` and return the next state;
+the runtime, not the callback, drives the actor instance and its machine.
+Both synchronous and asynchronous handlers are supported.
+
+An effectful behavior can opt in to a third field, `tools`, using
+`.withTools<TRegistry>()` or a tool-enabled topology factory. Tool access is
+still enforced at execution. See [Tools](/concepts/tools).
+
+**Migration:** change `.onMessages(table)` to `.on(table)`. Replace
+`actor.getSnapshot().context` with `context`. Use `.withMachine()` or
+`.onTransition()` for machine transitions, not `actor.send()`. If a handler
+used `await ask(child, ...)`, don't replace it with `await child.ask(...)`:
+record the pending operation, end the turn, and handle its correlated completion
+in another turn. Host code can still `await ref.ask(message)`.
 
 ### `ActorHandlerResult`
 

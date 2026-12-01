@@ -4838,8 +4838,8 @@ describe('Mesh Pong transport parity', () => {
   });
 
   it('keeps the Mesh Pong browser entry on the browser-safe agent/runtime boundary', async () => {
-    const agentEntrypoint = await readFile(
-      path.resolve(meshPongExamplesDir, '../packages/actor-agent/src/index.ts'),
+    const loopSource = await readFile(
+      path.resolve(meshPongExamplesDir, '../packages/actor-agent/src/agent-loop.ts'),
       'utf8'
     );
     const websocketMode = await readFile(
@@ -4847,8 +4847,8 @@ describe('Mesh Pong transport parity', () => {
       'utf8'
     );
 
-    expect(agentEntrypoint).toContain("from '@actor-web/runtime/browser'");
-    expect(agentEntrypoint).not.toContain("import { defineBehavior } from '@actor-web/runtime';");
+    expect(loopSource).toContain("from '@actor-web/runtime/browser'");
+    expect(loopSource).not.toContain("import { defineBehavior } from '@actor-web/runtime';");
     expect(websocketMode).not.toContain('@actor-web/runtime/node');
     expect(websocketMode).not.toContain('websocket-host');
   });

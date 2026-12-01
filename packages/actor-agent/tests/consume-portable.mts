@@ -5,6 +5,8 @@ import {
   type AgentTraceConfiguration,
   type AgentTraceProfile,
   type AgentTraceRecord,
+  type CreateAgentOptions,
+  createAgent,
   createAgentLoopBehavior,
   createLlmProvider,
   createLlmToolRegistry,
@@ -16,15 +18,15 @@ import {
   type AgentRunRequest,
   type AgentSpec,
   type AgentToolExample,
-  createAgent,
+  bindAgentSpec,
   type FocusedAgent,
+  createAgent as legacyBind,
 } from '@actor-web/agent/portable';
 import {
   type AgentRunnerOptions,
   type AgentRunSettlement,
-  type CreateAgentOptions,
   createAgentRunner,
-  createAgent as createLocalAgent,
+  createAgent as legacyHosted,
 } from '@actor-web/agent/runner';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
 import { defineTool, structured } from '@actor-web/agent/zod';
@@ -32,11 +34,22 @@ import type { ActorSystem } from '@actor-web/runtime';
 import { z } from 'zod';
 import './trace-contract.js';
 
+// Existing consumers can augment the published tool interface at the package root.
+declare module '@actor-web/agent' {
+  interface ActorAgentToolDefinition {
+    readonly displayLabel?: string;
+  }
+}
+
 const provider: ActorAgentLlmProvider = createLlmProvider({
   endpoint: 'https://example.invalid',
   model: 'test',
 });
-const modelTool: ModelToolDefinition = { name: 'read', inputSchema: { type: 'object' } };
+const modelTool: ModelToolDefinition = {
+  name: 'read',
+  displayLabel: 'Read',
+  inputSchema: { type: 'object' },
+};
 const compatibleTool: ModelToolDefinition = modelTool;
 void [compatibleTool, createLlmToolRegistry({ llm: provider }).llm];
 
@@ -52,7 +65,7 @@ void system.spawn(createAgentLoopBehavior()).then((loop) => {
 type Task = { allowedPaths: string[] };
 declare const runner: AgentRunner<Task, 'review'>;
 const sample = { input: { path: 'example' }, result: ['line'] } as const satisfies AgentToolExample;
-const reviewer = createAgent(runner, {
+const reviewer = bindAgentSpec(runner, {
   purpose: 'review',
   systemPrompt: 'Review the supplied files.',
   tools: [{ name: 'read', description: 'Read lines.', parameters: {}, examples: [sample] }],
@@ -65,7 +78,7 @@ const reviewer = createAgent(runner, {
 const typed: FocusedAgent<{ path: string }, Task, 'review'> = reviewer;
 void typed;
 // @ts-expect-error The runner does not support Build.
-createAgent(runner, { purpose: 'build', tools: [], systemPrompt: '', parse: String });
+bindAgentSpec(runner, { purpose: 'build', tools: [], systemPrompt: '', parse: String });
 // @ts-expect-error A task requires its allowed paths.
 void reviewer.run({ signal: new AbortController().signal });
 // @ts-expect-error Inferred structured content is not a raw string.
@@ -90,7 +103,12 @@ const agentOptions: CreateAgentOptions<{ path: string }, Task, 'review'> = {
   ...hostOptions,
   spec,
 };
-const localAgent = createLocalAgent({ ...agentOptions, toolHandlers });
+const localAgent = createAgent({ ...agentOptions, toolHandlers });
+const legacyLocal: typeof localAgent = legacyHosted(agentOptions);
+const legacyPortable: typeof typed = legacyBind(runner, spec);
+void [legacyLocal, legacyPortable];
+// @ts-expect-error Portable binding is not a second overload of the root factory.
+createAgent(runner, spec);
 const typedLocal: FocusedAgent<{ path: string }, Task, 'review'> = localAgent;
 void [agentOptions, typedLocal];
 // @ts-expect-error Factory-inferred assignments require allowed paths.
@@ -117,14 +135,14 @@ void plainLocal.readEvidence();
 // @ts-expect-error Start preserves the required task shape.
 void localAgent.start({}, startOptions);
 // @ts-expect-error A runner-only spec has no required output parser.
-createLocalAgent(hostOptions);
-createLocalAgent({
+createAgent(hostOptions);
+createAgent({
   ...hostOptions,
   // @ts-expect-error A spec must choose output or parse, not both.
   spec: { ...spec, parse: (_raw: string, _task: Task) => ({ path: '' }) },
 });
 // @ts-expect-error The hosted factory uses toolHandlers, not top-level tools.
-createLocalAgent({ ...hostOptions, spec, tools: [] });
+createAgent({ ...hostOptions, spec, tools: [] });
 const { maxModelTurns, ...missingModelTurns } = runnerOptions.limits;
 const modelTurns: number = maxModelTurns;
 void modelTurns;

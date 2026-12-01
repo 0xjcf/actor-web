@@ -1177,7 +1177,7 @@ describe('ActorSystem BroadcastChannel directory readiness', () => {
       const replacementActor = await replacementTabBSystem.spawn(
         defineBehavior<{ type: 'GET_INCARNATION' }>()
           .withContext({ incarnation: 'replacement' })
-          .onMessage(({ actor }) => ({ reply: actor.getSnapshot().context.incarnation }))
+          .onMessage(({ context }) => ({ reply: context.incarnation }))
           .build(),
         { id: 'replacement-proof' }
       );

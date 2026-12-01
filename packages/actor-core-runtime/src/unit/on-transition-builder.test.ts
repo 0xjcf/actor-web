@@ -55,13 +55,13 @@ describe('defineBehavior().onTransition', () => {
     const behavior = defineBehavior<ShipmentCommand>()
       .withMachine(shipmentMachine)
       .onTransition({
-        CREATE_SHIPMENT: ({ message, actor }) => {
+        CREATE_SHIPMENT: (params) => {
+          const { message } = params;
+          expect(Object.keys(params).sort()).toEqual(['context', 'message']);
           expect(message.shipmentId).toBe('shipment-1');
-          expect(actor.getSnapshot().matches('created')).toBe(true);
           return {
             reply: {
               shipmentId: message.shipmentId,
-              state: actor.getSnapshot().value,
             },
           };
         },
@@ -74,13 +74,12 @@ describe('defineBehavior().onTransition', () => {
       const actor = await system.spawn(behavior, { id: 'shipment' });
 
       await expect(
-        actor.ask<{ shipmentId: string; state: string }>({
+        actor.ask({
           type: 'CREATE_SHIPMENT',
           shipmentId: 'shipment-1',
         })
       ).resolves.toEqual({
         shipmentId: 'shipment-1',
-        state: 'created',
       });
       expect(actor.getSnapshot().matches('created')).toBe(true);
     } finally {
@@ -128,10 +127,12 @@ describe('defineBehavior().onTransition', () => {
   it('falls back to onMessage for messages without transition handlers', async () => {
     const behavior = defineBehavior<ShipmentCommand>()
       .withMachine(shipmentMachine)
-      .onMessage(({ message, context, actor }) => {
+      .onMessage((params) => {
+        const { message, context } = params;
+        expect(Object.keys(params).sort()).toEqual(['context', 'message']);
         if (message.type === 'GET_STATUS') {
           expect(context).toEqual({ shipmentId: null });
-          return { reply: actor.getSnapshot().value };
+          return { reply: context };
         }
 
         return undefined;
@@ -152,7 +153,8 @@ describe('defineBehavior().onTransition', () => {
           shipmentId: 'shipment-1',
         })
       ).resolves.toBe('created');
-      await expect(actor.ask({ type: 'GET_STATUS' })).resolves.toBe('created');
+      await expect(actor.ask({ type: 'GET_STATUS' })).resolves.toEqual({ shipmentId: null });
+      expect(actor.getSnapshot().matches('created')).toBe(true);
     } finally {
       await system.stop();
     }
@@ -331,8 +333,8 @@ describe('defineBehavior() default machine/FSM behaviors (no handlers)', () => {
     const behavior = defineBehavior<ShipmentCommand>()
       .withMachine(shipmentMachine)
       .onTransition({
-        MARK_DELIVERED: ({ actor }) => ({
-          reply: { delivered: true, state: actor.getSnapshot().value },
+        MARK_DELIVERED: () => ({
+          reply: { delivered: true },
         }),
       })
       .build();
@@ -350,7 +352,8 @@ describe('defineBehavior() default machine/FSM behaviors (no handlers)', () => {
       // MARK_DELIVERED has an explicit handler.
       await expect(
         actor.ask({ type: 'MARK_DELIVERED', shipmentId: 'shipment-1' })
-      ).resolves.toEqual({ delivered: true, state: 'delivered' });
+      ).resolves.toEqual({ delivered: true });
+      expect(actor.getSnapshot().matches('delivered')).toBe(true);
     } finally {
       await system.stop();
     }

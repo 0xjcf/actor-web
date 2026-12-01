@@ -1,9 +1,9 @@
-import type { ActorAgentLlmProvider } from '@actor-web/agent';
 import {
+  type ActorAgentLlmProvider,
   type AgentRunEvidenceBinding,
   AgentRunnerError,
   createAgent,
-} from '@actor-web/agent/runner';
+} from '@actor-web/agent';
 import { structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 
