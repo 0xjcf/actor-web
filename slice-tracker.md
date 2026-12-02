@@ -32,7 +32,7 @@ at the management handoff. K02 covers the actual Lead's kickoff.
 
 | ID | Scope | Owner | Prerequisites |
 | --- | --- | --- | --- |
-| `K01-HOST-01` | Open upstream runtime finding and prerequisite for scripted kickoff | **Actor-Web** | Owner decision on a supported public observer or a separately scoped lifecycle delivery correction, with independent readiness and terminal evidence |
+| `K01-HOST-01` | Upstream XState host repair committed; still blocks scripted kickoff | **Actor-Web** | Independent Test and separate Review of `6c9d3841` |
 | `IGN-K01` | Scripted Lead kickoff through one Plan admission | agent-starter | `IGN-Q01`, qualified isolated host entry for `K01-HOST-01`, exact human confirmation and one supplied workspace, configured team and eligible ticket |
 | `IGN-A01` | Scripted specialist adapter group | agent-starter | `IGN-K01` and the same one-team fixture. Members are `IGN-S01`–`IGN-S04`. |
 | `IGN-S01` | Scripted Tech Lead in Plan | agent-starter | `IGN-K01` and four distinct named specialist fixtures in the same team |
@@ -106,16 +106,22 @@ at the management handoff. K02 covers the actual Lead's kickoff.
 
 ### Cross-repository handoffs
 
-- **Actor-Web** owns the open `K01-HOST-01` runtime finding. The operator and
-  runtime owner need to qualify a supported public readiness and terminal
-  observer or separately scope a minimal upstream lifecycle delivery correction.
-  Independent evidence must cover correlated fault rejection, readiness, one
-  reason-bearing stop, cleanup and late callbacks. Synchronous reentrant command
-  attribution, original Error identity and exact non-Error normalization and
-  `.cause` remain owner decisions. After upstream qualification, **agent-starter**
-  owns the separately authorized repack, repin and independent qualification
-  of the exact K01 consumer before the dependent fixture work.
-  [K01 host prerequisite](../agent-starter/workflows/console/slice-tracker.md#ign-k01-host-prerequisite)
+- **Actor-Web** owns `K01-HOST-01`. The public `subscribeToSystemEvents`
+  observer was independently qualified on `3242a207` for ordinary handler
+  faults in both production mailbox and explicit test modes. That result
+  does not qualify the XState host repair.
+
+  The synchronous action repair is committed at `6c9d3841` and passed local
+  regression checks in both modes. Independent upstream Test and separate
+  Review of that commit are still pending. Test needs to establish target
+  readiness before the fault and separately observe correlated ask rejection,
+  one `supervision-stop` event, a stopped snapshot, directory removal, cleanup,
+  no replay or restart, and no callbacks after unsubscribe.
+
+  After upstream qualification, **agent-starter** owns the separately
+  authorized repack, repin and independent qualification of the exact K01
+  consumer before the dependent fixture work.
+  [Historical K01 host prerequisite](../agent-starter/workflows/console/slice-tracker.md#ign-k01-host-prerequisite)
 - **Actor-Web** owns the runtime and packaged dependency side of the legacy
   `START_TICKET` compatibility diagnostic. The trace and fixture integration
   belong to **agent-starter**. This diagnostic has its own scope, apart from

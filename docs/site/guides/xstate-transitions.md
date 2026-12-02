@@ -39,14 +39,29 @@ const compare = defineBehavior<CompareEvent>()
   .build();
 ```
 
-The runtime checks the machine before running a handler: a message that isn't a
-legal transition from the current state is rejected, and the handler never runs.
-Omit the handler if all you need is the default post-transition snapshot reply.
+The runtime checks the machine before running a handler. Omit the handler if
+all you need is the default snapshot reply after a successful transition.
 
 ## Guards and rejection
 
-Put guards in the machine. If `SELECT_FORK` isn't allowed in `inReview`, sending
-it there is a no-op rejection — you don't need defensive `if` checks in handlers.
+Put guards in the machine. If `SELECT_FORK` isn't allowed in `inReview`, `ask()`
+resolves with an `INVALID_TRANSITION` result. The machine doesn't transition
+and the handler doesn't run.
+
+## Synchronous action faults
+
+If an XState action throws synchronously while the runtime delivers a command,
+the local `ask()` rejects instead of returning a stale snapshot. A thrown
+`Error` is passed through unchanged; any other thrown value becomes the
+`cause` of a new `Error`. An event queued with `self.send()` and processed by
+the same XState actor before the runtime's call into XState returns belongs to
+that command. Effects that ran before the throw aren't rolled back.
+
+The runtime passes the fault to [supervision](/concepts/supervision). With the
+`stop` strategy, the system emits one `actorStopped` event with reason
+`supervision-stop`. `send()` still only confirms enqueue acceptance, not
+processing or fault settlement. Startup, timer, and async invocation faults
+that occur outside that command's synchronous delivery are unchanged.
 
 ## When to prefer `withFSM`
 
