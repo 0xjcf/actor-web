@@ -1,4 +1,3 @@
-import { test as igniteTest } from 'ignite-element';
 import { describe, expect, it } from 'vitest';
 import { startMeshPongLocal } from '../modes/local';
 import type { PongMatchRosterHandoff, PongShellMatchMode } from '../pong-contract';
@@ -396,46 +395,64 @@ describe('Mesh Pong Ignite headless workflow', () => {
       const actors = { room, matchCoordinator };
       const sourceA = createMeshPongWorkflowSource({ sessionId: 'tab-a', actors });
       const sourceB = createMeshPongWorkflowSource({ sessionId: 'tab-b', actors });
+      const tabA = createMeshPongWorkflowRuntime(sourceA);
+      const tabB = createMeshPongWorkflowRuntime(sourceB);
       try {
-        const runtimeA = createMeshPongWorkflowRuntime(sourceA);
-        const runtimeB = createMeshPongWorkflowRuntime(sourceB);
-        const tabA = igniteTest(runtimeA);
-        const tabB = igniteTest(runtimeB);
+        await tabA.execute({ command: 'createRoom', input: { code: 'PONG42' } });
+        await tabB.execute({ command: 'joinRoom' });
+        await tabA.execute({ command: 'claimSeat', input: { side: 'left' } });
+        await tabB.execute({ command: 'claimSeat', input: { side: 'right' } });
+        await tabA.execute({ command: 'setReady', input: { ready: true } });
+        expect(tabA.get('states')).toMatchObject({
+          readiness: '1 / 2',
+          canStart: false,
+          isHost: true,
+        });
+        expect(tabB.get('states')).toMatchObject({
+          readiness: '1 / 2',
+          canStart: false,
+          isHost: false,
+        });
 
-        await tabA.when('createRoom', { code: 'PONG42' });
-        await tabB.when('joinRoom');
-        await tabA.when('claimSeat', { side: 'left' });
-        await tabB.when('claimSeat', { side: 'right' });
-        await tabA.when('setReady', { ready: true });
-        tabA.expectView({ readiness: '1 / 2', canStart: false, isHost: true });
-        tabB.expectView({ readiness: '1 / 2', canStart: false, isHost: false });
-
-        await tabB.when('setReady', { ready: true });
+        await tabB.execute({ command: 'setReady', input: { ready: true } });
         await sourceA.refresh();
         await sourceB.refresh();
-        tabA.expectView({ readiness: '2 / 2', canStart: true, isHost: true });
-        tabB.expectView({ readiness: '2 / 2', canStart: false, isHost: false });
+        expect(tabA.get('states')).toMatchObject({
+          readiness: '2 / 2',
+          canStart: true,
+          isHost: true,
+        });
+        expect(tabB.get('states')).toMatchObject({
+          readiness: '2 / 2',
+          canStart: false,
+          isHost: false,
+        });
         expect(sourceB.snapshot().can?.({ type: 'BEGIN_MATCH' })).toBe(false);
 
-        await tabB.when('beginMatch');
-        tabB.expectView({ rejection: 'not-host', screen: 'table' });
-        await tabA.when('beginMatch');
+        await tabB.execute({ command: 'beginMatch' });
+        expect(tabB.get('states')).toMatchObject({ rejection: 'not-host', screen: 'table' });
+        await tabA.execute({ command: 'beginMatch' });
         // Room produces only a roster handoff. Match stays in its own actor-owned lobby phase.
-        tabA.expectView({ screen: 'table' });
-        expect(runtimeA.getView()).toMatchObject({ roomCode: 'PONG42', isHost: true });
-        expect(runtimeB.getView()).toMatchObject({ roomCode: 'PONG42', isHost: false });
+        expect(tabA.get('states')).toMatchObject({
+          screen: 'table',
+          roomCode: 'PONG42',
+          isHost: true,
+        });
+        expect(tabB.get('states')).toMatchObject({ roomCode: 'PONG42', isHost: false });
 
-        const story = runtimeB.record('independent tab reconnect');
+        const connections: string[] = [];
+        const subscription = tabB.watch((states) => connections.push(states.connection));
         try {
-          await story.execute('projectConnection', { state: 'disconnected' });
-          await story.execute('projectConnection', { state: 'connected' });
-          expect(story.trace().map((entry) => entry.kind)).toEqual(
-            expect.arrayContaining(['command', 'state', 'view'])
-          );
+          await tabB.execute({ command: 'projectConnection', input: { state: 'disconnected' } });
+          await tabB.execute({ command: 'projectConnection', input: { state: 'connected' } });
+          expect(connections).toEqual(['connected', 'disconnected', 'connected']);
+          expect(tabA.get('states').connection).toBe('connected');
         } finally {
-          story.stop();
+          subscription.unsubscribe();
         }
       } finally {
+        tabA.dispose();
+        tabB.dispose();
         sourceA.close();
         sourceB.close();
       }

@@ -42,6 +42,6 @@ release availability.
 ## Runtime requirements
 
 The published runtime supports Node.js 18+ and modern browsers. The repository
-workspace requires Node.js 20+. For browser bundles, use the browser entry point
+workspace requires Node.js 22+. For browser bundles, use the browser entry point
 instead of Node-only adapters. Keep messages and events JSON-serializable when
 they cross a worker or network boundary.

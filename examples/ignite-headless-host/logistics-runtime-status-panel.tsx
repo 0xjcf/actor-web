@@ -2,11 +2,11 @@
 
 import '@ignite-element/renderer/jsx';
 import {
-  type ActorSource,
+  type ActorReadModelSource,
   Address,
   createProjectionTransportStatus,
 } from '@actor-web/runtime/browser';
-import { igniteCore } from 'ignite-element/actor-web';
+import { igniteCore } from 'ignite-element/actor-web/web';
 import styles from './ignite-headless-host-element.css?raw';
 import {
   applyLogisticsRuntimeStatusError,
@@ -20,19 +20,7 @@ import { createActorSnapshot } from './logistics-snapshots';
 
 export const LOGISTICS_RUNTIME_STATUS_PANEL_ELEMENT_NAME = 'aw-logistics-runtime-status-panel';
 
-interface RuntimeStatusCommand {
-  readonly type: 'REFRESH_RUNTIME_STATUS';
-}
-
-type RuntimeStatusSource = ActorSource<
-  LogisticsRuntimeStatusView,
-  RuntimeStatusCommand,
-  { type: 'RUNTIME_STATUS_REFRESHED' }
-> & {
-  // beta.8 igniteCore takes a single source and owns its teardown via the
-  // optional close() on ActorWebReadModelSource; fold the former standalone
-  // stop() (interval clear + stopped flag) into it. cleanup: true opts this
-  // shared, consumer-owned source into element-refcount teardown.
+type RuntimeStatusSource = ActorReadModelSource<LogisticsRuntimeStatusView, never> & {
   close(): void;
 };
 
@@ -86,10 +74,6 @@ function createRuntimeStatusSource(): RuntimeStatusSource {
     },
     subscribeEvent() {
       return () => {};
-    },
-    async send(_message) {},
-    async ask<Response = unknown>() {
-      return undefined as Response;
     },
     close() {
       stopped = true;
@@ -145,16 +129,12 @@ function createRuntimeStatusSource(): RuntimeStatusSource {
 }
 
 const registerRuntimeStatusPanel = igniteCore({
-  // Per-mount factory: igniteCore's refcount teardown calls close() (permanent
-  // stopped = true + interval clear) on last detach, so a single module-scoped
-  // source would be dead on remount. A fresh source per element keeps cleanup: true
-  // (each isolated source is torn down with its element) while surviving remounts.
+  // The web entrypoint closes this panel-owned polling source on detach.
   source: createRuntimeStatusSource,
-  view: ({ context, transport }) => ({
+  states: ({ context, transport }) => ({
     runtimeStatus: context ?? createInitialLogisticsRuntimeStatusView(),
     runtimeTransportState: transport.state,
   }),
-  cleanup: true,
 });
 
 registerRuntimeStatusPanel(LOGISTICS_RUNTIME_STATUS_PANEL_ELEMENT_NAME, (view) => {

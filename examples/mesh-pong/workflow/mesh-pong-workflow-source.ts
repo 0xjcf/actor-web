@@ -288,31 +288,22 @@ export function createMeshPongWorkflowSource(
 export function createMeshPongWorkflowRuntime(source: MeshPongWorkflowSource) {
   return igniteCore({
     source,
-    cleanup: false,
-    view: ({ context }): MeshPongWorkflowProjection => projectMeshPongWorkflow(context),
-    commands: ({ actor, command }) => ({
-      createRoom: command((input: { readonly code: string }) =>
-        actor.send({ type: 'CREATE_ROOM', ...input })
-      ),
-      joinRoom: command(() => actor.send({ type: 'JOIN_ROOM' })),
-      claimSeat: command(
-        (input: { readonly side: PongSide; readonly controller?: PongControllerType }) =>
-          actor.send({ type: 'CLAIM_SEAT', ...input })
-      ),
-      releaseSeat: command(() => actor.send({ type: 'RELEASE_SEAT' })),
-      setController: command((input: { readonly controller: PongControllerType }) =>
-        actor.send({ type: 'SET_CONTROLLER', ...input })
-      ),
-      setReady: command((input: { readonly ready: boolean }) =>
-        actor.send({ type: 'SET_READY', ...input })
-      ),
-      beginMatch: command((mode?: PongMatchMode) =>
-        actor.send({ type: 'BEGIN_MATCH', ...(mode === undefined ? {} : { mode }) })
-      ),
-      projectConnection: command((input: { readonly state: MeshPongConnectionState }) =>
-        actor.send({ type: 'PROJECT_CONNECTION', ...input })
-      ),
-      refresh: command(() => actor.send({ type: 'REFRESH' })),
+    states: ({ context }): MeshPongWorkflowProjection => projectMeshPongWorkflow(context),
+    commands: ({ source: actor }) => ({
+      createRoom: (input: { readonly code: string }) =>
+        actor.send({ type: 'CREATE_ROOM', ...input }),
+      joinRoom: () => actor.send({ type: 'JOIN_ROOM' }),
+      claimSeat: (input: { readonly side: PongSide; readonly controller?: PongControllerType }) =>
+        actor.send({ type: 'CLAIM_SEAT', ...input }),
+      releaseSeat: () => actor.send({ type: 'RELEASE_SEAT' }),
+      setController: (input: { readonly controller: PongControllerType }) =>
+        actor.send({ type: 'SET_CONTROLLER', ...input }),
+      setReady: (input: { readonly ready: boolean }) => actor.send({ type: 'SET_READY', ...input }),
+      beginMatch: (mode?: PongMatchMode) =>
+        actor.send({ type: 'BEGIN_MATCH', ...(mode === undefined ? {} : { mode }) }),
+      projectConnection: (input: { readonly state: MeshPongConnectionState }) =>
+        actor.send({ type: 'PROJECT_CONNECTION', ...input }),
+      refresh: () => actor.send({ type: 'REFRESH' }),
     }),
   });
 }

@@ -137,7 +137,8 @@ The compose topology uses two kinds of URLs:
   - gateway: `ws://127.0.0.1:4101`
   - browser worker transport: `ws://127.0.0.1:4102`
 
-Current compose shape:
+Core Compose roles (the image uses Node.js 22 and installs the published
+dependencies from the lockfile):
 
 ```yaml
 name: actor-web-logistics
@@ -145,9 +146,6 @@ name: actor-web-logistics
 x-logistics-build: &logistics-build
   context: .
   dockerfile: docker/logistics/Dockerfile
-  additional_contexts:
-    ignite-element: ../ignite-element
-    fas: ../fas
 
 services:
   server-runtime:
@@ -233,8 +231,10 @@ Troubleshooting:
 
 ## Stage 3: Multi-Machine Prove-Out
 
-Stage 3 carries the current runtime guarantees into a topology where runtime
-nodes can run on different machines:
+Stage 3 targets a topology where runtime nodes can run on different machines.
+The automated proof runs separate Node.js processes on one machine over
+loopback. The following layout is for the manual rehearsal, not the automated
+test:
 
 ```text
 machine A: logistics server runtime

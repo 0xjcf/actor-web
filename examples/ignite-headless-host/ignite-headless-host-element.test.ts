@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
+import { LOGISTICS_RUNTIME_STATUS_POLL_INTERVAL_MS } from './logistics-runtime-status';
 import { paginateItems } from './logistics-view-model';
 import {
   createLogisticsRuntimeGatewayServer,
@@ -65,6 +66,7 @@ describe('ignite-headless-host element', () => {
 
   afterEach(async () => {
     document.body.innerHTML = '';
+    vi.restoreAllMocks();
     await import('./logistics-browser-client')
       .then(({ logisticsClient, logisticsServiceWorkerRuntime, logisticsWorkerRuntime }) =>
         Promise.allSettled([
@@ -80,7 +82,7 @@ describe('ignite-headless-host element', () => {
     }
   });
 
-  it('renders through ignite-element and updates from the actor-web bridge', async () => {
+  it('renders live projections and releases element-owned resources across remounts', async () => {
     gatewayServer = createLogisticsRuntimeGatewayServer();
     await gatewayServer.start();
     const gatewayUrl = gatewayServer.getGatewayUrl();
@@ -94,6 +96,11 @@ describe('ignite-headless-host element', () => {
     Object.assign(globalThis, { WebSocket });
 
     const { IGNITE_HEADLESS_HOST_ELEMENT_NAME } = await import('./ignite-headless-host-element');
+    const { logisticsClient } = await import('./logistics-browser-client');
+    const shipmentSource = logisticsClient.actors.shipment;
+    const closeShipmentSource = vi.spyOn(shipmentSource, 'close');
+    const setInterval = vi.spyOn(window, 'setInterval');
+    const clearInterval = vi.spyOn(window, 'clearInterval');
     const element = document.createElement(IGNITE_HEADLESS_HOST_ELEMENT_NAME);
     document.body.appendChild(element);
     await waitFor(
@@ -219,6 +226,57 @@ describe('ignite-headless-host element', () => {
     expect(resetProjectionText()).toContain('Shipmentnone');
     expect(resetProjectionText()).toContain('Destinationnone');
     expect(countOccurrences(eventStreamText(), 'SHIPMENT_RESET')).toBe(1);
+
+    const pollTimers = () =>
+      setInterval.mock.calls.flatMap(([, delay], index) =>
+        delay === LOGISTICS_RUNTIME_STATUS_POLL_INTERVAL_MS
+          ? [setInterval.mock.results[index]?.value]
+          : []
+      );
+    expect(pollTimers()).toHaveLength(1);
+    element.remove();
+    await vi.waitFor(() => expect(clearInterval).toHaveBeenCalledWith(pollTimers()[0]));
+    expect(closeShipmentSource).not.toHaveBeenCalled();
+    expect(shipmentSource.transportStatus().state).toBe('connected');
+
+    // A fact emitted with no host mounted must not enter its in-memory event log.
+    const eventWhileDetached = vi.fn();
+    const unsubscribe = shipmentSource.subscribeEvent(eventWhileDetached);
+    try {
+      await shipmentSource.send({
+        type: 'CREATE_SHIPMENT',
+        shipmentId: 'shipment-detached',
+        destination: 'Detached depot',
+      });
+      await vi.waitFor(() =>
+        expect(eventWhileDetached).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'SHIPMENT_CREATED', shipmentId: 'shipment-detached' })
+        )
+      );
+    } finally {
+      unsubscribe();
+    }
+
+    document.body.appendChild(element);
+    await waitFor(
+      () =>
+        element.shadowRoot
+          ?.querySelector('aw-logistics-runtime-status-panel')
+          ?.shadowRoot?.textContent?.includes('worker disconnected') ?? false,
+      'Expected the remounted operator panel to load fresh runtime status'
+    );
+    expect(pollTimers()).toHaveLength(2);
+    await waitFor(
+      () => resetProjectionText().includes('Detacheddepot'),
+      'Expected the remounted host to project the still-connected shipment source'
+    );
+    expect(countOccurrences(eventStreamText(), 'SHIPMENT_CREATED')).toBe(1);
+
+    await shipmentSource.send({ type: 'RESET_SHIPMENT' });
+    await waitFor(
+      () => countOccurrences(eventStreamText(), 'SHIPMENT_RESET') === 2,
+      'Expected the remounted host to receive the new live event once'
+    );
   });
 
   it('renders the separate provider HQ console page controller', async () => {
@@ -253,51 +311,5 @@ describe('ignite-headless-host element', () => {
     expect(element.shadowRoot?.textContent).toContain('Report Return');
 
     expect(element.shadowRoot?.textContent).toContain('Next required signal');
-  });
-
-  it('keeps the element import and runtime teardown reusable across remounts', async () => {
-    gatewayServer = createLogisticsRuntimeGatewayServer();
-    await gatewayServer.start();
-    const gatewayUrl = gatewayServer.getGatewayUrl();
-    if (!gatewayUrl) {
-      throw new Error('Expected logistics gateway URL');
-    }
-    Object.assign(import.meta.env, {
-      VITE_ACTOR_WEB_GATEWAY_URL: gatewayUrl,
-      VITE_ACTOR_WEB_REST_URL: gatewayServer.getRestUrl(),
-    });
-    Object.assign(globalThis, { WebSocket });
-
-    const { IGNITE_HEADLESS_HOST_ELEMENT_NAME } = await import('./ignite-headless-host-element');
-    const { logisticsClient, logisticsServiceWorkerRuntime, logisticsWorkerRuntime } = await import(
-      './logistics-browser-client'
-    );
-
-    const firstElement = document.createElement(IGNITE_HEADLESS_HOST_ELEMENT_NAME);
-    document.body.appendChild(firstElement);
-    await waitFor(
-      () =>
-        firstElement.shadowRoot?.textContent?.includes('Actor-Web Logistics Control Tower') ??
-        false,
-      'Expected first logistics element render'
-    );
-    firstElement.remove();
-
-    await Promise.allSettled([
-      Promise.resolve(logisticsServiceWorkerRuntime.destroy()),
-      Promise.resolve(logisticsWorkerRuntime.destroy()),
-      Promise.resolve(logisticsClient.close()),
-    ]);
-
-    const secondElement = document.createElement(IGNITE_HEADLESS_HOST_ELEMENT_NAME);
-    document.body.appendChild(secondElement);
-    await waitFor(
-      () =>
-        secondElement.shadowRoot?.textContent?.includes('Actor-Web Logistics Control Tower') ??
-        false,
-      'Expected second logistics element render after teardown'
-    );
-    expect(secondElement.shadowRoot?.textContent).toContain('REST ingress');
-    expect(secondElement.shadowRoot?.textContent).toContain('Worker -> Server');
   });
 });

@@ -11,6 +11,7 @@ export const FAS_AGENT_LOOP_ELEMENT_NAME = 'aw-fas-agent-loop';
 const runtime = startFasBrowserRuntime();
 
 export async function stopFasAgentLoopElementRuntime(): Promise<void> {
+  (await dashboard).dispose();
   await (await runtime).stop();
 }
 
@@ -167,8 +168,9 @@ function renderDashboard(view: FasTaskDashboardView & Pick<FasDashboardCommands,
   );
 }
 
-export const fasAgentLoopElementReady = runtime.then((started) =>
-  started.createDashboard()(FAS_AGENT_LOOP_ELEMENT_NAME, renderDashboard)
+const dashboard = runtime.then((started) => started.createDashboard());
+export const fasAgentLoopElementReady = dashboard.then((core) =>
+  core(FAS_AGENT_LOOP_ELEMENT_NAME, renderDashboard)
 );
 
 void fasAgentLoopElementReady.catch((error: unknown) => {

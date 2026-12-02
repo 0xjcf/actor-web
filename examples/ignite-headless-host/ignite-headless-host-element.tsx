@@ -1,8 +1,8 @@
 /** @jsxImportSource ignite-element/jsx */
 
 import '@ignite-element/renderer/jsx';
-import { type ActorAddress, parse } from '@actor-web/runtime/browser';
-import { type ActorWebAddress, igniteCore } from 'ignite-element/actor-web';
+import { parse } from '@actor-web/runtime/browser';
+import { igniteCore } from 'ignite-element/actor-web/web';
 import styles from './ignite-headless-host-element.css?raw';
 import { logisticsClient } from './logistics-browser-client';
 import { createInitialShipmentContext, type ShipmentContext } from './logistics-contract';
@@ -21,17 +21,6 @@ import {
 export const IGNITE_HEADLESS_HOST_ELEMENT_NAME = 'aw-ignite-headless-host';
 const IGNITE_ROUTING_SOURCE_ELEMENT_NAME = 'aw-logistics-routing-source';
 const IGNITE_PROVIDER_HQ_SOURCE_ELEMENT_NAME = 'aw-logistics-provider-hq-source';
-
-// Actor-Web addresses are opaque branded path strings: the address string IS
-// the path, and structured fields are read back through parse() at the boundary.
-// ignite types snapshot/actor `address` as the tolerant union
-// `string | { id; path; ... }`, so normalize both shapes here instead of
-// scattering casts. At runtime an Actor-Web address is always the branded string.
-const addressPath = (address: ActorWebAddress): string =>
-  typeof address === 'string' ? address : address.path;
-
-const addressId = (address: ActorWebAddress): string =>
-  typeof address === 'string' ? parse(address as ActorAddress).id : address.id;
 
 interface LogisticsElementState {
   address: string;
@@ -74,7 +63,8 @@ interface LogisticsElementLocalState {
 
 const PAGE_SIZE = 5;
 const localStateByAddress = new Map<string, LogisticsElementLocalState>();
-const eventSubscriptionsByHost = new WeakSet<HTMLElement>();
+let eventLogHostCount = 0;
+let stopEventLog: (() => void) | undefined;
 
 interface CreateShipmentInput {
   destination: string;
@@ -159,11 +149,37 @@ function shipmentInputFromFormEvent(event: Event): CreateShipmentInput | null {
   };
 }
 
+function acquireShipmentHostSource() {
+  const source = logisticsClient.actors.shipment;
+  const { address } = source;
+  if (eventLogHostCount++ === 0) {
+    const { id } = parse(address);
+    stopEventLog = source.subscribeEvent((event) => {
+      const local = localStateFor(address);
+      local.eventLog = [projectEventLogItem(event, id), ...local.eventLog];
+    });
+  }
+
+  let released = false;
+  return {
+    ...source,
+    close() {
+      if (released) return;
+      released = true;
+      if (--eventLogHostCount === 0) {
+        stopEventLog?.();
+        stopEventLog = undefined;
+      }
+      // Only logisticsClient owns the gateway connection.
+    },
+  };
+}
+
 const registerIgniteHeadlessHost = igniteCore({
-  source: () => logisticsClient.actors.shipment,
-  view: ({ snapshot }) => {
+  source: acquireShipmentHostSource,
+  states: (snapshot) => {
     const shipmentContext = snapshot.context ?? createInitialShipmentContext();
-    const local = localStateFor(addressPath(snapshot.address));
+    const local = localStateFor(snapshot.address);
     const timeline = projectTimeline(shipmentContext.timeline);
     const eventLog = local.eventLog.map((event) => projectEventLogViewItem(event));
     const timelinePage = paginateItems(timeline, local.timelinePage, PAGE_SIZE);
@@ -199,138 +215,94 @@ const registerIgniteHeadlessHost = igniteCore({
       canGoToNextEventLogPage: eventLogPage.canGoToNextPage,
       transportState: snapshot.transport.state,
       transportReason: snapshot.transport.reason ?? null,
-      address: addressPath(snapshot.address),
+      address: snapshot.address,
       statusBadgeClass: `badge status-${shipmentContext.status}`,
       transportBadgeClass: `badge transport-${snapshot.transport.state}`,
     } satisfies LogisticsElementState;
   },
-  commands: ({ actor, command, host }) => {
-    const address = addressPath(actor.address);
+  commands: ({ source: actor }) => {
+    const { address } = actor;
     const requestViewRefresh = () => actor.send({ type: 'GET_SHIPMENT_COUNT' });
 
-    if (!eventSubscriptionsByHost.has(host)) {
-      eventSubscriptionsByHost.add(host);
-      actor.subscribeEvent?.((event) => {
-        const nextLocal = localStateFor(address);
-        nextLocal.eventLog = [
-          projectEventLogItem(event, addressId(actor.address)),
-          ...nextLocal.eventLog,
-        ];
-      });
-    }
-
     return {
-      createShipment: command(
-        (input: CreateShipmentInput) => {
-          const destination = input.destination.trim();
-          const shipmentId = input.shipmentId ?? createShipmentId();
-          const reference = input.reference?.trim() || undefined;
+      createShipment: (input: CreateShipmentInput) => {
+        const destination = input.destination.trim();
+        const shipmentId = input.shipmentId ?? createShipmentId();
+        const reference = input.reference?.trim() || undefined;
 
-          const restUrl = configuredRestUrl();
-          if (restUrl) {
-            return fetch(`${restUrl}/shipments`, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                shipmentId,
-                destination,
-                reference,
-              }),
-            }).then((response) => {
-              if (!response.ok) {
-                throw new Error(`Shipment ingress failed with ${response.status}`);
-              }
-            });
-          }
-
-          return actor.send({
-            type: 'CREATE_SHIPMENT',
-            shipmentId,
-            destination,
-            reference,
+        const restUrl = configuredRestUrl();
+        if (restUrl) {
+          return fetch(`${restUrl}/shipments`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              shipmentId,
+              destination,
+              reference,
+            }),
+          }).then((response) => {
+            if (!response.ok) {
+              throw new Error(`Shipment ingress failed with ${response.status}`);
+            }
           });
-        },
-        {
-          description:
-            'Create a shipment through REST ingress when available, or send the actor command directly for local proof mode.',
         }
-      ),
 
-      resetShipment: command(
-        () => {
-          const local = localStateFor(address);
-          local.timelinePage = 0;
-          local.eventLogPage = 0;
-          const restUrl = configuredRestUrl();
-          if (restUrl) {
-            return fetch(`${restUrl}/shipments/current/reset`, {
-              method: 'POST',
-            }).then((response) => {
-              if (!response.ok) {
-                throw new Error(`Shipment reset failed with ${response.status}`);
-              }
-            });
-          }
+        return actor.send({
+          type: 'CREATE_SHIPMENT',
+          shipmentId,
+          destination,
+          reference,
+        });
+      },
 
-          return actor.send({ type: 'RESET_SHIPMENT' });
-        },
-        {
-          description:
-            'Reset the active shipment and clear the local timeline and event-log pagination state.',
+      resetShipment: () => {
+        const local = localStateFor(address);
+        local.timelinePage = 0;
+        local.eventLogPage = 0;
+        const restUrl = configuredRestUrl();
+        if (restUrl) {
+          return fetch(`${restUrl}/shipments/current/reset`, {
+            method: 'POST',
+          }).then((response) => {
+            if (!response.ok) {
+              throw new Error(`Shipment reset failed with ${response.status}`);
+            }
+          });
         }
-      ),
 
-      previousTimelinePage: command(
-        () => {
-          const local = localStateFor(address);
-          local.timelinePage = Math.max(0, local.timelinePage - 1);
-          return requestViewRefresh();
-        },
-        {
-          description: 'Show the previous page of shipment timeline entries.',
-        }
-      ),
+        return actor.send({ type: 'RESET_SHIPMENT' });
+      },
 
-      nextTimelinePage: command(
-        () => {
-          const local = localStateFor(address);
-          local.timelinePage += 1;
-          return requestViewRefresh();
-        },
-        {
-          description: 'Show the next page of shipment timeline entries.',
-        }
-      ),
+      previousTimelinePage: () => {
+        const local = localStateFor(address);
+        local.timelinePage = Math.max(0, local.timelinePage - 1);
+        return requestViewRefresh();
+      },
 
-      previousEventLogPage: command(
-        () => {
-          const local = localStateFor(address);
-          local.eventLogPage = Math.max(0, local.eventLogPage - 1);
-          return requestViewRefresh();
-        },
-        {
-          description: 'Show the previous page of gateway event-log entries.',
-        }
-      ),
+      nextTimelinePage: () => {
+        const local = localStateFor(address);
+        local.timelinePage += 1;
+        return requestViewRefresh();
+      },
 
-      nextEventLogPage: command(
-        () => {
-          const local = localStateFor(address);
-          local.eventLogPage += 1;
-          return requestViewRefresh();
-        },
-        {
-          description: 'Show the next page of gateway event-log entries.',
-        }
-      ),
+      previousEventLogPage: () => {
+        const local = localStateFor(address);
+        local.eventLogPage = Math.max(0, local.eventLogPage - 1);
+        return requestViewRefresh();
+      },
+
+      nextEventLogPage: () => {
+        const local = localStateFor(address);
+        local.eventLogPage += 1;
+        return requestViewRefresh();
+      },
     };
   },
-  cleanup: true,
 });
 
 const registerProviderHqSource = igniteCore({
-  source: () => logisticsClient.actors.providerHq,
-  view: ({ snapshot }) => {
+  source: () => logisticsClient.actors.providerHq.readModel(),
+  states: (snapshot) => {
     const providerContext = snapshot.context ?? createInitialProviderHqContext();
     const providerItem = providerContext.status.shipmentId
       ? providerContext.status.queue.find(
@@ -353,7 +325,6 @@ const registerProviderHqSource = igniteCore({
       providerQueueCount: providerContext.status.queue.length,
     };
   },
-  cleanup: true,
 });
 
 registerProviderHqSource(IGNITE_PROVIDER_HQ_SOURCE_ELEMENT_NAME, (view) => {
@@ -422,11 +393,11 @@ registerProviderHqSource(IGNITE_PROVIDER_HQ_SOURCE_ELEMENT_NAME, (view) => {
 });
 
 const registerRoutingSource = igniteCore({
-  source: () => logisticsClient.actors.routing,
-  view: ({ snapshot }) => {
+  source: () => logisticsClient.actors.routing.readModel(),
+  states: (snapshot) => {
     const routingContext = snapshot.context ?? createInitialShipmentContext();
     return {
-      routingAddress: addressPath(snapshot.address),
+      routingAddress: snapshot.address,
       routingTransportState: snapshot.transport.state,
       routingTransportReason: snapshot.transport.reason ?? null,
       routingShipmentId: routingContext.shipmentId,
@@ -435,7 +406,6 @@ const registerRoutingSource = igniteCore({
       routingRouteNotes: routingContext.routeNotes,
     };
   },
-  cleanup: true,
 });
 
 registerRoutingSource(IGNITE_ROUTING_SOURCE_ELEMENT_NAME, (view) => {

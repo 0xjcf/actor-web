@@ -592,32 +592,37 @@ describe('fas-agent-loop example', () => {
     runtime = await startFasAgentLoopExample();
     const dashboard = runtime.createDashboard();
     const phases: string[] = [];
-    const unsubscribe = dashboard.watchView((view) => {
+    const subscription = dashboard.watch((view) => {
       phases.push(view.phase);
     });
 
     try {
-      expect(dashboard.getView()).toMatchObject({
+      expect(dashboard.get('states')).toMatchObject({
         phase: 'idle',
         activeAgent: 'none',
         taskCount: 0,
       });
 
-      await dashboard.execute('submitTask', TEST_TASK);
+      await dashboard.execute({ command: 'submitTask', input: TEST_TASK });
       const task = await runtime.getTask(TEST_TASK.taskId);
       expect(task?.getSnapshot().context).toMatchObject({ ...TEST_TASK, phase: 'submitted' });
       await waitFor(
-        () => dashboard.getView().phase === 'submitted',
+        () => dashboard.get('states').phase === 'submitted',
         'Expected Actor-Web source submission to reach Ignite dashboard view'
       );
 
-      await dashboard.execute('runTask', TEST_TASK);
+      await expect(
+        dashboard.execute({ command: 'runTask', input: TEST_TASK })
+      ).resolves.toMatchObject({
+        ok: true,
+        value: { phase: 'completed' },
+      });
       await waitFor(
-        () => dashboard.getView().phase === 'completed',
+        () => dashboard.get('states').phase === 'completed',
         'Expected completed task to project into Ignite dashboard view'
       );
 
-      expect(dashboard.getView()).toMatchObject({
+      expect(dashboard.get('states')).toMatchObject({
         activeTaskId: 'task-1001',
         phase: 'completed',
         activeAgent: 'reviewer',
@@ -628,24 +633,19 @@ describe('fas-agent-loop example', () => {
       expect(phases).toContain('submitted');
       expect(phases).toContain('completed');
 
-      const story = dashboard.record('fas dashboard evidence');
-      try {
-        await story.execute('submitTask', {
+      await dashboard.execute({
+        command: 'submitTask',
+        input: {
           taskId: 'task-story',
-          title: 'Record deterministic story',
-          prompt: 'Capture command, state, and view evidence.',
-        });
-
-        await waitFor(() => dashboard.getView().activeTaskId === 'task-story');
-        expect(dashboard.getView().completedCount).toBe(1);
-        expect(story.trace().some((entry) => entry.kind === 'command')).toBe(true);
-        expect(story.trace().some((entry) => entry.kind === 'state')).toBe(true);
-        expect(story.trace().some((entry) => entry.kind === 'view')).toBe(true);
-      } finally {
-        story.stop();
-      }
+          title: 'Observe another submission',
+          prompt: 'Verify a projected state change through the source.',
+        },
+      });
+      await waitFor(() => dashboard.get('states').activeTaskId === 'task-story');
+      expect(dashboard.get('states').completedCount).toBe(1);
     } finally {
-      unsubscribe.unsubscribe();
+      subscription.unsubscribe();
+      dashboard.dispose();
     }
   });
 

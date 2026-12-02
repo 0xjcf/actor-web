@@ -57,7 +57,7 @@ const signals: Array<{
 
 const registerProviderConsole = igniteCore({
   source: logisticsClient.actors.providerHq,
-  view: ({ context }) => {
+  states: ({ context }) => {
     const providerContext = context ?? createInitialProviderHqContext();
     const queuePageCount = Math.max(
       1,
@@ -87,7 +87,8 @@ const registerProviderConsole = igniteCore({
         item,
         isTerminal: isTerminalShipment(item.status),
         isSelected:
-          item.shipmentId === context.selectedShipmentId && !isTerminalShipment(item.status),
+          item.shipmentId === providerContext.selectedShipmentId &&
+          !isTerminalShipment(item.status),
       })),
       selectedItem,
       selectedIsTerminal,
@@ -108,38 +109,17 @@ const registerProviderConsole = igniteCore({
       message: string;
     }>(),
   }),
-  commands: ({ actor, command }) => ({
-    refresh: command(() => actor.send({ type: 'REFRESH_PROVIDER_STATUS' }), {
-      description: 'Refresh the Provider HQ status from the actor-owned queue state.',
-    }),
-    setMode: command(
-      (mode: 'simulation' | 'manual') => actor.send({ type: 'SET_PROVIDER_MODE', mode }),
-      {
-        description: 'Switch the Provider HQ between simulation and manual operator mode.',
-      }
-    ),
-    selectShipment: command(
-      (shipmentId: string) => actor.send({ type: 'SELECT_PROVIDER_SHIPMENT', shipmentId }),
-      {
-        description: 'Select the active shipment in the Provider HQ queue.',
-      }
-    ),
-    previousQueuePage: command(() => actor.send({ type: 'PROVIDER_QUEUE_PREV' }), {
-      description: 'Move to the previous Provider HQ queue page.',
-    }),
-    nextQueuePage: command(() => actor.send({ type: 'PROVIDER_QUEUE_NEXT' }), {
-      description: 'Move to the next Provider HQ queue page.',
-    }),
-    sendSignal: command(
-      (signal: ProviderSignal, note: string) =>
-        actor.send({ type: providerSignalCommandType(signal), note }),
-      {
-        description:
-          'Send the selected provider lifecycle signal to the actor-owned Provider HQ workflow.',
-      }
-    ),
+  commands: ({ source: actor }) => ({
+    refresh: () => actor.send({ type: 'REFRESH_PROVIDER_STATUS' }),
+    setMode: (mode: 'simulation' | 'manual') => actor.send({ type: 'SET_PROVIDER_MODE', mode }),
+    selectShipment: (shipmentId: string) =>
+      actor.send({ type: 'SELECT_PROVIDER_SHIPMENT', shipmentId }),
+    previousQueuePage: () => actor.send({ type: 'PROVIDER_QUEUE_PREV' }),
+    nextQueuePage: () => actor.send({ type: 'PROVIDER_QUEUE_NEXT' }),
+    sendSignal: ({ signal, note }: { signal: ProviderSignal; note: string }) =>
+      actor.send({ type: providerSignalCommandType(signal), note }),
   }),
-  effects: (snapshot, prevSnapshot, { emit }) => {
+  effects: ({ snapshot, prevSnapshot, emit }) => {
     const message = snapshot.context?.message;
     const previousMessage = prevSnapshot.context?.message;
 
@@ -147,7 +127,8 @@ const registerProviderConsole = igniteCore({
       return;
     }
 
-    emit('provider-console-alert', {
+    emit({
+      type: 'provider-console-alert',
       tone: message.includes('rejected') ? 'error' : 'info',
       message,
     });
@@ -301,7 +282,7 @@ registerProviderConsole(PROVIDER_CONSOLE_ELEMENT_NAME, (view) => {
                 type="button"
                 class={entry.isNext ? 'next' : ''}
                 disabled={view.busy || !view.selectedShipmentId || view.selectedIsTerminal}
-                onClick={() => void view.sendSignal(entry.signal, entry.note)}
+                onClick={() => void view.sendSignal({ signal: entry.signal, note: entry.note })}
               >
                 {entry.label}
               </button>

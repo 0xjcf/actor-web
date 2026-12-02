@@ -62,8 +62,8 @@ The rest of this README uses the **checkout API**, including `.on({ ... })`
 for per-command handlers, `defineTopology()` for placement, and `createAgent()`
 for hosted model assignments. These APIs are not yet in the published packages
 listed in the [API version notes](./docs/site/api/index.md#published-versions).
-From the repository root, run `pnpm install` and `pnpm build` before trying
-checkout examples.
+Use Node.js 22 or later for the checkout. From the repository root, run
+`pnpm install` and `pnpm build` before trying the examples.
 
 ## ReAct system prompts for agent runners
 
@@ -148,7 +148,7 @@ artifact. No release note is produced from a failed review.
 
 To count **attempted provider calls**, including timeouts, network failures,
 and malformed output, count the Vite terminal lines beginning
-`[sdlc:review] dispatch ` for that run's candidate IDs. Each line has a unique
+`[sdlc:review] dispatch` for that run's candidate IDs. Each line has a unique
 `callId`; a corresponding `settled` line reports host validation. An
 HTTP failure may still have a `callId`, and can include a rejected model
 verdict separately from the host decision. Rejected requests that never
@@ -160,6 +160,7 @@ contact the provider have no `callId` and no dispatch line.
 - [Runtime and gateway reference](./docs/API.md) covers the checkout API in depth.
 - [Parallel SDLC Teams: loopback architecture](./docs/examples/agent-app-north-star.md#sprint-2-lose-a-process-not-the-task-identity) shows how the control node recovers a worker's receipt after process loss, while the dashboard remains read-only.
 - [Ignite host bridge example](./docs/examples/ignite-element-host.md) shows how Ignite consumes Actor-Web snapshots and emitted events from local refs or remote projection refs.
+- [Headless Ignite integration](./docs/site/guides/agent-runtime.md) uses Ignite `3.0.0-beta.19` to drive an Actor-Web source in Node.js without a DOM shim.
 - [External transport roadmap](./docs/spikes/actor-web-external-transport-design.md) separates what is proven today from the remaining production multi-machine transport work.
 
 The browser/service-worker Ignite demo is a topology prove-out, and the runtime/gateway transport slice now covers stable node identity at the WebSocket edge, static auth hooks, bounded gateway replay, and dependency-free telemetry sinks. Production distributed runtime work still needs durable membership/discovery, deployment-grade auth/TLS, application-level delivery guarantees beyond at-most-once `send`, broader durable replay/event logging, metrics/tracing integration, and true multi-host rehearsals.

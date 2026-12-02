@@ -25,10 +25,19 @@ nothing falls between the two.
 
 ## Runtime status & telemetry
 
-- **Status** — each served node exposes a runtime status surface (peers,
-  transport health, gateway streams) for liveness checks and dashboards.
-- **Telemetry** — transport events can be exported to a durable sink (JSONL by
-  default) for inspection; OpenTelemetry wiring is left to the app.
+- **Transport status** — `serveNode(...)` exposes `getTransportStatus()` and
+  `getPeerStatus(nodeAddress)`. It does not install an HTTP status route.
+  The logistics example registers `/runtime/status` through `serveHttp(...)`
+  to expose peer health and counters; it does not report gateway stream or
+  replay state.
+- **Telemetry** — pass a `transport.telemetry` observer and configure a sink
+  explicitly. The logistics process launchers enable the Node JSONL sink only
+  when `ACTOR_WEB_TELEMETRY_JSONL` is set. That variable is example configuration,
+  not a `serveNode(...)` setting. OpenTelemetry wiring is application-owned.
+- **Gateway replay** — inspect gateway client state and events separately from
+  transport status. The default replay tail is bounded and in memory. To use
+  durable storage, supply a provider to `createRuntimeGatewayHub(...)`;
+  `serveNode(...)` does not expose the `replayStorage` option.
 
 ## Incident triage
 
@@ -49,7 +58,7 @@ dropped message rather than assume exactly-once. See
 [Transport](/concepts/transport).
 
 ::: warning Not yet production-hardened
-Some surfaces (durable replay providers, full OTel integration, hardened node
-transport) are intentionally incomplete and tracked as follow-ups in the runbook.
-Treat the lanes above as a maturity gradient, not a finished SRE platform.
+The automated logistics checks exercise separate processes on one machine, not
+a multi-host deployment. Validate network reachability, TLS, supervision, and
+any custom storage and telemetry integrations in your own environment.
 :::

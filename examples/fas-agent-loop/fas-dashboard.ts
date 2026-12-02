@@ -16,7 +16,7 @@ type TaskCommand = (input: SubmitFasTaskInput) => Promise<FasTaskResult<FasTaskS
 export type FasDashboardCommands = {
   readonly submitTask: TaskCommand;
   readonly runTask: TaskCommand;
-} & Readonly<Record<string, (...args: readonly never[]) => unknown>>;
+};
 
 export function createFasTaskDashboard(
   source: ClosableSource<FasTaskBoardContext, FasTaskBoardCommand, FasTaskEvent>,
@@ -24,7 +24,7 @@ export function createFasTaskDashboard(
 ) {
   return igniteCore({
     source,
-    view: ({ snapshot }): FasTaskDashboardView => dashboardViewFromContext(snapshot.context),
+    states: ({ context }): FasTaskDashboardView => dashboardViewFromContext(context),
     commands: () => commands,
   });
 }

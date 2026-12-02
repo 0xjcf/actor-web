@@ -85,8 +85,10 @@ Topologies also expose actor-key-first factories:
 `topology.commands(actorKey, opts)`, and `topology.session(actorKey, opts)`.
 For [Ignite Element](/guides/ignite-element), `readModel(...)`, `source(...)`,
 and `commands(...)` are all passed through `igniteCore({ source: ... })`.
-`commands(...)` is the Actor-Web factory for a command-capable source, not a
-second Ignite config key.
+Use `commands(...)` only when the host does not need gateway snapshots, emitted
+events, or replay; use `.source(...)` when the same host needs reads and writes.
+Pass a borrowed handle to `ignite-element/actor-web`, or a per-mount factory to
+`ignite-element/actor-web/web` for an element-owned source.
 
 ## Address-based sources
 

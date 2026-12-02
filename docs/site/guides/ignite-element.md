@@ -6,8 +6,9 @@ description: Drive a UI from an Actor-Web actor with igniteCore — read-model s
 # Ignite Element integration
 
 [ignite-element](https://github.com/0xjcf/ignite-element) renders web components
-from a source. Actor-Web actors expose exactly the source shapes `igniteCore`
-expects, so a UI consumes an actor with no bridging glue.
+from a source. The checkout uses the published `3.0.0-beta.19` versions of
+`ignite-element`, `@ignite-element/renderer`, and `@ignite-element/jsx-plugin`.
+Actor-Web sources plug directly into the Ignite adapter.
 
 The boundary is clean: **Actor-Web owns** topology, runtime lifecycle, source
 handles, and command transport. **Ignite owns** projection and UI command
@@ -15,22 +16,34 @@ binding.
 
 ## The pattern
 
-```ts
-import { igniteCore } from 'ignite-element/actor-web';
+```tsx
+/** @jsxImportSource ignite-element/jsx */
+import '@ignite-element/renderer/jsx';
+import { igniteCore } from 'ignite-element/actor-web/web';
 
 const registerCompare = igniteCore({
-  // a topology-owned read/write source for one actor
-  source: topology.actors.compare.source({ gateway: { url } }),
-  // project snapshot context into UI state
-  view: ({ context }) => ({ outcome: context.outcome, selected: context.selected }),
-  // bind UI actions to actor messages
-  commands: ({ actor, command }) => ({
-    acceptFork: command(() => actor.send({ type: 'ACCEPT_FORK' })),
-    selectFork: command(() => actor.send({ type: 'SELECT_FORK' })),
+  source: () => topology.actors.compare.source({ gateway: { url } }),
+  states: ({ context }) => ({ outcome: context?.outcome ?? 'Pending' }),
+  commands: ({ source: actor }) => ({
+    acceptFork: () => actor.send({ type: 'ACCEPT_FORK' }),
   }),
 });
 
-registerCompare('compare-view', (props) => /* render */);
+registerCompare('compare-view', ({ outcome, acceptFork }) => (
+  <button onClick={() => acceptFork()}>{outcome}</button>
+));
+```
+
+For authored JSX styles such as `<style>{styles}</style>` with a `?raw` CSS
+import, add Ignite's JSX transform to the Vite config:
+
+```ts
+import { defineConfig } from 'vite';
+
+export default defineConfig(async () => {
+  const { default: igniteJsx } = await import('@ignite-element/jsx-plugin/vite');
+  return { plugins: [igniteJsx()] };
+});
 ```
 
 ## Source factories
@@ -70,38 +83,28 @@ factory name, not a second `igniteCore` config key.
 | --- | --- | --- |
 | `readModel(opts)` | snapshots, emitted events, transport status | `source` |
 | `source(opts)` | read model plus `send` / `ask` | `source` |
-| `commands(opts)` | command-capable source optimized for command-only gateway subscription | `source` |
-| `session(opts)` | `{ readModel, commands, close }` for hosts that intentionally separate read and command lifecycles | pass `session.commands` when Ignite commands; pass `session.readModel` for read-only projection |
+| `commands(opts)` | commands and transport status; no gateway snapshots, emitted events, or replay | `source` only when Ignite does not consume a projection |
+| `session(opts)` | `{ readModel, commands, close }` for hosts that manage both handles explicitly | `session.readModel` for display only; `session.commands` for commands only |
 
-For a local dashboard, pass `source: runtime.actors.dashboard.readModel` to
-display state or `source: runtime.actors.dashboard.source` to also send commands.
-Ignite calls the factory; no host wrapper is needed.
-Use `session(...)` when the host owns lifecycle outside
-Ignite and needs a single `close()` for paired read/command cleanup.
+Use `ignite-element/actor-web` with an existing source handle that the app
+owns, whether the Ignite runtime is headless or renders to a custom element.
+Ignite releases its subscriptions without closing the handle; its owner calls
+`close()` when done.
+
+Use `ignite-element/actor-web/web` with a factory when the custom element owns
+the source. Ignite acquires it on mount and calls `close()` on detach. For
+example, use `source: () => runtime.actors.dashboard.readModel()` for a
+display-only local dashboard or `source: () => runtime.actors.dashboard.source()`
+for a dashboard that also commands. Do not return a shared application handle
+from an owned factory.
 
 ## Headless runtime
 
-The value returned by `igniteCore(...)` is also a headless runtime. You can
-execute named commands, inspect projected view state, subscribe to actor-emitted
-runtime events, and record deterministic stories without mounting a custom
-element:
-
-```ts
-const result = await registerCompare.execute('acceptFork');
-const snapshot = registerCompare.getSnapshot();
-const view = registerCompare.getView();
-
-const events = registerCompare.on('OUTCOME_RESOLVED', (event) => {
-  console.log(event.detail);
-});
-
-const views = registerCompare.watchView((nextView) => {
-  console.log(nextView.outcome);
-});
-
-events.unsubscribe();
-views.unsubscribe();
-```
+With `ignite-element/actor-web` and a supplied handle, beta.19 can
+`execute({ command, input })`, `get('states')`, `watch(...)`, and `on(...)`
+in bare Node without a renderer or Happy DOM. `execute` returns the command's
+own result, not state or captured events. Subscribe before sending to observe
+live updates, and call `dispose()` when done with the headless runtime.
 
 See [Headless agent runtime](/guides/agent-runtime) for the full runtime surface
 and Actor-Web boundary rules.
@@ -114,8 +117,9 @@ Pick the narrowest capability:
   `send`/`ask`.
 - **`source(opts)`** — components that render state and intentionally drive the
   actor.
-- **`commands(opts)`** — command-only hosts that do not need projection
-  replay.
+- **`commands(opts)`** — command-only hosts that do not need gateway snapshots,
+  emitted events, or replay. Local command sources need not behave like a
+  command-only gateway subscription; use `.source()` if you depend on both.
 
 This is CQRS at the UI edge: the ability to command is visible in the code, not
 granted to every projection by default. See
@@ -123,13 +127,12 @@ granted to every projection by default. See
 
 ## Conventions
 
-- Keep `view` inline for small mappings: `({ context }) => ({ ... })`. Reach for
+- Keep `states` inline for small mappings: `({ context }) => ({ ... })`. Reach for
   a projection helper only when the view composes multiple slices or
   loading/error rules.
-- Put commands **inside** the `commands: ({ actor, command }) => ...` callback
-  using `actor.send` / `actor.ask`. Each command is a named product verb; wrap it
-  in `command(...)` when you want schema metadata for headless agents or
-  operator tooling.
+- Bind named product verbs in `commands: ({ source: actor }) => ...` using
+  `actor.send` or `actor.ask`. Use an object input when a command needs several
+  fields so the same verb works with headless `execute`.
 - Don't import runtime source-handle generics or custom runtime interfaces into
   UI code. Domain protocol types stay at the actor/domain boundary.
 

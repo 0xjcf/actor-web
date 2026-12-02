@@ -1,5 +1,8 @@
 # Actor-Web Actor DX Design (minimal boilerplate)
 
+> Historical proposal. For the current Ignite command and headless APIs,
+> see the [headless runtime guide](./site/guides/agent-runtime.md).
+
 ## Summary
 
 Author actors with the **existing** primitives — `defineBehavior`,
@@ -23,7 +26,7 @@ newcomer who knows XState + OTP already knows the API.
 ## The five primitives and their lineage
 
 | Primitive | Lineage | Default that removes boilerplate |
-|---|---|---|
+| --- | --- | --- |
 | `defineBehavior` + machine/FSM | Akka `Behaviors`, Erlang `gen_statem`, XState machine-as-actor | The machine/FSM **is** the behavior. No handler required; `ask` resolves with the snapshot; an event with no override just transitions. |
 | `defineTopology` | OTP supervision tree, Akka guardian | Static actors + supervisors declared; behaviors are plain values. |
 | `spawn` | Erlang `spawn_link`, Akka `context.spawn`, XState `spawnChild` | Dynamic / per-entity actors — use it instead of a new "dynamic actor" API. |
@@ -171,7 +174,7 @@ return the same `ActorHandlerResult` (`{ context?, reply?, emit? }`) — or a
 Both are deliberate choices, picked by **intent** — not default-vs-fallback.
 
 | | `withMachine` (XState) | `withFSM` (strict constraints) |
-|---|---|---|
+| --- | --- | --- |
 | Choose when | rich engine: hierarchy, parallel states, `assign`/`emit`/`invoke` | the legal transition matrix must be exact, minimal, auditable |
 | Transitions/guards | machine | FSM map (the spec) |
 | Context updates | machine (`assign`) | handler (`{ context }`) |
@@ -303,7 +306,7 @@ const resolved = await compare.ask({ type: "MERGE" });   // resolves with snapsh
 ## fas-studio before/after (net)
 
 | File | Before | After |
-|---|---|---|
+| --- | --- | --- |
 | `behaviors.ts` | 95 lines, 20 identical handlers, curried factories | ~4 lines (`withMachine`) or per-effect handlers (`withFSM`) |
 | `compare.machine.ts` | outcome in context only | + `emit(OUTCOME_RESOLVED)` (XState path) |
 | `topology.ts` | `fasActor` curry + `behavior: createXBehavior` | `actor({ behavior: xBehavior })` + `subscriptions: [...]` |

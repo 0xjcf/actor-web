@@ -3,9 +3,6 @@ name: actor-web-logistics
 x-logistics-build: &logistics-build
   context: .
   dockerfile: docker/logistics/Dockerfile
-  additional_contexts:
-    ignite-element: ../ignite-element
-    fas: ../fas
 
 services:
   server-runtime:

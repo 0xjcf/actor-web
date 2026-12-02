@@ -1,5 +1,8 @@
 # Actor-Web Topology Source DX Design
 
+> Historical design notes. For the current Ignite Element API and source
+> lifecycle, see the [integration guide](./site/guides/ignite-element.md).
+
 ## Summary
 
 Actor-Web should support three source-authoring paths for Ignite Element:

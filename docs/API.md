@@ -598,8 +598,8 @@ Topology actors expose the same source factory names everywhere:
 | --- | --- | --- |
 | `readModel(opts)` | the host only projects snapshots/events | pass as `igniteCore({ source })` |
 | `source(opts)` | the host projects state and intentionally sends commands | pass as `igniteCore({ source })` |
-| `commands(opts)` | the host owns command/control without projection replay | pass as `igniteCore({ source })` |
-| `session(opts)` | the host intentionally separates read and command handles with one lifecycle hook | pass `session.commands` when Ignite commands; pass `session.readModel` for read-only projection |
+| `commands(opts)` | the host sends commands without gateway snapshots, emitted events, or replay | pass as `source` only for command-only use |
+| `session(opts)` | the host manages separate read and command handles with one `close()` | pass `session.readModel` for display or `session.commands` for command-only use |
 
 `opts` is `GatewaySourceOptions`: `{ gateway: { url, scope?, auth? },
 streamId?, createSocket?, clientVersion? }`. It is gateway/transport
@@ -607,11 +607,13 @@ configuration, not actor identity. The actor is selected by the topology path
 (`logistics.actors.shipment`); `gateway.scope.params` carries product filters
 such as tenant, document, shipment, or vehicle ids.
 
-For Ignite Element, the target API keeps this read-model source as the default
-`source` for `ignite-element/actor-web`. Components that only render live
-projection state should not need a command-capable source:
+For Ignite Element `3.0.0-beta.19`, use `ignite-element/actor-web/web` when
+a custom element should create and own its source. A display-only element
+only needs a read model:
 
 ```ts
+import { igniteCore } from 'ignite-element/actor-web/web';
+
 const shipmentCard = igniteCore({
   source: () =>
     logistics.actors.shipment.readModel({
@@ -619,8 +621,8 @@ const shipmentCard = igniteCore({
     }),
 
   states: ({ context, transport }) => ({
-    shipmentId: context.shipmentId,
-    status: context.status,
+    shipmentId: context?.shipmentId,
+    status: context?.status ?? 'pending',
     syncState: transport.state,
   }),
 });
@@ -639,9 +641,8 @@ const shipmentCard = igniteCore({
       gateway: { url: 'ws://127.0.0.1:4100' },
     }),
 
-  commands: ({ actor }) => ({
-    cancel: (shipmentId: string) =>
-      actor.send({ type: 'CANCEL_SHIPMENT', shipmentId }),
+  commands: ({ source: actor }) => ({
+    reset: () => actor.send({ type: 'RESET_SHIPMENT' }),
   }),
 });
 ```
@@ -649,9 +650,10 @@ const shipmentCard = igniteCore({
 Generic browser clients that do not use Ignite can still compose a read-model
 client and command-capable source explicitly when that is the product shape.
 
-`ignite-element/actor-web` should treat `close()` as the Actor-Web cleanup hook,
-equivalent to `stop()` for handles, so product code does not need to adapt
-`{ source, stop: () => source.close() }` by hand.
+The `/web` adapter closes factory-created Actor-Web handles on element detach.
+Use `ignite-element/actor-web` to pass an existing (borrowed) source to a web
+host or to a DOM-free runtime. Ignite releases its own subscriptions; the
+application calls `source.close()` separately.
 
 For single-process proofs, use `startRuntime(...)` instead of
 hand-starting every topology node and manually adapting ActorRefs. It starts the
@@ -659,29 +661,23 @@ selected topology nodes over an in-memory transport network and exposes each
 actor under `runtime.actors`, including its Ignite-friendly source factories:
 
 ```ts
-const runtime = await startRuntime(logistics, {
-  tools: {
-    'routing.plan': async (input) => ({
-      carrier: 'Northline Express',
-      eta: '24h',
-      routeNotes: `Route through ${String(input.destination)}`,
-    }),
-  },
-});
+const runtime = await startRuntime(logistics, { nodes: ['server', 'worker'] });
 
-const dashboard = igniteCore({
-  source: runtime.actors.dashboard.readModel,
+const shipmentDashboard = igniteCore({
+  source: () => runtime.actors.shipment.readModel(),
+  states: ({ context }) => ({ status: context.status }),
 });
 ```
 
-Pass the local factory without calling it: Ignite supplies the host context.
-Use `runtime.actors.dashboard.readModel` for a display-only dashboard or
-`runtime.actors.dashboard.source` when it also sends commands.
+With the same `/web` import, call `.readModel()` inside the per-mount
+factory, or `.source()` if the dashboard also sends commands. For headless
+execution pass `runtime.actors.shipment.source()` as a handle to the base
+`ignite-element/actor-web` entry point instead.
 `source.close()` closes that source's subscriptions; `runtime.stop()` closes
 every source the runtime opened and then stops all started Actor-Web nodes.
-App-owned runtimes should call `runtime.stop()` during teardown. Ignite-owned
-isolated sources can rely on `close()` or an `AbortSignal` passed to
-`readModel(...)`/`commands(...)`.
+App-owned runtimes should call `runtime.stop()` during teardown. See the
+[headless runtime guide](./site/guides/agent-runtime.md) for command results
+and projection/event subscriptions.
 
 Outside Ignite, use an explicit command helper when the host owns
 command/control without a projection stream:

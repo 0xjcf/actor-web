@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, loadEnv, type Plugin, type ViteDevServer } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type UserConfig, type ViteDevServer } from 'vite';
 import { clientTracePlugin } from './client-trace-plugin';
 import type { startMeshPongWebSocketHost } from './mesh-pong/modes/websocket-host';
 import { storefrontReviewPlugin } from './parallel-sdlc-teams/storefront-host';
@@ -132,7 +132,8 @@ function createMeshPongWebSocketHelperPlugin(): Plugin {
   };
 }
 
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
+  const { default: igniteJsx } = await import('@ignite-element/jsx-plugin/vite');
   // loadEnv gives exported shell values precedence over .env.local for the same key.
   const { ACTOR_WEB_LOCAL_API_KEY: analystApiKey, ...local } = loadEnv(mode, actorWebRoot, [
     'ACTOR_WEB_LOCAL_BASE_URL',
@@ -150,6 +151,7 @@ export default defineConfig(({ command, mode }) => {
     // Only validated, nonsecret endpoint and model fields enter the Mesh Pong bundle.
     define: { __MESH_LOCAL_PROFILE__: JSON.stringify(shared ?? null) },
     plugins: [
+      igniteJsx(),
       storefrontReviewPlugin(readModelConfig(local)),
       analystLivePlugin(shared && { ...shared, apiKey: analystApiKey?.trim() || undefined }),
       clientTracePlugin(),
