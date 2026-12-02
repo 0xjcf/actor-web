@@ -1,5 +1,9 @@
 # @actor-web/agent
 
+> **Checkout API:** The hosted `createAgent` factory, `createLlmProvider`, and
+> agent subpaths shown below are not available in the published `0.2.2` release.
+> To use this API, build the repository as described in [Development setup](#development-setup).
+
 Use `createAgent` from `@actor-web/agent` for one-purpose model assignments.
 The host supplies a provider, grants, and limits. Under the hood the factory
 hosts `createAgentLoopBehavior()` and registers the provider as its private
@@ -30,16 +34,22 @@ const reviewer = createAgent({
 const review = await reviewer.run({ change: 'Rename a command.', signal: new AbortController().signal });
 ```
 
-## Install
+## Install from npm
+
+<!-- Published agent setup uses the 0.2.2 root entry; hosted and subpath examples track this checkout. -->
 
 ```bash
-npm install @actor-web/runtime @actor-web/agent
+npm install @actor-web/runtime@0.3.0 @actor-web/agent@0.2.2
 ```
 
-The examples below use APIs added after `@actor-web/agent@0.2.1`. If you are
-pinned to `0.2.1`, use `createOpenAiCompatibleLlmProvider` and the Chat
-Completions API. That version does not include Responses support, `START_AGENT`
-with `reset`, or the `./portable`, `./runner` and `./zod` entry points.
+This version exports `createAgentLoopBehavior`, `createActorAgentTools`, and
+`createOpenAiCompatibleLlmProvider` from the root entry. It does not have the
+hosted runner or the `portable`, `runner`, `terminal`, or `zod` subpaths.
+
+## Development setup
+
+Run `pnpm install` and `pnpm build` from the Actor-Web repository root before
+trying the checkout examples below.
 
 ## Public API
 
@@ -72,8 +82,8 @@ with `reset`, or the `./portable`, `./runner` and `./zod` entry points.
 The local runner emits this vocabulary in `AgentTraceEvent` envelopes when its
 `trace` option is supplied. Tracing is off by default; configured tracing defaults
 to metadata-only capture. These APIs are available in this checkout, not the
-published 0.2.1 package. There is no general parser for untrusted trace JSON or
-built-in durable storage.
+published `0.2.2` package. There is no general parser for untrusted trace JSON
+or built-in durable storage.
 
 - `run.started` records the task, method revision, safe experiment configuration,
   and optional versioned dataset/case and code revision.

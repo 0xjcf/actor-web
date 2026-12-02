@@ -7,35 +7,41 @@ sidebar:
 
 # Installation
 
+## Install from npm
+
+Start with the published runtime. The npm examples in Getting Started are
+pinned to `0.3.0`.
+
 ```bash
-pnpm add @actor-web/runtime
+pnpm add @actor-web/runtime@0.3.0
 # optional: state-machine test helpers
-pnpm add -D @actor-web/testing
+pnpm add -D @actor-web/testing@0.3.0
 ```
 
-Actor-Web targets modern browsers and Node. Messages and events must be
-JSON-serializable, since they may cross a worker or network boundary.
+Follow [Your first actor — From npm](/getting-started/your-first-actor#from-npm)
+and [Topology & local runtime — From npm](/getting-started/topology-and-runtime#from-npm).
+The published runtime uses `.onMessage(handler)` and `defineActorWebTopology`.
+It does not have the checkout's `.on({ ... })` command table or `defineTopology`
+export.
 
-## Entry points
+## Build from a checkout
 
-Import from the narrowest entry point that fits — browser bundles should not pull
-in Node built-ins:
+To try the newer APIs and repository examples, run these commands from the
+Actor-Web repository root:
 
-| Import | Use for |
-| --- | --- |
-| `@actor-web/runtime` | Core: `defineBehavior`, messages, local runtime. |
-| `@actor-web/runtime/topology` | `defineTopology` and the DSL. |
-| `@actor-web/runtime/browser` | Browser-safe sources & clients. |
-| `@actor-web/runtime/node` | `serveNode`, HTTP ingress — server only. |
-| `@actor-web/testing` | XState machine analysis helpers. |
+```bash
+pnpm install
+pnpm build
+```
 
-See the [API entry-point map](/api/) for what each exports.
+Follow the sections labeled **From a checkout** in Getting Started. The
+Concepts, Guides, and API Reference show the checkout API unless noted
+otherwise. Use the [API entry-point map](/api/) to choose imports and check
+release availability.
 
-The short names in these docs are from this checkout. With the published
-`@actor-web/runtime@0.3.0`, the topology factory is `defineActorWebTopology`.
+## Runtime requirements
 
-## Next
-
-- [Your first actor](/getting-started/your-first-actor) — build a counter.
-- [Topology & local runtime](/getting-started/topology-and-runtime) — wire it up
-  and run it.
+The published runtime supports Node.js 18+ and modern browsers. The repository
+workspace requires Node.js 20+. For browser bundles, use the browser entry point
+instead of Node-only adapters. Keep messages and events JSON-serializable when
+they cross a worker or network boundary.

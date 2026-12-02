@@ -6,50 +6,65 @@
 
 ## Install
 
+<!-- Published quick start uses the 0.3.0 runtime API; the entry-point map below tracks package.json exports for the checkout. -->
+
 ```bash
-npm install @actor-web/runtime
+npm install @actor-web/runtime@0.3.0
 ```
 
 ## Quick start
 
-```typescript
+Save this as `counter.mjs` and run `node counter.mjs`. It prints `1` and exits.
+
+```js
 import { createActorSystem, defineBehavior } from '@actor-web/runtime';
 
-const counter = defineBehavior<{ type: 'INCREMENT' } | { type: 'GET_COUNT' }>()
+const counterBehavior = defineBehavior()
   .withContext({ count: 0 })
-  .on({
-    INCREMENT: ({ context }) => {
-      const count = context.count + 1;
-      return { context: { count }, emit: [{ type: 'COUNT_CHANGED', newValue: count }] };
-    },
-    GET_COUNT: ({ context }) => ({ reply: { count: context.count } }),
+  .onMessage(({ message, context }) => {
+    if (message.type !== 'INCREMENT') return;
+    const count = context.count + 1;
+    return { context: { count }, reply: count };
   });
-// .build() is optional — the framework builds the behavior when you spawn it
 
-const system = await createActorSystem({ nodeAddress: 'localhost:0' });
+const system = createActorSystem({ nodeAddress: 'local' });
 await system.start();
 
-const ref = await system.spawn(counter, { id: 'counter-1' });
-await ref.send({ type: 'INCREMENT' });
-const { count } = await ref.ask({ type: 'GET_COUNT' });
+try {
+  const counter = await system.spawn(counterBehavior, { id: 'counter' });
+  console.log(await counter.ask({ type: 'INCREMENT' })); // 1
+} finally {
+  await system.stop();
+}
 ```
 
 For multi-actor applications, declare a topology and let the runtime own
-placement, lifecycle, supervision, and event wiring — see
-[Topology & local runtime](https://0xjcf.github.io/actor-web/getting-started/topology-and-runtime).
+placement, lifecycle, and event wiring. See the
+[npm topology example](https://0xjcf.github.io/actor-web/getting-started/topology-and-runtime#from-npm).
 
 ## Entry points
 
 <!-- Public entry points from package.json exports; keep import names and responsibilities aligned. -->
 
+This table uses the checkout's API names. In npm `0.3.0`, use
+`defineActorWebTopology`, `startActorWebNode`, `createActorWebClient`,
+`createActorWebReadModelClient`, and `serveActorWebHttp` in place of the shorter
+names below. The `/definition` entry and `.on({ ... })` are not in npm `0.3.0`.
+See the [API version notes](https://0xjcf.github.io/actor-web/api/#published-versions).
+
 | Import | Use for |
 | --- | --- |
-| `@actor-web/runtime` | `defineBehavior`, `createActorSystem`, message-plan types, testing hooks |
+| `@actor-web/runtime` | `defineBehavior`, `createActorSystem`, `startRuntime`, and testing hooks |
 | `@actor-web/runtime/source` | Platform-neutral source contracts and `createActorSource`, `createActorCommandSource`, `createActorReadModelSource` for caller-owned actor refs |
 | `@actor-web/runtime/topology` | `defineTopology`, `actor`, `node`, `supervisor`, `tool` — declarative, import-safe topology definitions |
 | `@actor-web/runtime/node` | `serveNode`, `serveHttp` — host a topology node in Node.js with WebSocket transport and gateway |
 | `@actor-web/runtime/browser` | `startNode`, `createClient`, `createReadModelClient` — browser/worker nodes and gateway clients |
-| `@actor-web/runtime/definition` | Pure, bounded validation of a limited XState-v5 JSON definition profile; no runtime startup |
+| `@actor-web/runtime/event-sourcing` | `createEventStore`, `InMemoryEventStore`, and event-store types |
+| `@actor-web/runtime/definition` | Checkout only: bounded validation of a limited XState v5 JSON definition profile; no runtime startup |
+
+The source-only entry observes an existing actor; it does not create a host,
+start a transport, or take over actor shutdown. Releasing a source subscription
+ends that observation only. The application still owns the actor and runtime.
 
 ## Declarative definition validation
 
@@ -154,12 +169,6 @@ receive events. Rejecting eventless transitions does not make arbitrary action
 implementations safe; ordinary event-loop timeouts cannot fence synchronous
 infinite loops.
 
-The source-only entrypoint observes an existing actor; it does not create a host,
-start a transport, or take over actor shutdown. A source subscription's release
-ends that observation only. The application still owns the actor and runtime.
-Use the platform entrypoints for host construction. This source-only boundary
-does not make the root/browser/Node declaration graphs interchangeable.
-
 ## What you get
 
 - **Unified behavior builder** — one `defineBehavior()` API for stateless,
@@ -169,8 +178,10 @@ does not make the root/browser/Node declaration graphs interchangeable.
   answer an `ask`, broadcast domain events to subscribers.
 - **Topology-declared runtime** — declare nodes, actors, supervisors, and
   inter-actor `subscriptions` once; the runtime wires them on every start.
-- **Supervision trees** — `one-for-one` / `one-for-all` / `rest-for-one` /
-  `escalate` strategies with bounded restart policies ("let it crash").
+- **Supervision** — `serveNode` and `startNode` enforce supervisor groups;
+  `startRuntime` applies per-actor restart policies only. See
+  [Supervision & fault tolerance](https://0xjcf.github.io/actor-web/concepts/supervision)
+  for the group strategies and limits.
 - **Bounded mailboxes** — FIFO per-actor processing with configurable
   backpressure (drop, park, or fail on overflow).
 - **Tool ports** — actors declare the capabilities they need; concrete

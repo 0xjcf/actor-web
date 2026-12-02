@@ -26,10 +26,9 @@ fails and its per-actor policy resolves to a restart:
 supervisor({ node: 'local', strategy: 'one-for-one', children: ['pipeline', 'compare'] })
 ```
 
-Supervisor groups are wired into the runtime failure path by the node hosts:
-`serveNode` and `startNode` register the groups a node owns. The
-browser-local `startRuntime` client does not register groups yet — per-actor
-policies still apply there.
+`serveNode` and `startNode` register and enforce the supervisor groups their
+node owns. The in-process `startRuntime` host does not register supervisor
+groups; per-actor policies still apply there.
 
 ### How a group restart works
 

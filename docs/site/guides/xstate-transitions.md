@@ -50,9 +50,10 @@ it there is a no-op rejection — you don't need defensive `if` checks in handle
 
 ## When to prefer `withFSM`
 
-If you only need transition constraints (no hierarchy, no XState actions), the
-lightweight [`withFSM`](/concepts/state-and-machines) constraint map avoids the
-XState dependency while keeping the same `onTransition` ergonomics.
+If you only need transition constraints (no hierarchy, no XState actions), use
+the lightweight [`withFSM`](/concepts/state-and-machines) constraint map. You
+don't need to author or import an XState machine, but Actor-Web still depends
+on XState. Both approaches use `onTransition`.
 
 ## Test it
 

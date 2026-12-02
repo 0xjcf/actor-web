@@ -22,40 +22,48 @@ JavaScript lacks built-in primitives for actor-based concurrency and fault toler
 
 ## ⚡ Quick Start
 
+<!-- Published quick start uses the 0.3.0 runtime API; the checkout API is documented separately below. -->
+
+In a Node.js project, install the published runtime used by this example:
+
 ```bash
-npm install @actor-web/runtime
+npm install @actor-web/runtime@0.3.0
 ```
 
-```typescript
+Save this as `counter.mjs` and run `node counter.mjs`. It prints `1` and exits.
+
+```js
 import { createActorSystem, defineBehavior } from '@actor-web/runtime';
 
-// Define an actor with the unified API
-const counterActor = defineBehavior<{ type: 'INCREMENT' } | { type: 'GET_COUNT' }>()
+const counterActor = defineBehavior()
   .withContext({ count: 0 })
-  .on({
-    INCREMENT: ({ context }) => {
-      const count = context.count + 1;
-      return { context: { count }, emit: [{ type: 'COUNT_CHANGED', newValue: count }] };
-    },
-    GET_COUNT: ({ context }) => ({ reply: { count: context.count } }),
+  .onMessage(({ message, context }) => {
+    if (message.type !== 'INCREMENT') return;
+    const count = context.count + 1;
+    return { context: { count }, reply: count };
   });
-// .build() is optional — the framework builds the behavior when you spawn it
 
-// Create and use the actor system
-const system = await createActorSystem({ nodeAddress: 'localhost:0' });
+const system = createActorSystem({ nodeAddress: 'local' });
 await system.start();
 
-const counter = await system.spawn(counterActor, { id: 'counter-1' });
-
-await counter.send({ type: 'INCREMENT' });
-const { count } = await counter.ask({ type: 'GET_COUNT' });
-console.log(count); // 1
+try {
+  const counter = await system.spawn(counterActor, { id: 'counter' });
+  console.log(await counter.ask({ type: 'INCREMENT' })); // 1
+} finally {
+  await system.stop();
+}
 ```
 
-Use `.on({ ... })` for an exhaustive command table or `.onMessage(fn)` for a
-catch-all. Both receive `{ message, context }`. An actor that performs I/O
-can opt in to a typed `tools` field with `.withTools<TRegistry>()`. For a
-model-driven assignment, use the hosted agent factory instead.
+For declarative placement, see the [npm topology example](./docs/site/getting-started/topology-and-runtime.md#from-npm).
+
+## Working from the repository
+
+The rest of this README uses the **checkout API**, including `.on({ ... })`
+for per-command handlers, `defineTopology()` for placement, and `createAgent()`
+for hosted model assignments. These APIs are not yet in the published packages
+listed in the [API version notes](./docs/site/api/index.md#published-versions).
+From the repository root, run `pnpm install` and `pnpm build` before trying
+checkout examples.
 
 ## ReAct system prompts for agent runners
 
@@ -148,7 +156,8 @@ contact the provider have no `callId` and no dispatch line.
 
 ## 📖 Current Runtime Docs
 
-- [API reference](./docs/API.md) documents the public runtime surface, including the runtime gateway API.
+- [API entry points and release compatibility](./docs/site/api/index.md) shows which imports are available in npm and which require the checkout.
+- [Runtime and gateway reference](./docs/API.md) covers the checkout API in depth.
 - [Parallel SDLC Teams: loopback architecture](./docs/examples/agent-app-north-star.md#sprint-2-lose-a-process-not-the-task-identity) shows how the control node recovers a worker's receipt after process loss, while the dashboard remains read-only.
 - [Ignite host bridge example](./docs/examples/ignite-element-host.md) shows how Ignite consumes Actor-Web snapshots and emitted events from local refs or remote projection refs.
 - [External transport roadmap](./docs/spikes/actor-web-external-transport-design.md) separates what is proven today from the remaining production multi-machine transport work.
@@ -164,7 +173,7 @@ This framework **strictly** follows the pure actor model:
 - ✅ **Message-Only Communication** - No shared state or direct method calls
 - ✅ **Scoped Location Transparency** - Same actor API for local actors and directly connected runtime nodes; true multi-host operation still depends on the external transport roadmap.
 - ✅ **Asynchronous Processing** - No blocking operations
-- ✅ **Fault Isolation** - Actor failures don't cascade
+- ✅ **Fault Isolation** - Failures are isolated by default; a group restart can deliberately affect siblings
 - ✅ **JSON Serialization** - All messages are network-ready
 
 ### What We DON'T Support (By Design)
@@ -174,8 +183,10 @@ This framework **strictly** follows the pure actor model:
   must go through declared tool ports such as `tools.execute(...)`, with concrete
   adapters supplied by the runtime boundary.
 - ❌ **No Singletons** - No global state or shared instances
-- ❌ **No Timeouts** - Use actor-based scheduling instead
 - ❌ **No Direct State Access** - Only through messages
+
+Use `ask(message, timeout)` to bound a host's wait for a reply. Keep domain
+scheduling behind actor messages or a tool port.
 
 ## 📚 Key Features
 
@@ -238,13 +249,6 @@ await actor.send({ type: 'INCREMENT' });
 
 // Or wait for all actors to process messages
 await system.flush();
-
-// Collect and verify events
-const collector = await system.spawn(createEventCollectorBehavior());
-await system.subscribe(actor, { 
-  subscriber: collector,
-  events: ['COUNT_CHANGED']
-});
 ```
 
 ### 4. Supervision Trees
@@ -276,6 +280,11 @@ const topology = defineTopology({
 });
 ```
 
+`serveNode` and `startNode` enforce supervisor groups. The in-process
+`startRuntime` applies per-actor policies only. See
+[Supervision & fault tolerance](./docs/site/concepts/supervision.md) for the
+group rules.
+
 ## 🔧 Advanced Patterns
 
 ### State-Based Behavior (XState Integration)
@@ -293,8 +302,7 @@ const trafficLightActor = defineBehavior<{ type: 'TIMER' | 'EMERGENCY' }>()
 ```typescript
 // The host requests a reply; the handler doesn't need an actor ref or an ask function.
 const counter = await system.spawn(counterActor, { id: 'orders-counted' });
-await counter.send({ type: 'INCREMENT' });
-const { count } = await counter.ask({ type: 'GET_COUNT' });
+const count = await counter.ask({ type: 'INCREMENT' });
 ```
 
 ## 📦 Packages
@@ -371,31 +379,43 @@ const actor = defineBehavior()
 
 ## 🧪 Testing
 
-```typescript
-import { createActorSystem, createEventCollectorBehavior } from '@actor-web/runtime';
+<!-- Checkout test setup from actor-system-impl.ts and emitted-event subscriptions from the source entry. -->
 
-describe('Counter Actor', () => {
-  it('should increment and emit events', async () => {
-    const system = await createActorSystem();
-    system.enableTestMode(); // Synchronous processing
-    
+```typescript
+import { expect, it } from 'vitest';
+import { createActorSystem, defineBehavior } from '@actor-web/runtime';
+import { createActorReadModelSource } from '@actor-web/runtime/source';
+
+it('increments and emits an event', async () => {
+  const counterActor = defineBehavior<{ type: 'INCREMENT' }>()
+    .withContext({ count: 0 })
+    .on({
+      INCREMENT: ({ context }) => {
+        const count = context.count + 1;
+        return { context: { count }, emit: [{ type: 'COUNT_CHANGED', newValue: count }] };
+      },
+    });
+
+  const system = createActorSystem({ nodeAddress: 'counter-test' });
+  await system.start();
+
+  try {
     const counter = await system.spawn(counterActor);
-    const collector = await system.spawn(createEventCollectorBehavior());
-    
-    await system.subscribe(counter, {
-      subscriber: collector,
-      events: ['COUNT_CHANGED']
-    });
-    
-    await counter.send({ type: 'INCREMENT' });
-    
-    const events = await collector.ask({ type: 'GET_EVENTS' });
-    expect(events.collectedEvents).toHaveLength(1);
-    expect(events.collectedEvents[0]).toMatchObject({
-      type: 'COUNT_CHANGED',
-      newValue: 1
-    });
-  });
+    const events: unknown[] = [];
+    const unsubscribe = createActorReadModelSource(counter).subscribeEvent(
+      (event) => events.push(event),
+      { types: ['COUNT_CHANGED'] },
+    );
+    try {
+      await counter.send({ type: 'INCREMENT' });
+      await system.flush();
+      expect(events).toMatchObject([{ type: 'COUNT_CHANGED', newValue: 1 }]);
+    } finally {
+      unsubscribe();
+    }
+  } finally {
+    await system.stop();
+  }
 });
 ```
 
@@ -403,8 +423,7 @@ describe('Counter Actor', () => {
 
 - [Actor-Web Documentation Site](https://0xjcf.github.io/actor-web/)
 - [Learn Actor-Web: Guide, Workbook, and Labs](https://0xjcf.github.io/actor-web/learning/)
-- [Architecture Study Guide and Ten-Week Curriculum](./docs/actor-web-architecture-study-guide.md)
-- [API Reference](./docs/API.md)
+- [Architecture study notes (historical 0.2.0 snapshot)](./docs/actor-web-architecture-study-guide.md)
 - [Runtime Package](./packages/actor-core-runtime/README.md)
 - [CLI Package](./packages/agent-workflow-cli/README.md)
 

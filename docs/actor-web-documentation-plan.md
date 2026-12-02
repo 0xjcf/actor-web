@@ -1,5 +1,10 @@
 # Actor-Web Documentation Plan
 
+**Historical planning record.** This predates the VitePress site and the
+retirement of FAS. For current onboarding, see
+[Getting Started](./site/getting-started/installation.md); for current
+docs tooling and build settings, see [`docs/site`](./site).
+
 ## Summary
 
 Actor-Web has strong raw material — design docs, two real examples, and a
@@ -49,7 +54,7 @@ no shared config/scripts with ignite-element, but lighter setup and a Vite stack
 that matches `examples/`. Versioning and an llms-txt export are deferred (see
 Open Questions).
 
-## Current state (verified)
+## State before the VitePress site
 
 - **No site generator** today — loose markdown under `docs/`.
 - `docs/API.md` is partial (~100 lines) against a large export surface.

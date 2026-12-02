@@ -24,7 +24,7 @@ Why not call the interactive source `commands`? We found a real trap there. Loca
 
 The convention holds beyond dashboards. A fixed actor has a handle under `runtime.actors`; an actor family selects its member with `.instance(params)`. The older access paths still work, but our examples and architecture check now point application authors down the same path. Even an actor named `stop` no longer collides with the runtime’s own `stop()`.
 
-We also took a guess out of request/reply. Previously a caller could write `ask<MyReply>(message)` and make a convincing claim about an answer it didn’t own. Now the protocol declares the reply with `ActorRequest`, or the behavior infers it from a keyed `onMessages` handler. A `PING` handler that returns the literal `PONG` gives the caller that type. An untyped protocol gives it `unknown`. No extra field crosses the wire, and TypeScript still doesn’t validate a remote payload for you.
+We also took a guess out of request/reply. Previously a caller could write `ask<MyReply>(message)` and make a convincing claim about an answer it didn’t own. Now the protocol declares the reply with `ActorRequest`, or the behavior infers it from the `.on({ ... })` handler for that command. A `PING` handler that returns the literal `PONG` gives the caller that type. An untyped protocol gives it `unknown`. No extra field crosses the wire, and TypeScript still doesn’t validate a remote payload for you.
 
 ## A quote that passes JSON validation and still fails the assignment
 

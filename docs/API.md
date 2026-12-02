@@ -1,5 +1,8 @@
 # Actor-Web Runtime API
 
+This reference describes the checkout. For npm version compatibility and
+package entry points, start with the [public API map](site/api/index.md).
+
 Actor-Web provides actor runtimes, topology descriptors, browser/client sources,
 gateway projections, and runtime-to-runtime transports. The public API favors
 typed messages, topology-owned actors, and hexagonal boundaries.
@@ -365,17 +368,16 @@ supervisors: {
   serverLogistics: supervisor({
     node: 'server',
     strategy: 'one-for-one',
-    children: ['shipment', 'routing'],
+    children: ['shipment'],
   }),
 }
 ```
 
-The topology builder validates supervisor node keys and child actor keys. Current
-runtime enforcement is intentionally basic: actor failures are restarted through
-the runtime's per-actor restart guardrails. Topology-specific group strategies
-such as `one-for-all` and `rest-for-one` are metadata-only until the supervision
-enforcement slice is completed; today they fall back to independent per-actor
-restart behavior rather than restarting or stopping sibling actors as a group.
+The topology builder requires the supervisor and its children to run on the
+same node. `serveNode` and `startNode` register and enforce the groups owned by
+their node. In-process `startRuntime` still enforces per-actor policies only.
+See [Supervision & fault tolerance](site/concepts/supervision.md) for restart
+strategies, restart budgets, and restrictions on parameterized children.
 
 ### Tools for effectful actors
 
@@ -1447,5 +1449,10 @@ WebSocket transport path, see
   hosting.
 - `@actor-web/runtime/node`: Node/server topology runner and HTTP ingress
   adapter.
+- `@actor-web/runtime/source`: platform-neutral source contracts and adapters
+  for an existing actor ref.
+- `@actor-web/runtime/event-sourcing`: event-store factories and contracts.
+- `@actor-web/runtime/definition`: checkout-only validation for a limited
+  XState v5 JSON profile; does not execute a machine.
 
 Node-only APIs are not exported from the browser entrypoint.

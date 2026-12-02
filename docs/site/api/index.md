@@ -8,14 +8,35 @@ description: The primary actor runtime, agent runner, and testing entry points.
 Actor-Web ships as a small set of packages and subpath entry points. Import from
 the narrowest one that fits — browser code should not pull in Node entry points.
 
+## Published versions
+
+The npm examples use `@actor-web/runtime@0.3.0` and, when needed,
+`@actor-web/testing@0.3.0`. The published `@actor-web/agent@0.2.2` has only
+its root entry. It exports the lower-level `createAgentLoopBehavior` and
+`createOpenAiCompatibleLlmProvider`, not the hosted `createAgent` API.
+
+For runtime `0.3.0`, use `.onMessage(handler)` instead of `.on({ ... })`, and use
+`defineActorWebTopology`, `startActorWebNode`, `createActorWebClient`,
+`createActorWebReadModelClient`, and `serveActorWebHttp` in place of the shorter
+checkout names. The
+[npm counter](/getting-started/your-first-actor#from-npm) and
+[npm topology example](/getting-started/topology-and-runtime#from-npm)
+show how these APIs fit together.
+
 ## Entry points
+
+The reference below uses checkout names. Runtime subpaths are present in
+`0.3.0` unless marked checkout only.
 
 | Import | Use for |
 | --- | --- |
-| `@actor-web/runtime` | Core: [`defineBehavior`](/api/define-behavior), messages, runtime client. |
+| `@actor-web/runtime` | Core: [`defineBehavior`](/api/define-behavior), `createActorSystem`, `startRuntime`, and messages. |
+| `@actor-web/runtime/source` | Platform-neutral source contracts and ref-backed factories, such as `createActorReadModelSource`; does not start a runtime. |
 | `@actor-web/runtime/topology` | [`defineTopology`](/api/topology) and the `actor`/`node`/`supervisor`/`tool` DSL. |
-| `@actor-web/runtime/browser` | Browser-safe sources & clients (no Node built-ins). |
+| `@actor-web/runtime/browser` | Browser-safe sources, clients, and worker hosts via `startNode` (no Node built-ins). |
 | `@actor-web/runtime/node` | [`serveNode`](/api/runtimes), HTTP ingress — server only. |
+| `@actor-web/runtime/event-sourcing` | `createEventStore`, `InMemoryEventStore`, and event-store types. |
+| `@actor-web/runtime/definition` | **Checkout only.** `validateMachineDefinition` checks a limited XState v5 JSON profile. It does not execute or authorize a machine. |
 | `@actor-web/agent` | `createAgent` for hosted assignments; `createLlmProvider` for the model adapter. `createAgentLoopBehavior` is the lower-level loop. |
 | `@actor-web/agent/portable` | `AgentSpec` and `bindAgentSpec(runner, spec)` for binding to a custom `AgentRunner`. |
 | `@actor-web/agent/runner` | `createAgentRunner` for a lower-level in-process executor. |
@@ -23,7 +44,8 @@ the narrowest one that fits — browser code should not pull in Node entry point
 | `@actor-web/agent/terminal` | `createTerminalTraceReporter` for opt-in human-readable `trace.onEvent` output; `formatTerminalTraceEvent` to format a single event without writing. |
 | `@actor-web/testing` | [State-machine analysis](/api/testing) test helpers. |
 
-The agent subpaths above are present in this checkout, not in `@actor-web/agent@0.2.2`.
+The hosted agent API and agent subpaths above require
+[building from a checkout](/getting-started/installation#build-from-a-checkout).
 
 ### Migrating existing imports
 

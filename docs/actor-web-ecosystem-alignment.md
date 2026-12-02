@@ -2,10 +2,10 @@
 
 ## Status
 
-Internal actor-web alignment note. This document is repo-local guidance for
-`actor-web` maintainers. It does not ratify governance for `FAS`, `fas-local`,
-`ignite-element`, or `docs/site`, and it does not replace accepted ADRs in
-those repos.
+**Historical alignment note.** This records the former FAS and `fas-local`
+integration discussions, including links that may no longer resolve. It is
+not current project guidance. See [the repository rules](../AGENTS.md) for
+current ownership and the agent-starter operator workflow.
 
 ## Purpose
 

@@ -53,8 +53,9 @@ impossible transitions before any handler runs.
 
 ## Lightweight FSM constraint maps
 
-When you want transition constraints without pulling in XState, `withFSM` takes a
-small `{ initial, states }` map:
+When you want transition constraints without authoring an XState machine,
+`withFSM` takes a small `{ initial, states }` map. The runtime itself still
+depends on XState.
 
 ```ts
 const fsm = defineFSM({

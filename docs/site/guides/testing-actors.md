@@ -28,14 +28,22 @@ await runtime.stop();
 
 ## Assert emitted events
 
-Subscribe a collector actor to the events you care about:
+Observe the actor's read model to test the events it publishes. Subscribe
+before sending the command, then release the subscription when the test ends:
 
 ```ts
-const collector = await system.spawn(createEventCollectorBehavior());
-await system.subscribe(actor, { subscriber: collector, events: ['COUNT_CHANGED'] });
+const events: unknown[] = [];
+const unsubscribe = readModel.subscribeEvent(
+  (event) => events.push(event),
+  { types: ['COUNT_CHANGED'] },
+);
 
-await source.ask({ type: 'INCREMENT' });
-// The collector handles COUNT_CHANGED separately from the counter's reply.
+try {
+  await counter.ask({ type: 'INCREMENT' });
+  expect(events).toMatchObject([{ type: 'COUNT_CHANGED' }]);
+} finally {
+  unsubscribe();
+}
 ```
 
 ## Determinism in tests
