@@ -53,6 +53,10 @@ task/session identifier, or another equivalent namespace, so concurrent runs do
 not share activation state. This reusable example leaves placeholder keys open
 only to describe the artifact contract rather than one task instance.
 
+For a runnable two-consumer example with ticket/revision keys, targeted
+delivery, timeout redelivery, and acknowledgment, see
+[Artifact readiness with Lattice](../../docs/site/guides/lattice-readiness.md).
+
 ## Hybrid
 
 `hybridCoordinator` demonstrates the mixed model:

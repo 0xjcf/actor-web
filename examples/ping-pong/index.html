@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ping/Pong · Actor-Web</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="./lesson.css" />
+  </head>
+  <body>
+    <main class="example-shell">
+      <a href="../">← All examples</a>
+      <header class="example-header">
+        <p class="example-kicker">Actor-Web · Foundations · Lesson 1</p>
+        <h1>Ping/Pong</h1>
+        <p class="example-copy">
+          Both host calls use <code>ask()</code>: they send a message and wait for a reply.
+          <code>send()</code> sends without waiting for a reply and is not used here.
+        </p>
+        <p class="example-copy">
+          Watch the host relay Ping's reply to Pong. The actors run in this tab; the animation
+          replays their real messages slowly enough to follow. No model, tools, or backend.
+        </p>
+      </header>
+
+      <section class="panel stack ping-pong-lesson" aria-labelledby="exchange-heading">
+        <h2 id="exchange-heading">Message exchange</h2>
+        <div class="ping-pong-actors" aria-label="Message participants" role="group">
+          <div class="ping-pong-actor" data-actor="Ping">
+            <strong>Ping</strong>
+            <span>Actor</span>
+          </div>
+          <div class="ping-pong-actor" data-actor="Host">
+            <strong>Host</strong>
+            <span>Routes messages</span>
+          </div>
+          <div class="ping-pong-actor" data-actor="Pong">
+            <strong>Pong</strong>
+            <span>Actor</span>
+          </div>
+        </div>
+        <div id="message-lane" class="ping-pong-lane" aria-hidden="true"></div>
+        <div class="toolbar">
+          <button id="play-lesson" type="button" disabled>Play exchange</button>
+          <button id="step-lesson" class="secondary" type="button" disabled>Next message</button>
+        </div>
+        <p id="lesson-status" class="panel-copy ping-pong-status" role="status">
+          Ready. Play the exchange or move one message at a time.
+        </p>
+        <ol id="message-trace" class="stack ping-pong-trace" aria-label="Observed messages"></ol>
+        <noscript>This lesson needs JavaScript to run the actors in your browser.</noscript>
+      </section>
+
+      <p class="example-copy">
+        <a href="https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#pingpong-behaviors-only">
+          Read the two-actor walkthrough
+        </a>
+      </p>
+      <p class="example-copy">
+        <a href="../retail-analyst/">Next: Retail Analyst →</a>
+      </p>
+    </main>
+    <script type="module" src="./lesson.ts"></script>
+  </body>
+</html>

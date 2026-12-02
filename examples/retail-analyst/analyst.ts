@@ -54,6 +54,13 @@ const output = structured(Advisory, {
   validator: { id: 'retail-advisory', revision: '5' },
   check: checkAdvisory,
 });
+const briefSystemPrompt = [
+  'Return a JSON advisory about the supplied synthetic sales spike.',
+  'Give zero or one hypothesis. Write at most one short sentence describing a possible association, not a cause.',
+  'The evidence array must contain unique reference ID strings copied verbatim from availableReferences, never objects or raw observations.',
+  'Do not invent product, store, customer, or precipitation details.',
+  'If no useful hypothesis is supported, return {"hypotheses":[],"causation":"not-established"}.',
+].join('\n');
 const spec = {
   purpose: 'retail-evidence-explanation' as const,
   systemPrompt: [
@@ -72,9 +79,12 @@ const spec = {
 
 export type AnalystOptions = {
   provider: ActorAgentLlmProvider;
+  providerTimeoutMs?: number;
+  briefAdvisory?: boolean;
   data?: AnalystDataPorts;
   traceProfile?: AgentTraceProfile;
   onTrace?: (event: AgentTraceEvent) => void | Promise<void>;
+  onFacts?: (facts: Evidence) => void;
   model?: AgentTraceModel;
 };
 
@@ -122,9 +132,12 @@ async function readPort(
 /** Application-owned ordering; the LLM is a one-shot advisory I/O adapter. */
 export function createAnalyst({
   provider,
+  providerTimeoutMs = 30_000,
+  briefAdvisory = false,
   data = fixtureDataPorts,
   traceProfile = 'evaluation',
   onTrace,
+  onFacts,
   model = {
     provider: 'custom',
     model: 'unspecified',
@@ -166,16 +179,17 @@ export function createAnalyst({
           output: structuredClone(record),
         });
         signal.throwIfAborted();
+        onFacts?.(structuredClone(facts));
         const agent = createAgent({
-          spec,
+          spec: briefAdvisory ? { ...spec, systemPrompt: briefSystemPrompt } : spec,
           provider,
           grants: [],
           encodeTask: (facts) =>
             JSON.stringify({ facts, availableReferences: evidenceReferences(facts) }),
           limits: {
-            runTimeoutMs: 35_000,
-            askTimeoutMs: 32_000,
-            providerTimeoutMs: 30_000,
+            runTimeoutMs: providerTimeoutMs + 5000,
+            askTimeoutMs: providerTimeoutMs + 2000,
+            providerTimeoutMs,
             toolTimeoutMs: 1000,
             maxModelTurns: 1,
             maxToolAttempts: 0,
@@ -187,7 +201,7 @@ export function createAnalyst({
               ? { profile: 'off' }
               : {
                   profile: traceProfile,
-                  methodRevision,
+                  methodRevision: briefAdvisory ? `${methodRevision}-brief` : methodRevision,
                   model,
                   createRunId: () => runId,
                   case: {

@@ -27,25 +27,20 @@
         <h2 id="foundations">Foundations</h2>
         <ol class="example-lessons">
           <li>
-            <a
-              class="example-link"
-              href="https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#pingpong-behaviors-only"
-            >
+            <a class="example-link" href="./ping-pong/">
               <span class="example-link-title">Ping/Pong</span>
               <span class="example-link-copy">
-                Two behaviors, one request and reply, no topology or model.
+                Start here: watch the host route two requests and receive a <code>PONG</code>
+                reply. No model or tools.
               </span>
             </a>
           </li>
           <li>
-            <a
-              class="example-link"
-              href="https://github.com/0xjcf/actor-web/blob/HEAD/examples/retail-analyst/README.md"
-            >
+            <a class="example-link" href="./retail-analyst/">
               <span class="example-link-title">Retail Analyst</span>
               <span class="example-link-copy">
-                Keep facts and calculation in the host; use one model call for advice.
-                Run <code>pnpm examples:analyst</code>.
+                Build on request/reply: compare the host's calculated sales increase with one
+                scripted advisory response. No model setup.
               </span>
             </a>
           </li>
@@ -56,14 +51,11 @@
         <h2 id="bounded-workflows">Bounded agent workflows</h2>
         <ol class="example-lessons" start="3">
           <li>
-            <a
-              class="example-link"
-              href="https://github.com/0xjcf/actor-web/tree/HEAD/examples/portable-specialist"
-            >
+            <a class="example-link" href="./portable-specialist/">
               <span class="example-link-title">Portable Specialist</span>
               <span class="example-link-copy">
-                Give a bounded review session one explicit read grant. Run
-                <code>pnpm --filter @actor-web/example-portable-specialist demo</code>.
+                Give a review session one scoped read. Compare an accepted citation, tool
+                refusals, and a correct quote that the specialist never read.
               </span>
             </a>
           </li>

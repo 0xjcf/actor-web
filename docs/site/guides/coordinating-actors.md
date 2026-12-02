@@ -1,13 +1,22 @@
 ---
 title: Coordinating actors
-description: Make actors react to each other with emit and subscriptions — choreography over orchestration.
+description: Choose direct messages for assigned work, subscriptions for live events, or Lattice for artifact readiness.
 ---
 
 # Coordinating actors
 
-When one actor's outcome should drive others, don't reach across a UI or a shell
-to wire them together. Let the producer **emit** a fact and let consumers
-**subscribe** — coordination stays inside the actor system.
+Choose by what the sender knows:
+
+- **“Tester, run these checks.”** Use [`send` or `ask`](/concepts/messages) when
+  you know which actor owns the work. Use `ask` if you need its reply.
+- **“A ticket shipped.”** Use `emit` and subscriptions when current listeners
+  should each react to a live event. The producer need not know who listens.
+- **“Tell Reviewer when both the receipt and the proof exist for this revision.”**
+  Use [Lattice](/guides/lattice-readiness) when readiness depends on stored,
+  versioned facts that can arrive in any order, even before a rule is registered.
+
+Use the simplest option that fits. The subscription example below needs neither
+an artifact store nor acknowledgments.
 
 ## 1. Emit the fact
 

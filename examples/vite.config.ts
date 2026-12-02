@@ -5,6 +5,7 @@ import { clientTracePlugin } from './client-trace-plugin';
 import type { startMeshPongWebSocketHost } from './mesh-pong/modes/websocket-host';
 import { storefrontReviewPlugin } from './parallel-sdlc-teams/storefront-host';
 import { readModelConfig } from './parallel-sdlc-teams/storefront-host-contract';
+import { analystLivePlugin } from './retail-analyst/lesson-host';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const actorWebRoot = path.resolve(currentDir, '..');
@@ -131,9 +132,14 @@ function createMeshPongWebSocketHelperPlugin(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   // loadEnv gives exported shell values precedence over .env.local for the same key.
-  const local = loadEnv(mode, actorWebRoot, ['ACTOR_WEB_LOCAL_', 'SDLC_MODEL']);
+  const { ACTOR_WEB_LOCAL_API_KEY: analystApiKey, ...local } = loadEnv(mode, actorWebRoot, [
+    'ACTOR_WEB_LOCAL_BASE_URL',
+    'ACTOR_WEB_LOCAL_MODEL',
+    'SDLC_MODEL',
+    ...(command === 'serve' ? ['ACTOR_WEB_LOCAL_API_KEY'] : []),
+  ]);
   const shared = readModelConfig({
     ACTOR_WEB_LOCAL_BASE_URL: local.ACTOR_WEB_LOCAL_BASE_URL,
     ACTOR_WEB_LOCAL_MODEL: local.ACTOR_WEB_LOCAL_MODEL,
@@ -145,6 +151,7 @@ export default defineConfig(({ mode }) => {
     define: { __MESH_LOCAL_PROFILE__: JSON.stringify(shared ?? null) },
     plugins: [
       storefrontReviewPlugin(readModelConfig(local)),
+      analystLivePlugin(shared && { ...shared, apiKey: analystApiKey?.trim() || undefined }),
       clientTracePlugin(),
       createMeshPongWebSocketHelperPlugin(),
     ],
@@ -181,6 +188,10 @@ export default defineConfig(({ mode }) => {
           replacement: path.resolve(actorWebRoot, 'packages/actor-agent/src/runner.ts'),
         },
         {
+          find: '@actor-web/agent/zod',
+          replacement: path.resolve(actorWebRoot, 'packages/actor-agent/src/zod.ts'),
+        },
+        {
           find: '@actor-web/agent',
           replacement: path.resolve(actorWebRoot, 'packages/actor-agent/src/index.ts'),
         },
@@ -208,6 +219,9 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: {
           index: path.resolve(currentDir, 'index.html'),
+          pingPong: path.resolve(currentDir, 'ping-pong/index.html'),
+          retailAnalyst: path.resolve(currentDir, 'retail-analyst/index.html'),
+          portableSpecialist: path.resolve(currentDir, 'portable-specialist/index.html'),
           parallelTeams: path.resolve(currentDir, 'parallel-sdlc-teams/index.html'),
           heldReceipt: path.resolve(currentDir, 'parallel-sdlc-teams/held-receipt.html'),
           loopbackReceipt: path.resolve(currentDir, 'parallel-sdlc-teams/loopback.html'),

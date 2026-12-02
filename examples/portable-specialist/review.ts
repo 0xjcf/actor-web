@@ -2,6 +2,7 @@ import {
   type ActorAgentLlmProvider,
   type AgentRunEvidenceBinding,
   AgentRunnerError,
+  type AgentTraceConfiguration,
   createAgent,
 } from '@actor-web/agent';
 import { structured } from '@actor-web/agent/zod';
@@ -16,6 +17,7 @@ type ReviewOptions = {
   readonly provider: ActorAgentLlmProvider;
   readonly signal?: AbortSignal;
   readonly onTool?: (name: 'read_source' | 'list_sources') => void;
+  readonly trace?: AgentTraceConfiguration;
 };
 
 type Citation = { readonly path: string; readonly excerpt: string };
@@ -65,7 +67,7 @@ function reviewSpec(ledger: ReturnType<typeof createReadReceiptLedger>) {
 
 function prepareReview(
   assignment: Assignment,
-  { provider, signal = new AbortController().signal, onTool }: ReviewOptions
+  { provider, signal = new AbortController().signal, onTool, trace }: ReviewOptions
 ) {
   signal.throwIfAborted();
   const snapshot = {
@@ -82,6 +84,7 @@ function prepareReview(
   const agent = createAgent({
     spec,
     provider,
+    ...(trace === undefined ? {} : { trace }),
     grants: [readSource.name],
     toolHandlers: [
       {
@@ -156,5 +159,10 @@ export function startSourceReview(
   });
   // A host may collect evidence before consuming a rejected citation.
   void result.catch(() => {});
-  return { result, readEvidence: handle.readEvidence, waitForSettlement: handle.waitForSettlement };
+  return {
+    result,
+    readEvidence: handle.readEvidence,
+    readTrace: handle.readTrace,
+    waitForSettlement: handle.waitForSettlement,
+  };
 }

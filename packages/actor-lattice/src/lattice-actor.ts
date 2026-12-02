@@ -217,6 +217,20 @@ function deliverPendingActivations(state: LatticeState, now: number) {
   };
 }
 
+function registerDependency(state: LatticeState, dependency: RegisteredDependency, now: number) {
+  const existing = state.dependencies.find((d) => d.dependencyId === dependency.dependencyId);
+  if (existing && dependencyKey(existing) === dependencyKey(dependency)) {
+    return { state, emit: [] };
+  }
+
+  const next = existing ? resetDependencyActivationState(state, dependency.dependencyId) : state;
+  const dependencies = [...next.dependencies.filter((d) => d !== existing), dependency].sort(
+    (left, right) => dependencyKey(left).localeCompare(dependencyKey(right))
+  );
+  const queued = queueSatisfactionActivations({ ...next, dependencies }, [dependency], now);
+  return deliverPendingActivations(queued, now);
+}
+
 function applyJournalEvent(state: LatticeState, event: LatticeJournalEvent): LatticeState {
   if (event.kind === 'ARTIFACT_PUBLISHED') {
     const withArtifact = {
@@ -238,20 +252,8 @@ function applyJournalEvent(state: LatticeState, event: LatticeJournalEvent): Lat
   }
 
   if (event.kind === 'DEPENDENCY_REGISTERED') {
-    const registeredAt = event.registeredAt ?? 0;
-    const withDependency = {
-      ...state,
-      dependencies: [
-        ...state.dependencies.filter(
-          (dependency) => dependency.dependencyId !== event.dependency.dependencyId
-        ),
-        event.dependency,
-      ].sort((left, right) => dependencyKey(left).localeCompare(dependencyKey(right))),
-      journalVersion: state.journalVersion + 1,
-    };
-    const reset = resetDependencyActivationState(withDependency, event.dependency.dependencyId);
-    const queued = queueSatisfactionActivations(reset, [event.dependency], registeredAt);
-    return deliverPendingActivations(queued, registeredAt).state;
+    const result = registerDependency(state, event.dependency, event.registeredAt ?? 0);
+    return { ...result.state, journalVersion: state.journalVersion + 1 };
   }
 
   if (event.kind === 'DEPENDENCY_WITHDRAWN') {
@@ -352,18 +354,8 @@ export function reduceLatticeMessage(
   if (message.type === 'REGISTER_DEPENDENCY') {
     const dependency = createRegisteredDependency(message.dependency);
     const registeredAt = message.registeredAt ?? 0;
-    const dedupedDependencies = state.dependencies.filter(
-      (candidate) => candidate.dependencyId !== dependency.dependencyId
-    );
-    const withDependency = {
-      ...state,
-      dependencies: [...dedupedDependencies, dependency].sort((left, right) =>
-        dependencyKey(left).localeCompare(dependencyKey(right))
-      ),
-    };
-    const reset = resetDependencyActivationState(withDependency, dependency.dependencyId);
-    const queued = queueSatisfactionActivations(reset, [dependency], registeredAt);
-    const delivered = deliverPendingActivations(queued, registeredAt);
+    const delivered = registerDependency(state, dependency, registeredAt);
+    if (delivered.state === state) return { ...delivered, journalEvents: [], reply: undefined };
     return {
       ...delivered,
       journalEvents: [

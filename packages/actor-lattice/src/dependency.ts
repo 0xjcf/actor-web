@@ -69,7 +69,7 @@ export function dependencyKey(dependency: RegisteredDependency): string {
     dependencyId: dependency.dependencyId,
     lattice: dependency.lattice,
     mode: dependency.mode,
-    requires: dependency.requires,
+    requires: normalizeMatchers(dependency.requires),
   });
 }
 

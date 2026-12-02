@@ -11,7 +11,8 @@ by the concepts they introduce, not by how much code they contain.
 
 From a repository checkout, run `pnpm install` and `pnpm build` once. Run the
 commands below from the workspace root. To open the interactive gallery, run
-`pnpm examples:dev:local` and visit [127.0.0.1:4173](http://127.0.0.1:4173/).
+`pnpm examples` and open the URL printed in the terminal (default:
+[127.0.0.1:4173](http://127.0.0.1:4173/)).
 Start with the scripted or local modes below; optional live model commands in
 the linked READMEs may require credentials and incur charges.
 
@@ -19,29 +20,83 @@ the linked READMEs may require credentials and incur charges.
 
 ### 1. Ping/Pong
 
-Follow the [two-actor walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#pingpong-behaviors-only).
-Trace one `START` message and one `PING` / `PONG` exchange. No topology, model, or
-tools are involved. If actor handlers are new to you, start with
-[Your first actor](/getting-started/your-first-actor).
+Select **Ping/Pong** in the gallery, then choose **Play exchange** to watch one
+message at a time. Use **Pause** and **Next message** to inspect each handoff, or
+choose **Next message** from the start to step through at your own pace.
+
+Follow the two `ask()` calls: Host asks Ping with `{ type: 'START' }` and gets
+`{ type: 'PING' }`, then passes that same reply object to Pong and gets the
+string `'PONG'`. The trace shows the message objects passed to each call and
+both handler replies. There is no `send()` call: `send()` does not wait for a
+reply. The animation replays messages recorded by a real browser-local actor
+system; the slow pace does not reflect runtime latency.
+Expect **Run #1 complete · 4 messages** after the final reply. **Run again**
+starts a fresh exchange and increments the run number. **Reset** clears the
+trace and returns to Ready without starting the actors. No topology, model,
+or tools are involved.
+
+![Completed Ping/Pong run with a PONG reply at Host and all four messages in the trace](./ping-pong-exchange.png)
+
+Read the [two-actor walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#pingpong-behaviors-only)
+for the code, or [Your first actor](/getting-started/your-first-actor) for an
+introduction to handlers.
 
 ### 2. Retail Analyst
 
-Run `pnpm examples:analyst`. Compare the host-calculated sales spike with the
-model's advisory hypotheses. The application owns the reads and arithmetic;
-the model never establishes causation. The
-[analyst README](https://github.com/0xjcf/actor-web/blob/HEAD/examples/retail-analyst/README.md)
+Select **Retail Analyst** in the gallery or follow **Next** from Ping/Pong.
+Choose **Run analysis** to see the host calculate the largest day-over-day
+increase for fixture product `P005`: 114 to 342 units (+200%) on January 12,
+2024. The timeline animates the observed stages, not the execution. It selects
+each new stage automatically until you click a stage to inspect it.
+
+- **Prepare facts:** the application reads the fixtures and does the arithmetic.
+- **Request advice:** `createAgent({ spec, provider, … })` and `agent.start()`
+  run one bounded Actor-Web session. Expand **Inspect the actual model input**
+  to see the system instructions and the evidence passed to the provider.
+- **Receive candidate:** inspect the upstream HTTP status in live mode, when
+  the provider sent one. A successful response is not approval.
+- **Validate output:** `handle.validateOutput()` checks the reply's shape and
+  citations. **Reveal advice** turns blue only after this check passes;
+  it still does not prove why sales increased.
+
+**Scripted (offline)** is the default. To make one real local inference call,
+start your loopback OpenAI-compatible server, set `ACTOR_WEB_LOCAL_BASE_URL`
+and `ACTOR_WEB_LOCAL_MODEL` for `pnpm examples`, then select **Live local
+model**. If the provider requires a key (for example, authenticated oMLX), set
+`ACTOR_WEB_LOCAL_API_KEY` in the repository root's `.env.local` and restart
+`pnpm examples`. The gallery server sends the key only to the loopback
+provider; the browser never receives it. This mode never falls back to a
+cloud or scripted response. Facts remain visible if the provider fails or the
+candidate is rejected. Static builds support scripted mode only.
+
+![Completed scripted run with the Request advice API inspector, host calculation, and blue Reveal advice button](./retail-analyst-result.png)
+
+The terminal equivalents are `pnpm examples:analyst` and `pnpm examples:analyst:local`.
+The [analyst README](https://github.com/0xjcf/actor-web/blob/HEAD/examples/retail-analyst/README.md)
 also compares this single-call design with a tool-directed baseline.
 
 ## Bounded agent workflows
 
 ### 3. Portable Specialist
 
-Run `pnpm --filter @actor-web/example-portable-specialist demo`. Follow one
-source review from assignment to granted read to typed citation. The
-[review tests](https://github.com/0xjcf/actor-web/blob/HEAD/examples/portable-specialist/review.test.ts)
-show an ungranted tool and an out-of-scope path rejected before either executes.
-A citation must match text returned by `read_source` in that run, not merely text
-present in the assigned inventory.
+Select **Portable Specialist** in the gallery or follow **Next** from Retail
+Analyst. Choose **Read, then cite** and run the review. Select a recorded stage
+to inspect `createAgent()` and `agent.start()`, the proposed call, the handler's
+return, and the actual tool message sent back to the provider. Expect two
+provider calls, one tool dispatch, and an accepted citation.
+
+Try **Unassigned path** and **Ungranted tool** to see two different refusals
+before dispatch. Then try **Quote without reading**: the exact same quote
+passes the schema, but `handle.validateOutput()` rejects it because no read in
+this run returned it. The assigned inventory is not evidence of a read.
+
+![Portable Specialist showing three passed validation checks, one tool dispatch, and the accepted source citation](./portable-specialist-review.png)
+
+The browser lesson is scripted and uses only in-memory fixture data. The
+terminal equivalent of the happy path is
+`pnpm --filter @actor-web/example-portable-specialist demo`. See the
+[specialist README](https://github.com/0xjcf/actor-web/blob/HEAD/examples/portable-specialist/README.md)
+for the expected results of each case.
 
 ### 4. Gated Chain
 

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Portable Specialist · Actor-Web</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="./lesson.css" />
+  </head>
+  <body>
+    <main class="example-shell">
+      <a href="../">← All examples</a>
+      <header class="example-header">
+        <p class="example-kicker">Actor-Web · Bounded agent workflows · Lesson 3</p>
+        <h1>Portable Specialist</h1>
+        <p class="example-copy">
+          <a href="../retail-analyst/">Retail Analyst</a> could only use facts the host supplied.
+          This reviewer gets one tool, <code>read_source</code>, for one assigned file.
+          A valid citation must come from a read in that same run.
+        </p>
+      </header>
+
+      <section class="panel stack specialist-controls" aria-labelledby="review-heading">
+        <h2 id="review-heading">Source review</h2>
+        <fieldset id="review-case" disabled>
+          <legend>Choose a scripted case</legend>
+          <div class="specialist-cases">
+            <label>
+              <input type="radio" name="review-case" value="grounded" checked />
+              <span><strong>Read, then cite</strong><small>Use the assigned source.</small></span>
+            </label>
+            <label>
+              <input type="radio" name="review-case" value="wrong-path" />
+              <span><strong>Unassigned path</strong><small>Ask to read a different file.</small></span>
+            </label>
+            <label>
+              <input type="radio" name="review-case" value="ungranted" />
+              <span><strong>Ungranted tool</strong><small>Ask to list the files.</small></span>
+            </label>
+            <label>
+              <input type="radio" name="review-case" value="unread" />
+              <span><strong>Quote without reading</strong><small>Submit an exact quote directly.</small></span>
+            </label>
+          </div>
+        </fieldset>
+        <div class="toolbar">
+          <button id="run-review" type="button" disabled>Run review</button>
+          <button id="skip-review-playback" type="button" class="secondary" hidden>Skip playback</button>
+        </div>
+        <p class="panel-copy">
+          Runs in this tab with a scripted provider and an in-memory fixture. The timeline replays
+          what happened; the animation is not runtime latency.
+        </p>
+        <p id="review-status" role="status">Ready to run.</p>
+        <noscript>This lesson needs JavaScript to run the review in your browser.</noscript>
+      </section>
+
+      <section class="panel stack specialist-timeline" aria-labelledby="timeline-heading">
+        <h2 id="timeline-heading">Inspect the run</h2>
+        <p id="review-empty" class="panel-copy">Run a case to see the decisions Actor-Web recorded.</p>
+        <div id="review-timeline" class="specialist-trace" hidden>
+          <ol id="review-steps" aria-label="Observed stages"></ol>
+          <div class="specialist-inspector" aria-labelledby="review-step-title">
+            <h3 id="review-step-title"></h3>
+            <p id="review-step-description" class="panel-copy"></p>
+            <p class="specialist-caption">Relevant code (abridged)</p>
+            <pre id="review-step-api" class="code-note"></pre>
+            <p class="specialist-caption">Observed in this run</p>
+            <pre id="review-step-observation" class="code-note"></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="review-result" class="panel specialist-result" aria-labelledby="result-heading" hidden>
+        <h2 id="result-heading">Review verdict</h2>
+        <p id="review-verdict"></p>
+        <p id="review-counts" class="muted"></p>
+        <div id="review-citation" hidden>
+          <code id="review-citation-path"></code>
+          <pre id="review-citation-excerpt" class="code-note"></pre>
+        </div>
+      </section>
+
+      <p class="example-copy">
+        <a href="https://github.com/0xjcf/actor-web/blob/HEAD/examples/portable-specialist/README.md">
+          Read the walkthrough and terminal options
+        </a>
+      </p>
+    </main>
+    <script type="module" src="./lesson.ts"></script>
+  </body>
+</html>

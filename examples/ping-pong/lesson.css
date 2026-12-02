@@ -1,0 +1,96 @@
+.ping-pong-lesson h2 {
+  margin: 0;
+}
+
+.ping-pong-actors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ping-pong-actor {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  margin-inline: 4px;
+  padding: 10px 4px;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  background: #1e293b;
+  text-align: center;
+}
+
+.ping-pong-actor span {
+  color: #cbd5e1;
+  font-size: 0.85rem;
+}
+
+.ping-pong-actor[data-route="sender"] {
+  border-color: #93c5fd;
+}
+
+.ping-pong-actor[data-route="recipient"] {
+  border-color: #86efac;
+  background: #143329;
+}
+
+.ping-pong-lane {
+  position: relative;
+  height: 42px;
+}
+
+.ping-pong-lane::before {
+  position: absolute;
+  inset: 50% 16.6667% auto;
+  border-top: 1px dashed #64748b;
+  content: "";
+}
+
+.ping-pong-token {
+  position: absolute;
+  top: 50%;
+  left: var(--message-to);
+  padding: 4px 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #93c5fd;
+  color: #0f172a;
+  font-weight: 700;
+  animation: ping-pong-travel 680ms ease-in-out both;
+}
+
+@keyframes ping-pong-travel {
+  from {
+    left: var(--message-from);
+  }
+  to {
+    left: var(--message-to);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ping-pong-token {
+    animation: none;
+  }
+}
+
+.ping-pong-status {
+  min-height: 1.4em;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ping-pong-trace {
+  margin: 0;
+  padding-inline-start: 30px;
+}
+
+.ping-pong-trace [aria-current="step"] {
+  border-color: #93c5fd;
+}
+
+.ping-pong-operation {
+  display: block;
+  margin-top: 4px;
+  color: #cbd5e1;
+  overflow-wrap: anywhere;
+}

@@ -70,6 +70,7 @@ export default defineConfig({
           { text: 'Headless agent runtime', link: '/guides/agent-runtime' },
           { text: 'Using XState machines', link: '/guides/xstate-transitions' },
           { text: 'Coordinating actors', link: '/guides/coordinating-actors' },
+          { text: 'Artifact readiness with Lattice', link: '/guides/lattice-readiness' },
           { text: 'Multi-process deployment', link: '/guides/multi-process-deployment' },
           { text: 'Testing actors', link: '/guides/testing-actors' },
         ],

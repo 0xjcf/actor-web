@@ -5,6 +5,9 @@
 Proposed design contract for the Actor-Web lattice artifact store and dependency
 activation surface.
 
+For current usage, recipient routing, and a tested publish/acknowledge example,
+see [Artifact readiness with Lattice](site/guides/lattice-readiness.md).
+
 This document is the canonical path for the current execution:
 `docs/actor-web-lattice-contract-design.md`. Older planning text that named
 `docs/actor-web-lattice-design.md` should be read as referring to this file.

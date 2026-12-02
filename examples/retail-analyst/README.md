@@ -13,6 +13,26 @@ console.log(analysis.advisory); // Model hypotheses, not established causes.
 
 ## Run
 
+For the interactive lesson, run `pnpm examples` from the workspace root and
+open **Retail Analyst** in the gallery. **Run analysis** animates the observed
+host, provider, and validation stages. Select **Request advice** to see the
+Actor-Web API and the actual evidence passed to the provider. **Reveal advice**
+shows only validated output. The default is scripted. Select **Live local
+model** to use the loopback configuration below through the gallery server;
+the browser sends no prompt or endpoint and never calls a cloud model. If
+oMLX or another local server requires authentication, set
+`ACTOR_WEB_LOCAL_API_KEY` to its key in the repository root's `.env.local`
+and restart `pnpm examples`. Do not prefix the key with `VITE_`. Only the
+gallery server uses it, in the upstream Bearer header.
+
+The **Receive candidate** stage shows the upstream HTTP status when one was
+received. The live gallery allows 75 seconds for one provider call. For
+Inkling 2, it asks for at most one short hypothesis, caps generation at
+1,280 tokens, and requests no reasoning or tool calls. The provider can
+still spend tokens reasoning; only final advice that passes the same host
+validation is shown. On timeout or rejection, host facts remain visible.
+Static builds are scripted-only.
+
 <!-- Build, demo, local, live, and evaluation scripts from package.json; CLI flags from demo.ts and evaluate.ts. -->
 
 From the Actor-Web root, install the workspace and build the public packages:
@@ -137,6 +157,8 @@ Compare the date, quantities, percentage, tool sequence, model calls, tokens, an
 - `baseline-analyst.ts`, `baseline-scripted-provider.ts`, and `baseline-analyst.test.ts`: preserved v4 implementation, offline provider, and regression suite.
 - `sales-analysis.ts`: pure maximum-increase calculation and explicit edge-case outcomes.
 - `demo.ts` and `demo.test.ts`: Node provider selection (scripted, local, or hosted), baseline/candidate selection, and console output plus CLI regression coverage.
+- `lesson-run.ts`, `lesson-live.ts`, and `lesson-host.ts`: shared lesson event projection, the live Actor-Web provider adapter, and the loopback gallery route.
+- `lesson.ts`: animated timeline, stage inspection, and reveal controls for the browser.
 - `scripted-provider.ts`: deterministic advisory response for offline protocol verification, not model-quality evidence.
 - `evaluate.ts`: bounded paired comparison CLI and result capture.
 - `evaluation.ts` and `evaluation.test.ts`: fixed-fixture oracle, mechanical indicators, and declared qualitative rubric.

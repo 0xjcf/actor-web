@@ -129,7 +129,8 @@ The [Mesh Pong planner](./examples/mesh-pong/README.md#recommended-local-benchma
 and `pnpm examples:analyst:local`, `examples:gated-chain:local`,
 `examples:policy-retrieval:local`, and `examples:investigation:local` use the
 same local generation defaults. Offline demos, explicit hosted `:live` commands,
-and embedding models are separate. Configure OpenCode independently if you use it.
+and embedding models are separate. The repository's `opencode.jsonc` pins the
+same served ID and URL; update it separately for a custom installation.
 
 The Vite-only `POST /__sdlc/review` route accepts same-origin loopback JSON. It
 has no credentials, redirects, tools, retries, or remote fallback. Each

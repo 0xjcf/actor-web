@@ -21,61 +21,53 @@ npm install @actor-web/runtime @actor-web/lattice
 | `wireLatticeRuntime(runtime, options?)` | Register dependencies, subscribe activation events, and schedule timeout checks |
 | `collectLatticeActors(topology)` | Inspect lattice actors declared in a topology |
 | `collectLatticeRegistrations(topology)` | Derive dependency registrations from topology metadata |
-| `collectLatticeSubscriptions(topology)` | Derive event subscriptions from lattice dependencies |
+| `collectLatticeSubscriptions(topology)` | Inspect logical lattice-to-consumer delivery edges |
 | `createLatticeActor(...)` | Build a lattice actor behavior directly |
 | `createEventStoreLatticeJournal(...)` | Event-store-backed journal seam for replay |
 
-## Usage
+## When to use it
+
+Use a direct `send` or `ask` to assign work to a known actor, and ordinary
+subscriptions to announce a live event. Use Lattice when work becomes ready
+because a set of versioned facts exists, independently of publication order.
+
+## Example: review readiness
+
+Builder needs a build receipt; Reviewer needs the receipt **and** a test proof
+for the same ticket revision. In the topology these are two `dependsOn` actors.
+Here is Reviewer's rule:
 
 ```ts
-import { dependsOn, lattice, wireLatticeRuntime } from '@actor-web/lattice';
-import { defineBehavior, startRuntime } from '@actor-web/runtime';
-import { defineTopology, node } from '@actor-web/runtime/topology';
-
-const plannerBehavior = defineBehavior<{ type: 'DEPENDENCY_SATISFIED' }>()
-  .withContext({ activated: false })
-  .onMessage(({ message }) => {
-    if (message.type === 'DEPENDENCY_SATISFIED') {
-      return { context: { activated: true } };
-    }
-    return undefined;
-  });
-
-const topology = defineTopology({
-  nodes: { local: node('local') },
-  actors: {
-    workspace: lattice({ id: 'workflow-lattice', node: 'local' }),
-    planner: dependsOn({
-      id: 'planner',
-      node: 'local',
-      behavior: plannerBehavior,
-      dependencies: [
-        {
-          id: 'planner-observes-task-brief',
-          lattice: 'workspace',
-          requires: [{ type: 'task.brief', key: 'task-1' }],
-        },
-      ],
-    }),
-  },
-});
-
-const runtime = await startRuntime(topology);
-const wiring = await wireLatticeRuntime(runtime);
+const reviewRule = {
+  lattice: 'evidence',
+  requires: [
+    { type: 'build.receipt', key: 'T-42:r7' },
+    { type: 'test.proof', key: 'T-42:r7' },
+  ],
+};
 ```
 
-`dependencies[].lattice` is the topology key for the lattice actor. Artifact
-`key` is a separate durable coordinate, typically a task, workflow, session, or
-workspace identifier. Do not derive an artifact key from the lattice actor key.
+`evidence` is the topology key of the lattice actor, **not** the artifact key.
+Start the topology, `await wireLatticeRuntime(runtime)`, then send
+`PUBLISH_ARTIFACT` to `runtime.actors.evidence`. The first receipt activates
+Builder only. Once both facts match, Reviewer receives its own activation.
+Stop the wiring before stopping the runtime to remove its routes and timer.
+
+See the [guide](https://0xjcf.github.io/actor-web/guides/lattice-readiness) or
+run the [two-consumer example](examples/readiness.test.ts) with `pnpm test:lattice`
+in the repository.
 
 ## Semantics
 
 - Artifact publications are facts.
-- Dependency registration is idempotent by dependency id.
+- An equivalent registration under the same ID preserves activation history;
+  changing the rule under that ID replaces it and evaluates existing facts.
 - `mode: 'once'` activates on the first matching artifact set.
 - `mode: 'everyVersion'` activates for each new matching artifact version.
-- Activation timeouts re-emit activation facts through package-owned protocol
-  messages; they do not change the runtime's at-most-once transport semantics.
+- Wired consumers receive only their own activations and timeout notifications.
+  Unacknowledged work can be redelivered with the same `activationId`. Deduplicate
+  side effects by that ID and explicitly send `ACK_ACTIVATION` after acceptance;
+  a handler reply is not an ACK. Transport is still at-most-once per attempt.
 - Replay rebuilds lattice state from journaled facts. Replay does not re-run
   external side effects.
 
