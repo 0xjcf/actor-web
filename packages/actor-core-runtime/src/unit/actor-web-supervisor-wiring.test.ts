@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { startRuntime } from '../actor-web-client.js';
 import { resolveOwnedActorWebSupervisorGroups } from '../actor-web-node-runtime.js';
 import { serveNode } from '../serve-actor-web-node.js';
 import { startNode } from '../start-actor-web-node.js';
@@ -159,6 +160,45 @@ describe('resolveOwnedActorWebSupervisorGroups', () => {
       expect(() => resolveOwnedActorWebSupervisorGroups(topology, 'server')).toThrow(
         /Supervisor "volatile" \(.*\) includes parameterized actor "dynamic"/
       );
+    }
+  });
+});
+
+describe('startRuntime supervisor wiring', () => {
+  it('restarts a healthy sibling and publishes the group event to a public observer', async () => {
+    const topology = buildTopology('one-for-all');
+    const runtime = await startRuntime(topology);
+    try {
+      const server = runtime.nodes.server;
+      if (!server) throw new Error('Expected the supervisor owner to be started');
+      const observer = vi.fn();
+      const unsubscribe = server.system.subscribeToSystemEvents(observer);
+      try {
+        await runtime.actors.beta.send({ type: 'INC' });
+        expect(await runtime.actors.beta.ask({ type: 'GET' })).toBe(1);
+        await runtime.actors.alpha.send({ type: 'BOOM' });
+
+        await vi.waitFor(
+          () => {
+            expect(observer).toHaveBeenCalledWith(
+              expect.objectContaining({
+                type: 'actorRestarted',
+                eventType: 'actorRestarted',
+                data: expect.objectContaining({
+                  address: topology.actors.beta.address,
+                  supervisor: 'pair',
+                }),
+              })
+            );
+          },
+          { timeout: 3000 }
+        );
+        expect(await runtime.actors.beta.ask({ type: 'GET' })).toBe(0);
+      } finally {
+        unsubscribe();
+      }
+    } finally {
+      await runtime.stop();
     }
   });
 });

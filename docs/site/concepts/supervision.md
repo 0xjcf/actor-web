@@ -27,8 +27,8 @@ supervisor({ node: 'local', strategy: 'one-for-one', children: ['pipeline', 'com
 ```
 
 `serveNode` and `startNode` register and enforce the supervisor groups their
-node owns. The in-process `startRuntime` host does not register supervisor
-groups; per-actor policies still apply there.
+node owns. The in-process `startRuntime` host uses `startNode` for each
+selected node, so it enforces the same groups and per-actor policies.
 
 ### How a group restart works
 
@@ -40,8 +40,8 @@ When a child's policy resolves to `restart` inside a `one-for-all` or
 - One exponential-backoff wait applies per group restart, scaled by the
   failing child's restart history.
 - Each stopped member emits a single `actorStopped` event with reason
-  `supervisor-group-restart`; each respawn emits `actorRestarted` carrying the
-  supervisor key.
+  `supervisor-group-restart`; each respawn emits `actorRestarted` with the
+  supervisor key in `data.supervisor`.
 - Member mailboxes are destroyed: in-flight messages are dropped (delivery is
   at-most-once) and asks still queued in a destroyed mailbox fail by ask
   timeout. Auto-publishing subscriptions and snapshot listeners survive the
@@ -108,6 +108,23 @@ Four strategies are supported:
 Actors with no policy restart under the system-wide defaults: **3 restarts
 within 30 seconds**. `maxRestarts`/`withinMs` override those defaults per
 actor — the example above deliberately widens the window to 60 seconds.
+
+## Observe lifecycle events
+
+Subscribe on the node whose lifecycle you want to observe. Events are local to
+that system, not a cluster-wide stream or a history replay. The callback
+receives `{ type, eventType, timestamp, data }`, where `type` and `eventType`
+are the lifecycle name. Actor events carry the actor address in `data.address`.
+
+```ts
+const unsubscribe = system.subscribeToSystemEvents((event) => {
+  if (event.type === 'actorEscalated') {
+    console.error('Actor escalation', event.data);
+  }
+});
+
+// Call unsubscribe() when the observer is no longer needed.
+```
 
 ## What survives a restart
 

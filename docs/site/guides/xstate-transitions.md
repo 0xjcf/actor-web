@@ -57,5 +57,7 @@ on XState. Both approaches use `onTransition`.
 
 ## Test it
 
-Use [`@actor-web/testing`](/api/testing) to assert a machine has no unreachable
-states and to report transition coverage.
+Use [`@actor-web/testing`](/api/testing) to check structural reachability for
+explicit `on` transitions. Its coverage report counts reachable states, not
+transitions exercised by your tests. Drive a real XState actor to verify
+guards, eventless `always` transitions, timers, and invocation results.

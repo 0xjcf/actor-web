@@ -121,8 +121,9 @@ import {
   type RuntimeSnapshotProjection,
 } from './runtime-transport-protocol.js';
 import { StatelessActor } from './stateless-actor.js';
+import { safeDispatchListener } from './transport/transport-channel.js';
 import type { ActorSnapshot, JsonValue, Message } from './types.js';
-import { createActorAddress, generateCorrelationId, parse } from './utils/factories.js';
+import { createActorAddress, parse } from './utils/factories.js';
 
 function cloneMessageContext(context: MessageContext): MessageContext {
   return {
@@ -170,6 +171,8 @@ interface SystemEventMessage extends ActorMessage {
   systemTimestamp: number;
   systemData: unknown;
 }
+
+type SystemEventListener = (event: { type: string; [key: string]: unknown }) => void;
 
 interface ActorFailedMessage extends ActorMessage {
   type: 'ACTOR_FAILED';
@@ -642,11 +645,7 @@ export class ActorSystemImpl implements ActorSystem {
     (event: { type: 'node-up' | 'node-down' | 'leader-changed'; node: string }) => void
   >();
 
-  // System event callbacks for subscribeToSystemEvents
-  private systemEventCallbacks = new Map<
-    string,
-    (event: { type: string; [key: string]: unknown }) => void
-  >();
+  private readonly systemEventObservers = new Set<{ listener: SystemEventListener }>();
 
   // Dead letter queue
   private deadLetterQueue: DeadLetterQueue;
@@ -774,7 +773,9 @@ export class ActorSystemImpl implements ActorSystem {
 
     log.debug('Spawning system event actor');
     // Spawn system event actor (updated to use defineBehavior)
-    const systemEventBehavior = createSystemEventActor();
+    const systemEventBehavior = createSystemEventActor(100, (event) =>
+      this.notifySystemEventObservers(event)
+    );
     const systemEventActor = await this.spawn(systemEventBehavior, {
       id: 'system-event-actor',
     });
@@ -864,6 +865,7 @@ export class ActorSystemImpl implements ActorSystem {
 
     // ✅ PURE ACTOR MODEL: Use XState timeout manager for shutdown timeout
     const shutdownTimeout = this.config.shutdownTimeout ?? 30000;
+    const shutdownDeadline = Date.now() + shutdownTimeout;
 
     try {
       await Promise.race([
@@ -878,15 +880,24 @@ export class ActorSystemImpl implements ActorSystem {
       log.error('Error during shutdown', { error });
     }
 
-    // Emit the final event while the system event actor is still alive, then
-    // stop it last — after this point no actor remains to emit about.
-    await this.emitSystemEvent({ eventType: 'stopped', timestamp: Date.now() });
+    // A queued send could be dropped when we retire its mailbox. With observers
+    // present, wait for the final turn to run within the remaining shutdown budget.
+    const acknowledgmentTimeout =
+      this.systemEventObservers.size > 0
+        ? Math.max(1, Math.min(this.getDefaultAskTimeout(), shutdownDeadline - Date.now()))
+        : undefined;
+    await this.emitSystemEvent(
+      { eventType: 'stopped', timestamp: Date.now() },
+      acknowledgmentTimeout
+    ).catch((error) => log.warn('Failed to deliver terminal system event', { error }));
     if (systemEventPath) {
       const systemEventActor = await this.lookup(systemEventPath);
       if (systemEventActor) {
         await this.stopActor(systemEventActor);
       }
     }
+    this.systemEventActorAddress = undefined;
+    this.systemEventObservers.clear();
 
     // Stop the system timeout manager
     this.systemTimeoutManager.destroy();
@@ -1415,7 +1426,10 @@ export class ActorSystemImpl implements ActorSystem {
   /**
    * Emit a system event to all subscribers
    */
-  private async emitSystemEvent(event: SystemEventPayload): Promise<void> {
+  private async emitSystemEvent(
+    event: SystemEventPayload,
+    acknowledgmentTimeout?: number
+  ): Promise<void> {
     if (!this.systemEventActorAddress) {
       log.debug('Skipping system event emission before system event actor initialization', {
         eventType: event.eventType,
@@ -1445,79 +1459,37 @@ export class ActorSystemImpl implements ActorSystem {
       _version: '1.0.0',
     };
 
-    await this.enqueueLifecycleNotification(this.systemEventActorAddress, message);
+    if (acknowledgmentTimeout === undefined) {
+      await this.enqueueLifecycleNotification(this.systemEventActorAddress, message);
+    } else {
+      await this.askLocalActor(this.systemEventActorAddress, message, acknowledgmentTimeout);
+    }
   }
 
   /**
    * Subscribe to system events
    */
-  subscribeToSystemEvents(
-    listener: (event: { type: string; [key: string]: unknown }) => void
-  ): () => void {
-    // In pure actor model, we should create an actor to receive events
-    // For now, we'll directly subscribe to the system event actor
+  subscribeToSystemEvents(listener: SystemEventListener): () => void {
     if (!this.systemEventActorAddress) {
       log.warn('System event actor not initialized');
       return () => {};
     }
 
-    log.debug(
-      '🔍 SUBSCRIBE TO SYSTEM EVENTS: systemEventActorAddress:',
-      this.systemEventActorAddress
-    );
-
-    // Create a unique callback path for this listener
-    const callbackPath = `actor://${this.config.nodeAddress}/callback/${generateCorrelationId()}`;
-
-    // Store the callback in a map so we can invoke it when we receive notifications
-    if (!this.systemEventCallbacks) {
-      this.systemEventCallbacks = new Map<
-        string,
-        (event: { type: string; [key: string]: unknown }) => void
-      >();
-    }
-    this.systemEventCallbacks.set(callbackPath, listener);
-
-    // Send SUBSCRIBE_TO_SYSTEM_EVENTS message to the system event actor
-    const subscribeMessage = {
-      type: 'SUBSCRIBE_TO_SYSTEM_EVENTS',
-      subscriberPath: callbackPath,
-      // Don't filter events - we want all system events
-    };
-
-    log.debug('🔍 SUBSCRIBE TO SYSTEM EVENTS: Sending subscription message', {
-      subscriberPath: callbackPath,
-      systemEventActor: this.systemEventActorAddress,
-    });
-
-    // Send the subscription message
-    this.enqueueMessage(this.systemEventActorAddress, subscribeMessage).catch((err) => {
-      log.error('Failed to subscribe to system events', { error: err });
-    });
-
-    log.debug('🔍 SUBSCRIBE TO SYSTEM EVENTS: Subscription registered synchronously', {
-      callbackPath,
-    });
-
-    // Return unsubscribe function
+    const observer = { listener };
+    this.systemEventObservers.add(observer);
     return () => {
-      // Send unsubscribe message if system event actor is still available
-      if (this.systemEventActorAddress) {
-        const unsubscribeMessage = {
-          type: 'UNSUBSCRIBE_FROM_SYSTEM_EVENTS',
-          subscriberPath: callbackPath,
-        };
-
-        this.enqueueMessage(this.systemEventActorAddress, unsubscribeMessage).catch((err) => {
-          log.error('Failed to unsubscribe from system events', { error: err });
-        });
-      }
-
-      // Remove callback
-      if (this.systemEventCallbacks) {
-        this.systemEventCallbacks.delete(callbackPath);
-      }
+      this.systemEventObservers.delete(observer);
     };
+  }
+
+  private notifySystemEventObservers(event: SystemEventPayload): void {
+    for (const observer of Array.from(this.systemEventObservers)) {
+      // An earlier callback may have unsubscribed this observer during delivery.
+      if (!this.systemEventObservers.has(observer)) continue;
+      safeDispatchListener(observer.listener, { ...event, type: event.eventType }, (error) => {
+        log.error('System event observer failed', { eventType: event.eventType, error });
+      });
+    }
   }
 
   /**
@@ -1798,59 +1770,6 @@ export class ActorSystemImpl implements ActorSystem {
 
     // Update context for the processed message
     this.messageContexts.set(processedMessage, context);
-
-    // Check if this is a callback path (for system event subscriptions)
-    if (address.includes('/callback/')) {
-      log.debug('🔍 ENQUEUE MESSAGE DEBUG: Callback path detected', {
-        callbackPath: address,
-        messageType: processedMessage.type,
-      });
-
-      // Handle callback-based delivery
-      if (processedMessage.type === 'SYSTEM_EVENT_NOTIFICATION' && this.systemEventCallbacks) {
-        const callback = this.systemEventCallbacks.get(address);
-        if (callback) {
-          log.debug('🔍 ENQUEUE MESSAGE DEBUG: Invoking callback', {
-            callbackPath: address,
-            eventType:
-              'eventType' in processedMessage ? processedMessage.eventType : processedMessage.type,
-          });
-
-          const eventData: {
-            type: string;
-            eventType?: string;
-            timestamp: number;
-            [key: string]: unknown;
-          } = {
-            type:
-              'eventType' in processedMessage
-                ? String(processedMessage.eventType)
-                : processedMessage.type,
-            eventType:
-              'eventType' in processedMessage
-                ? String(processedMessage.eventType)
-                : processedMessage.type,
-            timestamp:
-              'timestamp' in processedMessage
-                ? Number(processedMessage.timestamp)
-                : processedMessage._timestamp || Date.now(),
-          };
-
-          if ('data' in processedMessage && processedMessage.data !== undefined) {
-            eventData.data = processedMessage.data;
-          }
-
-          // Invoke callback
-          callback(eventData);
-          return; // Message delivered via callback
-        }
-      }
-
-      // Callback not found - add to dead letter queue
-      log.warn('Callback not found for path', { path: address });
-      this.deadLetterQueue.add(processedMessage, address, 'Callback not found', 1);
-      return;
-    }
 
     // A `local`-node address (e.g. the guardian sentinel actor://local/guardian)
     // is node-private: it denotes "the local node" wherever it is evaluated, so it
@@ -5283,7 +5202,7 @@ export class ActorSystemImpl implements ActorSystem {
   }
 
   /**
-   * Flush all pending messages until system is idle
+   * Drain local mailbox queues; not a barrier for work already in progress.
    */
   async flush(options?: { timeout?: number; maxRounds?: number }): Promise<void> {
     const timeout = options?.timeout ?? 5000;

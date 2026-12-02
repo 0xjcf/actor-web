@@ -596,24 +596,17 @@ export interface ActorSystem {
   isTestMode(): boolean;
 
   /**
-   * Flush all pending messages in all mailboxes until system is idle
-   * Useful for test synchronization when not using test mode
+   * Drain queued messages from local mailboxes.
    *
    * Processes messages round-robin across all actors to maintain fairness.
-   * Includes safeguards against infinite loops from self-sending actors.
+   * This is not an idle barrier: it does not wait for already-running turns
+   * with empty mailboxes, timers, or work on remote nodes.
    *
    * @param options Configuration for flush operation
-   * @param options.timeout Maximum time to wait for idle state (default: 5000ms)
+   * @param options.timeout Time budget checked between rounds (default: 5000ms)
    * @param options.maxRounds Maximum processing rounds to prevent infinite loops (default: 1000)
-   * @returns Promise that resolves when all messages are processed
+   * @returns Promise that resolves when no local mailbox has queued messages
    * @throws Error if timeout is exceeded or max rounds is reached
-   *
-   * @example
-   * ```typescript
-   * await counter.send({ type: 'INCREMENT' });
-   * await system.flush(); // Wait for all messages to be processed
-   * const events = await collector.ask({ type: 'GET_EVENTS' });
-   * ```
    */
   flush(options?: { timeout?: number; maxRounds?: number }): Promise<void>;
 
@@ -686,8 +679,8 @@ export interface ActorSystem {
   onShutdown(handler: () => Promise<void>): void;
 
   /**
-   * Subscribe to system lifecycle events
-   * @param listener - Function to call when system events occur
+   * Observe live lifecycle events processed by this actor system (no history replay).
+   * @param listener - Receives the lifecycle type, timestamp, and event-specific data
    * @returns Unsubscribe function to stop receiving events
    */
   subscribeToSystemEvents(listener: (event: Message) => void): () => void;
@@ -844,9 +837,8 @@ export interface ActorSupervisor {
  *
  * This is the ingress boundary, and it must admit exactly what the minter mints:
  * anything `Address.from` would reject (e.g. an id embedding the reserved
- * `/callback/` discriminator segment) must NOT be admitted here either, or
- * `enqueueMessage`'s `.includes('/callback/')` fast path would misroute it. So
- * ingress routes through the factory rather than hand-casting the brand. The one
+ * `/callback/` discriminator segment) must NOT be admitted here either. Ingress
+ * routes through the factory rather than hand-casting the brand. The one
  * deliberate exception is the guardian's own well-known sentinel
  * `actor://local/guardian`, which the minter reserves but which must still
  * round-trip losslessly off the wire (and only on the local node).

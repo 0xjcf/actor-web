@@ -3,9 +3,8 @@
 Testing utilities for [Actor-Web](../actor-core-runtime) applications.
 
 Actor-Web behaviors can be driven by XState machines (`defineBehavior().withMachine(...)`).
-This package helps you test those machines structurally — finding unreachable
-states and reporting transition coverage — so a state can't silently become dead
-code.
+This package estimates state reachability. It does not measure which
+transitions your tests execute.
 
 ## Install
 
@@ -17,25 +16,28 @@ pnpm add -D @actor-web/testing
 
 ### `analyzeStateMachine(machine): StateAnalysisResult`
 
-Statically analyze a machine and return how many states it defines, how many are
-reachable, and which (if any) are unreachable.
+Follows explicit `on` targets from the initial state. It does not run guards or
+follow `always`, `after`, or invoked actor completion transitions, so results
+can differ from the states a running XState actor reaches.
 
 ```ts
 import { analyzeStateMachine } from '@actor-web/testing';
 
 const result = analyzeStateMachine(compareMachine);
-// result.totalStates, result.reachableStates, result.unreachableStates
+// result.unreachableStates, result.reachablePaths, result.simplePaths
 ```
 
 ### `analyzeStateMachineWithGraph(machine): Promise<StateAnalysisResult>`
 
-A deeper, graph-based analysis (via `@xstate/graph`) that explores transitions to
-compute reachability more precisely. Async.
+Explores XState graph snapshots when `@xstate/graph` is installed; falls back
+to the static analyzer if the module is unavailable or traversal fails.
+Transient states traversed by `always` can be absent from the settled
+snapshots. Use runtime tests for eventless transitions and guards.
 
 ### `assertNoUnreachableStates(machine, machineName?): void`
 
-Test assertion — throws if the machine has any unreachable states. Drop it into a
-unit test to guard a machine against dead states:
+Throws when the static analyzer reports unreachable states. Use it where the
+static traversal models the machine adequately:
 
 ```ts
 import { assertNoUnreachableStates } from '@actor-web/testing';
@@ -47,8 +49,8 @@ it('has no unreachable states', () => {
 
 ### `generateCoverageReport(machine, machineName?): string`
 
-Return a human-readable coverage report (reachable / total states, percentage,
-and the unreachable list) for logging or snapshotting.
+Returns a human-readable static reachability report (reachable / total states
+and the unreachable list). The percentage is not runtime transition coverage.
 
 ### `StateAnalysisResult`
 
@@ -57,7 +59,11 @@ interface StateAnalysisResult {
   totalStates: number;
   reachableStates: number;
   unreachableStates: string[];
-  // ...
+  reachablePaths: Record<string, unknown>;
+  simplePaths: Array<{
+    state: string;
+    steps: Array<{ state: string; event: Record<string, unknown> }>;
+  }>;
 }
 ```
 

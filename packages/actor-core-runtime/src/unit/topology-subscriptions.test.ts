@@ -38,6 +38,17 @@ function createCollector() {
     .build();
 }
 
+function crossNodeTopology() {
+  return defineTopology({
+    nodes: { publisher: node('publisher-node'), subscriber: node('subscriber-node') },
+    actors: {
+      emitter: actor({ id: 'emitter', node: 'publisher', behavior: createEmitter }),
+      collector: actor({ id: 'collector', node: 'subscriber', behavior: createCollector }),
+    },
+    subscriptions: [{ from: 'emitter', to: 'collector', events: ['PONG'] }],
+  });
+}
+
 describe('topology declarative subscriptions', () => {
   it('wires a declared subscription on start so a publisher emit reaches the subscriber', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -91,6 +102,37 @@ describe('topology declarative subscriptions', () => {
       await runtime.stop();
     }
   });
+
+  it('delivers each emitted event once when startRuntime starts both endpoint nodes', async () => {
+    const runtime = await startRuntime(crossNodeTopology());
+    try {
+      const collector = runtime.nodes.subscriber?.actors.collector.get();
+      if (!collector) throw new Error('Expected the collector on the subscriber node');
+
+      await runtime.actors.emitter.send({ type: 'PING' });
+      await runtime.nodes.publisher?.system.flush();
+      await runtime.nodes.subscriber?.system.flush();
+      await vi.waitFor(() =>
+        expect(collector.getSnapshot().context.pongs.length).toBeGreaterThan(0)
+      );
+
+      expect(collector.getSnapshot().context.pongs).toEqual([1]);
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  it.each(['publisher', 'subscriber'] as const)(
+    'starts just the %s node without requiring the other endpoint',
+    async (selected) => {
+      const runtime = await startRuntime(crossNodeTopology(), { nodes: [selected] });
+      try {
+        expect(Object.keys(runtime.nodes)).toEqual([selected]);
+      } finally {
+        await runtime.stop();
+      }
+    }
+  );
 
   it('constrains subscription from/to/events at compile time', () => {
     const actors = {

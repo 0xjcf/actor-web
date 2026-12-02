@@ -15,7 +15,11 @@ import { startRuntime } from '@actor-web/runtime';
 const runtime = await startRuntime(topology, { tools });
 ```
 
-Runs the topology (or a selected subset of nodes) in-process.
+Runs the topology (or the subset selected by `opts.nodes`) in-process. Each
+started node wires its own subscriptions and supervisor groups. A cross-node
+subscription only forwards events while its endpoints are running and connected;
+selecting just one endpoint does not start the other one.
+
 Returns a started runtime with:
 
 | Member | Purpose |

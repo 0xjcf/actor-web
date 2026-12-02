@@ -514,37 +514,6 @@ export async function startRuntime<TTopology extends Topology<TopologyInput>>(
     return actorRef;
   };
 
-  // Wire topology-declared subscriptions: deliver each publisher's emitted events
-  // to its declared subscriber(s). Re-established from the topology on every start
-  // (durable across restart) and torn down in stop().
-  const subscriptionTeardowns: Array<() => Promise<void> | void> = [];
-  const hostNodeFor = (key: keyof TTopology['actors'] & string) => {
-    for (const startedNode of startedNodes.values()) {
-      const handle = startedNode.actors[key];
-      if (handle && 'get' in handle && handle.get()) {
-        return startedNode;
-      }
-    }
-    throw new Error(`Actor-Web local runtime did not start actor "${key}".`);
-  };
-  for (const subscription of topology.subscriptions) {
-    const fromKey = subscription.from as keyof TTopology['actors'] & string;
-    const publisher = requireActor(fromKey);
-    const publisherSystem = hostNodeFor(fromKey).system;
-    const subscriberKeys =
-      typeof subscription.to === 'string' ? [subscription.to] : subscription.to;
-    for (const toKey of subscriberKeys) {
-      const subscriber = requireActor(toKey as keyof TTopology['actors'] & string);
-      const teardown = await publisherSystem.subscribe(publisher, {
-        subscriber,
-        ...(subscription.events && subscription.events.length > 0
-          ? { events: [...subscription.events] }
-          : {}),
-      });
-      subscriptionTeardowns.push(teardown);
-    }
-  }
-
   const createActorSource = <TKey extends keyof TTopology['actors'] & string>(actorKey: TKey) => {
     type TActor = TTopology['actors'][TKey];
     const sourceApi: LocalSourceFactories<TActor> = {
@@ -675,11 +644,6 @@ export async function startRuntime<TTopology extends Topology<TopologyInput>>(
     >,
     actors: actorSources,
     async stop(): Promise<void> {
-      for (const teardown of subscriptionTeardowns.reverse()) {
-        await teardown();
-      }
-      subscriptionTeardowns.length = 0;
-
       for (const source of Array.from(openedSources)) {
         source.close();
       }

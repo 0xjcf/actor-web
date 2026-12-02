@@ -33,19 +33,11 @@ interface SystemEventActorState {
       path: string;
       actorRef?: unknown; // Store the actual ActorRef reference if available
       eventTypes?: string[];
-      isCallback?: boolean; // True if this is a callback-based subscriber
     }
   >;
   eventHistory: SystemEventPayload[];
   maxHistorySize: number;
 }
-
-// External state for system event actor (not part of actor context)
-const systemEventState: SystemEventActorState = {
-  subscribers: new Map(),
-  eventHistory: [],
-  maxHistorySize: 100,
-};
 
 /**
  * System event payload - must be JSON-serializable
@@ -151,12 +143,14 @@ export type SystemEventActorMessage =
  * - System monitoring and logging
  */
 export function createSystemEventActor(
-  maxHistorySize = 100
+  maxHistorySize = 100,
+  notifyObservers?: (event: SystemEventPayload) => void
 ): ActorBehavior<SystemEventActorMessage, unknown> {
-  // Clear subscribers when creating a new system event actor (for test isolation)
-  systemEventState.subscribers.clear();
-  systemEventState.eventHistory = [];
-  systemEventState.maxHistorySize = maxHistorySize;
+  const systemEventState: SystemEventActorState = {
+    subscribers: new Map(),
+    eventHistory: [],
+    maxHistorySize,
+  };
 
   return internalBehavior<SystemEventActorMessage>({
     async onMessage({ message, actor }) {
@@ -402,7 +396,10 @@ export function createSystemEventActor(
             systemEventState.eventHistory.shift();
           }
 
-          // ✅ PURE ACTOR MODEL: Send events directly to subscribers
+          // Public observers receive the event during this turn, including when
+          // the sender used fire-and-forget and there is no ask to reply to.
+          notifyObservers?.(event);
+
           const hasSubscribers = systemEventState.subscribers.size > 0;
 
           log.debug('Processing EMIT_SYSTEM_EVENT', {
@@ -456,8 +453,7 @@ export function createSystemEventActor(
             notificationCount: notifications.length,
           });
 
-          // Return send instructions as reply for ask pattern
-          // The OTP message processor will handle these as emit instructions
+          // Keep the notification plan as the reply for internal ask callers.
           return { reply: notifications };
         }
 

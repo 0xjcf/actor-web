@@ -29,18 +29,18 @@ await runtime.stop();
 ## Assert emitted events
 
 Observe the actor's read model to test the events it publishes. Subscribe
-before sending the command, then release the subscription when the test ends:
+before sending the command and wait for the event itself, then release the
+subscription when the test ends:
 
 ```ts
-const events: unknown[] = [];
-const unsubscribe = readModel.subscribeEvent(
-  (event) => events.push(event),
-  { types: ['COUNT_CHANGED'] },
-);
+let unsubscribe = () => {};
+const changed = new Promise<unknown>((resolve) => {
+  unsubscribe = readModel.subscribeEvent(resolve, { types: ['COUNT_CHANGED'] });
+});
 
 try {
-  await counter.ask({ type: 'INCREMENT' });
-  expect(events).toMatchObject([{ type: 'COUNT_CHANGED' }]);
+  await counter.send({ type: 'INCREMENT' });
+  expect(await changed).toMatchObject({ type: 'COUNT_CHANGED' });
 } finally {
   unsubscribe();
 }
@@ -50,14 +50,18 @@ try {
 
 - Prefer `ask` over `send` when the assertion depends on a reply. The reply
   doesn't wait for other actors to handle events emitted by the command.
-- Use the system's `flush()` to drain mailboxes when coordinating several actors.
+- `system.flush()` drains local mailbox queues. It is not a system-idle barrier:
+  it can return while an already-dequeued async handler is still running, and
+  it does not wait for timers or work on remote nodes. When an assertion
+  depends on another actor finishing, wait for that actor's reply or observe
+  the expected outcome.
 - Keep time and randomness in tools, so tests inject fixed values instead of
   fighting real clocks.
 
 ## Analyze the machine
 
-For machine-based actors, guard the state machine itself with
-[`@actor-web/testing`](/api/testing):
+For machines driven by explicit `on` transitions, add a static reachability
+check with [`@actor-web/testing`](/api/testing):
 
 ```ts
 import { assertNoUnreachableStates } from '@actor-web/testing';
@@ -66,6 +70,9 @@ it('compare machine has no dead states', () => {
   assertNoUnreachableStates(compareMachine, 'compare');
 });
 ```
+
+This is a structural check, not runtime coverage. Test the actual XState actor
+for eventless transitions, guards, timers, and invoked work.
 
 ## See also
 

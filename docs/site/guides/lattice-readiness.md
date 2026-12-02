@@ -19,6 +19,11 @@ key of the lattice actor; `T-42:r7` is the artifact key shared by both matchers.
 Use an explicit key for each ticket and revision: matching by type alone does
 not guarantee that the facts came from the same run.
 
+This example uses the checkout's targeted routing. Published
+`@actor-web/lattice@0.2.2` wires consumers by event type instead, so check
+`actorKey` before acting **or acknowledging**. Keep `activationId`
+deduplication after upgrading; retries are intentional.
+
 <<< ../../../packages/actor-lattice/examples/readiness.test.ts#rules
 
 ## Start, publish, and acknowledge
@@ -41,8 +46,8 @@ default scheduler run. Run this example in the repository with `pnpm test:lattic
 
 ## What delivery guarantees
 
-- **Target.** Lattice wiring delivers `DEPENDENCY_SATISFIED` and
-  `ACTIVATION_TIMED_OUT` only to the actor named by that activation's `actorKey`.
+- **Target.** With targeted routing, Lattice wiring delivers `DEPENDENCY_SATISFIED`
+  and `ACTIVATION_TIMED_OUT` only to the actor named by that activation's `actorKey`.
   If two rules match the same publication, each gets its own activation.
   This does not change ordinary pub/sub: a separately subscribed event observer
   still sees the events it requested. Do not also subscribe a dependency actor
@@ -60,8 +65,3 @@ default scheduler run. Run this example in the repository with `pnpm test:lattic
 - **Restarts.** By default the store is in memory. To recover after process loss,
   supply a journal backed by durable storage. Replay rebuilds Lattice state,
   not a consumer's external side effects or deduplication records.
-
-**Upgrading from 0.2.2:** its wiring broadcasts activation events to dependency
-consumers by event type. Until using a build with targeted routing, check
-`actorKey` before doing work **or acknowledging**. Retain `activationId`
-deduplication after upgrading; retries are intentional.

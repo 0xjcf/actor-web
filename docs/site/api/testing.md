@@ -5,8 +5,8 @@ description: State-machine analysis helpers for machine-based actors.
 
 # `@actor-web/testing`
 
-Structural test helpers for the XState machines that drive machine-based actors —
-catch unreachable states and report transition coverage.
+Structural reachability helpers for the XState machines that drive
+machine-based actors. They do not measure which transitions your tests execute.
 
 ```bash
 pnpm add -D @actor-web/testing
@@ -18,7 +18,10 @@ pnpm add -D @actor-web/testing
 analyzeStateMachine(machine: AnyStateMachine): StateAnalysisResult
 ```
 
-Static analysis: total states, reachable states, and the unreachable ones.
+Counts states and follows explicit `on` targets from the initial state.
+It does not execute guards or follow eventless `always`, delayed `after`,
+or invoked actor completion transitions. It can miss reachable states or
+count targets that no guard would allow at runtime.
 
 ## `analyzeStateMachineWithGraph(machine)`
 
@@ -26,7 +29,10 @@ Static analysis: total states, reachable states, and the unreachable ones.
 analyzeStateMachineWithGraph(machine: AnyStateMachine): Promise<StateAnalysisResult>
 ```
 
-Graph-based analysis (via `@xstate/graph`) for more precise reachability. Async.
+Explores XState graph snapshots when `@xstate/graph` is installed; falls back
+to static analysis if the graph module is unavailable or graph traversal
+fails. A transient state crossed by `always` may not appear in the settled
+snapshots the graph reports. Verify those transitions at runtime.
 
 ## `assertNoUnreachableStates(machine, machineName?)`
 
@@ -34,7 +40,8 @@ Graph-based analysis (via `@xstate/graph`) for more precise reachability. Async.
 assertNoUnreachableStates(machine: AnyStateMachine, machineName?: string): void
 ```
 
-Throws if the machine has unreachable states — a one-line guard in a unit test.
+Throws when the static analyzer reports unreachable states. Use it where the
+static traversal models the machine adequately.
 
 ## `generateCoverageReport(machine, machineName?)`
 
@@ -42,7 +49,8 @@ Throws if the machine has unreachable states — a one-line guard in a unit test
 generateCoverageReport(machine: AnyStateMachine, machineName?: string): string
 ```
 
-Returns a human-readable reachability/coverage report.
+Returns a human-readable static reachability report. The percentage is
+reachable states divided by total states, not runtime transition coverage.
 
 ## `StateAnalysisResult`
 
@@ -51,6 +59,11 @@ interface StateAnalysisResult {
   totalStates: number;
   reachableStates: number;
   unreachableStates: string[];
+  reachablePaths: Record<string, unknown>;
+  simplePaths: Array<{
+    state: string;
+    steps: Array<{ state: string; event: Record<string, unknown> }>;
+  }>;
 }
 ```
 

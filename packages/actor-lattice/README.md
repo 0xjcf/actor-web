@@ -12,6 +12,11 @@ events. Actors do not need direct references to each other.
 npm install @actor-web/runtime @actor-web/lattice
 ```
 
+**Version note:** Published `@actor-web/lattice@0.2.2` wires consumers by
+event type, not by target. If the install resolves to `0.2.2`, check the
+event's `actorKey` before acting or sending `ACK_ACTIVATION`. The repository
+checkout routes both activations and timeout notifications by `actorKey`.
+
 ## Public API
 
 | Export | Use for |
@@ -32,6 +37,9 @@ subscriptions to announce a live event. Use Lattice when work becomes ready
 because a set of versioned facts exists, independently of publication order.
 
 ## Example: review readiness
+
+This example describes the checkout's targeted delivery. On `0.2.2`,
+non-target consumers may see the same event and must ignore it without ACKing.
 
 Builder needs a build receipt; Reviewer needs the receipt **and** a test proof
 for the same ticket revision. In the topology these are two `dependsOn` actors.
@@ -64,7 +72,8 @@ in the repository.
   changing the rule under that ID replaces it and evaluates existing facts.
 - `mode: 'once'` activates on the first matching artifact set.
 - `mode: 'everyVersion'` activates for each new matching artifact version.
-- Wired consumers receive only their own activations and timeout notifications.
+- With targeted routing, wired consumers receive only their own activations
+  and timeout notifications.
   Unacknowledged work can be redelivered with the same `activationId`. Deduplicate
   side effects by that ID and explicitly send `ACK_ACTIVATION` after acceptance;
   a handler reply is not an ACK. Transport is still at-most-once per attempt.

@@ -297,9 +297,9 @@ function requireSubscriptionActorDescriptor<TTopology extends Topology<TopologyI
  * - both actors owned by this node: wired through system.subscribe
  * - neither actor owned by this node: skipped — the owning node wires the pair
  *   when it starts
- * - pair spans this node and another: fail loudly, because cross-node
- *   subscription delivery is not supported and silently dropping declared
- *   choreography hides workflow wiring from operators
+ * - pair spans nodes: the subscriber's node sends and replays the subscription
+ *   intent when connected; the publisher's node forwards matching events.
+ *   Cross-node edges require a configured transport.
  *
  * Returns teardown functions the host must run on stop (and on failed start)
  * so start/stop wiring stays paired.
