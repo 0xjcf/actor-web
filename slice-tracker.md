@@ -32,7 +32,7 @@ at the management handoff. K02 covers the actual Lead's kickoff.
 
 | ID | Scope | Owner | Prerequisites |
 | --- | --- | --- | --- |
-| `K01-HOST-01` | [XState host repair candidate](#k01-host-01-candidate-handoff); still blocks scripted kickoff | **Actor-Web** | Fresh Independent Test and separate Review of `2e1ef0b3` |
+| `K01-HOST-01` | [XState host repair candidate](#k01-host-01-candidate-handoff); still blocks scripted kickoff | **Actor-Web** | Fresh Independent Test, then separate Review of `260469e8` |
 | `IGN-K01` | Scripted Lead kickoff through one Plan admission | agent-starter | `IGN-Q01`, qualified isolated host entry for `K01-HOST-01`, exact human confirmation and one supplied workspace, configured team and eligible ticket |
 | `IGN-A01` | Scripted specialist adapter group | agent-starter | `IGN-K01` and the same one-team fixture. Members are `IGN-S01`–`IGN-S04`. |
 | `IGN-S01` | Scripted Tech Lead in Plan | agent-starter | `IGN-K01` and four distinct named specialist fixtures in the same team |
@@ -113,9 +113,11 @@ at the management handoff. K02 covers the actual Lead's kickoff.
 
   The first synchronous action repair (`6c9d3841`) passed Independent Test but
   failed Review: reentrant sends duplicated transitions, and a retired actor
-  could overwrite its replacement's snapshot. The [replacement candidate](#k01-host-01-candidate-handoff)
-  has passed builder checks only. Neither the old Test verdict nor its mutation
-  exclusions apply to the new subject.
+  could overwrite its replacement's snapshot. Later fixes addressed terminal
+  fault readback and nested normalization. The last frozen tree (`077e36e9`)
+  passed Test but failed Review on cross-realm error identity and delivery
+  after actor replacement. The [current candidate](#k01-host-01-candidate-handoff)
+  has builder checks only; no previous verdict or mutation exclusion transfers.
 
   After upstream qualification, **agent-starter** owns the separately
   authorized repack, repin and independent qualification of the exact K01
@@ -143,32 +145,99 @@ for their respective source, interfaces and evidence.
 
 ## K01-HOST-01 candidate handoff
 
-**Subject:** `2e1ef0b30ea5e3f13e92869eb05d08394f51331f` (tree
-`a5de290ccc8be6bfbdcbcef7aeed540185362956`, parent `d762b44c`).
-Qualify this commit, not the documentation commit or a moving branch head.
-The only production change is in `packages/actor-core-runtime/src/machine-actor.ts`.
+**Independent Test: pending. Separate Review: pending.** Both qualify repair
+commit `260469e8fb27a25b73defc1d73439379bcb913ff`, tree
+`a52980c742613f2d97d1cae81c37d36cbb5f8ba5`, parent `080759fc`.
+Do not test the documentation commit, a branch tip, or an existing `dist`.
+The [public fault contract](docs/site/guides/xstate-transitions.md#synchronous-action-faults)
+and the cumulative lifecycle criteria below apply.
 
-### Builder reproduction
+### Independent Test: setup and replay
 
-Use a clean checkout of the subject and its frozen lockfile (builder: Node
-22.23.3, pnpm 10.15.1, XState 5.30.0). From the repository root:
+Use a fresh tester and a detached worktree of the full repair SHA. Record the
+commit/tree and clean tracked/index state before and after. Use Node 22.23.3,
+pnpm 10.15.1 and locked XState 5.30.0. Run with a credential-free environment
+and network denied; allow only loopback for audited fixture suites that need
+it. From the detached worktree root, stop on any failed check:
 
 ```sh
-pnpm --filter @actor-web/runtime exec vitest run src/unit/machine-action-failure.test.ts
-pnpm --filter @actor-web/runtime test
+(
+set -eu
+test "$(git rev-parse HEAD)" = 260469e8fb27a25b73defc1d73439379bcb913ff
+test "$(git rev-parse 'HEAD^{tree}')" = a52980c742613f2d97d1cae81c37d36cbb5f8ba5
+printf '%s  pnpm-lock.yaml\n' a0c860cdcc816ad214d67be570bf86f2c4e6cf313d5c95ac95b944bc300c2068 | shasum -a 256 -c -
+pnpm install --offline --frozen-lockfile --ignore-scripts
 pnpm --filter @actor-web/runtime build
+pnpm --filter @actor-web/runtime exec vitest run src/unit/machine-action-failure.test.ts
 pnpm --filter @actor-web/runtime typecheck
 pnpm typecheck
 pnpm architecture:check
+pnpm exec biome check $(git diff-tree --no-commit-id --name-only -r HEAD)
+pnpm test
+)
 ```
 
-The builder observed six failing regression cases before the repair. On the
-candidate, all 21 focused tests passed; the runtime suite passed 895 tests
-with 37 skipped. Contract compilation, both typechecks, architecture checks,
-scoped Biome, and all 21 package export targets passed. These are reproduction
-results, not an independent verdict.
+`pnpm test` includes `pnpm --filter @actor-web/runtime test` (contract
+compilation and Vitest). Report actual passes, skipped tests and skipped files.
+Verify all 21 export targets, CJS/ESM loading, and strict driver and consumer
+compilation (NodeNext CJS/ESM and bundler ESM, `skipLibCheck: false`).
 
-### Independent acceptance
+For the original red/green comparison, use the read-only evidence supplied
+alongside the main checkout, not the detached worktree. Set `R` to the
+**absolute** `.actor-web/qualification/k01-normalize-ef06fe7b85d9/review-retry`
+directory. It is not in Git; the scripts also need its sibling `test-worktree`
+with its pinned XState installation. If the inputs are unavailable, report
+that limitation rather than substituting a result. `R/subject.cjs` is the
+bundle built from **failed** tree `077e36e941f61be0e9eb337d5c08f872cf819e97`.
+First replay with that bundle: only foreign identity in the wrapper and both
+mailboxes, and the `replace` emitter case, should fail their product assertions.
+Retain the positive controls; a load failure or timeout is not a reproduction.
+Then pass the **fresh candidate bundle** explicitly:
+
+```sh
+(
+  set -eu
+  B="$(pwd -P)/packages/actor-core-runtime/dist/index.cjs"
+  cd "$R"
+  shasum -a 256 -c <<'SUMS'
+d6cf46b6d189b06ba3022b64445a422ec810592a85e2abec0b194405a8169dea  error-identity.cjs
+31627b671182364933faa05eca4ff493e37b79eddaf1daef4c80db75300add83  emitter-generation.cjs
+215f1f61f97c949ee22b13c2defd91a43ffa576953017842b024588034cc48b7  subject.cjs
+SUMS
+  export NODE_ENV=production
+  for mode in native wrapper production-mailbox explicit-test; do
+    for realm in same-realm other-realm; do
+      node --unhandled-rejections=strict error-identity.cjs "$mode" "$realm" "$B"
+    done
+  done
+  for variant in control replace; do
+    node --unhandled-rejections=strict emitter-generation.cjs "$variant" "$B"
+  done
+)
+```
+
+**Builder baseline only:** five focused failures before the repair; 32/32
+focused tests and 10/10 original witness cases green afterward. The workspace
+reported 1,547 passes including 906 runtime passes (37 explicitly skipped,
+18 skipped runtime files). The builder's `dist/index.cjs` SHA-256 was
+`28cda189ce5fc07e525928e7b2dc70f97781c012cf5ceed679ca2ebf7a27ec95`.
+Record the digest of the bundle actually used; these results are not Test evidence.
+
+### Independent Test: acceptance and evidence
+
+- **R1 — identity.** Throw an ordinary foreign `RangeError` from `node:vm`.
+  Independently establish its brand (not local `instanceof Error`). The raw
+  observer, wrapper throw/snapshot and both local ask modes must retain the
+  original object. In each mailbox mode assert one action, one cleanup, and
+  exactly one `supervision-stop` with `error: "input out of range"` (not just
+  the reason). Exercise same-realm, non-Error, opaque proxy, lookalike, and
+  portable/no-intrinsic controls; distinguish simulated fallback from a real browser.
+- **R2 — callback acquisition.** Arm an `emit` getter that stops and starts the
+  wrapper while obtaining the sink. Expect `(generation, state)` exactly
+  `(1, ready), (2, ready), (2, advanced)`; the event generation equals the
+  owner at every delivery. The replacement is ready before its own `GO` and
+  advances once. Check the no-replacement control, logger and domain-event
+  getters, lookup counts, callback receiver and positive delivery.
 
 - **Projection and lifecycle.** Compare public behavior with `3242a207`
   (before the first repair) and `6c9d3841` (failed Review). A send from the
@@ -188,11 +257,36 @@ results, not an independent verdict.
   a retired startup mailbox. Check native startup, timer, invocation and raw
   faults, external observers with and without `error`, and a later send to an
   already errored actor.
-- **Evidence and verdict.** Run fresh public-API behavioral, sensitivity,
-  bounded property and scoped mutation checks. Keep receipts under a new
-  candidate-specific evidence root; do not alter
-  `.actor-web/qualification/k01-host-6c9d3841/`. Its 46 kills and one equivalent
-  were assessed on different code. A separate reviewer must inspect this
-  subject and its new Test evidence. Until both pass, `IGN-K01` stays blocked;
-  even then, agent-starter owns the separate repack, repin and installed-consumer
-  qualification. This handoff does not move a Board ticket.
+- **Terminal readback.** Exercise nested sends during normalization, subsequent
+  sends to the faulted actor, and replacement during inspection. Nested sends
+  must not re-inspect the cause, replay actions, or overwrite the replacement.
+- **Sensitivity.** Write independent public-API oracles. Run bounded generated
+  sequences in both modes with recorded seed, bounds, shrink and replay. Scope
+  fresh mutations to the cumulative repair, including error classification,
+  local ask/supervision and callback ownership. Record stock and instrumented
+  controls, selector hits and observable differences. A crash in the harness,
+  timeout or missing marker is not a kill; account for every survivor individually.
+
+Write new logs and `test/disposition.json` under a fresh run directory in
+`.actor-web/qualification/k01-host-260469e8/` in the main checkout. Record
+tester/run identity, commit/tree, dependency and bundle digests, commands,
+exit codes, counts, skips, failed or unrun gates and a SHA-256 manifest.
+Do not edit the candidate or reuse an earlier evidence directory. A failing
+assertion or missing required proof goes back to the builder, not to Review.
+
+### Separate Review: decision and boundary
+
+Only after a fresh Test **PASS**, a reviewer distinct from both builder and
+tester verifies the same commit/tree and the sealed Test manifest. Trace error
+classification through the wrapper, rejection, interceptor and supervision
+paths; inspect generation checks across callback lookup, argument construction
+and invocation. Independently replay R1/R2 with their controls and challenge
+the oracles, skip accounting, native reporting and every proposed equivalent.
+The four equivalents on `077e36e9` are not exclusions on this subject.
+
+Write `review/disposition.json` and a separate manifest in that run directory.
+Name the reviewer, subject, Test disposition digest, reproductions, findings,
+limitations and verdict. Neither role repairs code during qualification.
+`IGN-K01` stays blocked: even two upstream passes do not qualify the historical
+`0.2.1` pin or authorize release, repack/repin, installed-consumer qualification,
+downstream Build or a Board move. Those remain separate agent-starter work.
