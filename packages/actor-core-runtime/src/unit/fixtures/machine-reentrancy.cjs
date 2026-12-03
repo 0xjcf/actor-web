@@ -2,6 +2,11 @@
 const assert = require('node:assert/strict');
 const { createMachine, emit } = require('xstate');
 const [bundle, scenario] = process.argv.slice(2);
+if (scenario === 'portable-error-brand') {
+  // Exercise engines without either intrinsic in this isolated child only.
+  Error.isError = undefined;
+  process.getBuiltinModule = undefined;
+}
 const { MachineActor } = require(bundle);
 const fault = new Error(`wrapper fault: ${scenario}`);
 const view = (wrapper) => {
@@ -42,6 +47,44 @@ function projection() {
   assert.equal(sends, 1);
   assert.equal(actions, raw ? 2 : 1);
   wrapper.stop();
+}
+
+function errorBrand() {
+  const foreign = require('node:vm').runInNewContext('new RangeError("foreign")');
+  for (const [thrown, preserve] of [
+    [foreign, true],
+    [new DOMException('aborted', 'AbortError'), true],
+    [Object.create(Error.prototype), false],
+    [Object.create(DOMException.prototype), false],
+    [{ [Symbol.toStringTag]: 'Error' }, false],
+  ]) {
+    const wrapper = new MachineActor(
+      'brand',
+      createMachine({
+        initial: 'ready',
+        states: {
+          ready: {
+            on: {
+              FAIL: {
+                actions() {
+                  throw thrown;
+                },
+              },
+            },
+          },
+        },
+      })
+    );
+    wrapper.start();
+    assert.throws(
+      () => wrapper.send({ type: 'FAIL' }),
+      (error) => {
+        assert.equal(wrapper.getSnapshot().error, error);
+        return preserve ? error === thrown : error instanceof Error && error.cause === thrown;
+      }
+    );
+    wrapper.stop();
+  }
 }
 
 function monitorNative(expected = fault) {
@@ -123,6 +166,62 @@ function lifecycle() {
   }
 }
 
+function replaceDuringCallbackLookup() {
+  const domain = scenario === 'replace-in-domain-getter';
+  const hook = scenario === 'replace-in-logger-getter' ? 'logger' : 'emit';
+  let armed = false;
+  let generation = 0;
+  let lookups = 0;
+  const received = [];
+  const deps = {
+    get [hook]() {
+      ++lookups;
+      if (armed) {
+        armed = false;
+        wrapper.stop();
+        wrapper.start();
+      }
+      return function receive(event, data) {
+        assert.equal(this, deps);
+        const owner = wrapper.getSnapshot().context.generation;
+        received.push([
+          event.value ?? data?.value ?? event.type,
+          event.context?.generation ?? owner,
+          owner,
+        ]);
+      };
+    },
+  };
+  const wrapper = new MachineActor(
+    'callback-lookup',
+    createMachine({
+      context: () => ({ generation: ++generation }),
+      initial: 'ready',
+      states: {
+        ready: {
+          on: { GO: { target: 'advanced', actions: domain ? emit({ type: 'changed' }) : [] } },
+        },
+        advanced: {},
+      },
+    }),
+    deps
+  );
+  wrapper.start();
+  armed = true;
+  wrapper.send({ type: 'GO' });
+  assert.deepEqual(view(wrapper), ['running', 'ready', 2]);
+  wrapper.send({ type: 'GO' });
+  assert.deepEqual(view(wrapper), ['running', 'advanced', 2]);
+  assert.deepEqual(received, [
+    ['ready', 1, 1],
+    ['ready', 2, 2],
+    ...(domain ? [['changed', 2, 2]] : []),
+    ['advanced', 2, 2],
+  ]);
+  assert.equal(lookups, received.length + 1, 'one lookup per delivery attempt');
+  wrapper.stop();
+}
+
 function startupReplacement() {
   let generation = 0;
   let original;
@@ -186,6 +285,121 @@ function startupReplacement() {
   assert.deepEqual(projected, [1, 2]);
   assert.deepEqual(logged, ['ready']);
   assert.deepEqual(view(wrapper), ['running', 'ready', 2]);
+  wrapper.stop();
+}
+
+function opaqueTerminal() {
+  const raw = scenario === 'raw-opaque-terminal' || scenario === 'normalize-native';
+  const nested = ['normalize-nested', 'normalize-replace', 'normalize-native'].includes(scenario);
+  const replace = scenario === 'normalize-replace';
+  let probes = 0;
+  let faultActions = 0;
+  let laterActions = 0;
+  const callbackSends = [];
+  const thrown = new Proxy(
+    {},
+    {
+      getPrototypeOf() {
+        if (++probes === 1 && nested) {
+          for (let i = 0; i < 2; ++i) {
+            const before = probes;
+            wrapper.send({ type: 'NEXT' });
+            callbackSends.push(probes - before);
+          }
+          if (replace) {
+            wrapper.stop();
+            wrapper.start();
+            wrapper.send({ type: 'NEXT' });
+          }
+        }
+        throw fault;
+      },
+    }
+  );
+  const wrapper = new MachineActor(
+    'opaque',
+    createMachine({
+      initial: 'ready',
+      states: {
+        ready: {
+          on: {
+            FAIL: {
+              actions() {
+                ++faultActions;
+                throw thrown;
+              },
+            },
+            NEXT: {
+              actions() {
+                ++laterActions;
+              },
+            },
+          },
+        },
+      },
+    })
+  );
+  wrapper.start();
+  const actor = wrapper.getXStateActor();
+  const reports = [];
+  actor.subscribe({
+    error(error) {
+      reports.push(error);
+      if (scenario === 'normalize-observer') {
+        const before = probes;
+        wrapper.send({ type: 'NEXT' });
+        callbackSends.push(probes - before);
+      }
+    },
+  });
+  let hosted;
+  if (raw) {
+    monitorNative(thrown);
+    actor.send({ type: 'FAIL' });
+  } else {
+    assert.throws(
+      () => wrapper.send({ type: 'FAIL' }),
+      (error) => {
+        hosted = error;
+        return error instanceof Error && Object.hasOwn(error, 'cause') && error.cause === thrown;
+      }
+    );
+    if (nested) assert.deepEqual(callbackSends, [0, 0], 'only the outer send inspects the fault');
+    if (scenario === 'normalize-observer') assert.deepEqual(callbackSends, [0]);
+    if (replace) {
+      assert.equal(probes, 1);
+      assert.equal(faultActions, 1);
+      assert.deepEqual(reports, [thrown]);
+      assert.notEqual(wrapper.getXStateActor(), actor);
+      assert.equal(wrapper.getSnapshot().status, 'running');
+      assert.equal(wrapper.getSnapshot().error, undefined);
+      assert.equal(laterActions, 1);
+      wrapper.send({ type: 'NEXT' });
+      assert.equal(laterActions, 2);
+      wrapper.stop();
+      return;
+    }
+    assert.equal(wrapper.getSnapshot().error, hosted);
+  }
+  const probesAfterFault = probes;
+  wrapper.send({ type: 'NEXT' });
+  wrapper.send({ type: 'NEXT' });
+  if (scenario === 'normalize-native') {
+    assert.deepEqual(callbackSends, [0, 0]);
+    assert.equal(probes, 1, 'raw terminal readback also inspects only once');
+  }
+  assert.equal(wrapper.getSnapshot().status, 'error');
+  assert.equal(wrapper.getSnapshot().error, hosted);
+  if (!raw) assert.equal(probes, probesAfterFault, 'must not inspect a hosted cause again');
+  assert.equal(faultActions, 1);
+  assert.equal(laterActions, 0);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0], thrown);
+  wrapper.stop();
+  wrapper.start();
+  wrapper.send({ type: 'NEXT' });
+  assert.equal(laterActions, 1);
+  assert.equal(wrapper.getSnapshot().error, undefined);
   wrapper.stop();
 }
 
@@ -344,7 +558,20 @@ function errorReporting() {
 if (['startup', 'raw', 'bounded'].includes(scenario)) projection();
 else if (['stop', 'replace', 'replace-error'].includes(scenario)) lifecycle();
 else if (['startup-replacement', 'retired-queued-error'].includes(scenario)) startupReplacement();
+else if (
+  [
+    'hosted-opaque-terminal',
+    'raw-opaque-terminal',
+    'normalize-nested',
+    'normalize-replace',
+    'normalize-native',
+    'normalize-observer',
+  ].includes(scenario)
+)
+  opaqueTerminal();
 else if (scenario === 'replace-during-readback') replaceDuringReadback();
 else if (scenario === 'replace-during-stop') replaceDuringStop();
+else if (scenario.startsWith('replace-in-')) replaceDuringCallbackLookup();
+else if (scenario.endsWith('error-brand')) errorBrand();
 else errorReporting();
 console.log(`verified:${scenario}`);

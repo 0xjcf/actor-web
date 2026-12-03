@@ -123,6 +123,7 @@ import {
 import { StatelessActor } from './stateless-actor.js';
 import { safeDispatchListener } from './transport/transport-channel.js';
 import type { ActorSnapshot, JsonValue, Message } from './types.js';
+import { asError } from './utils/as-error.js';
 import { createActorAddress, parse } from './utils/factories.js';
 
 function cloneMessageContext(context: MessageContext): MessageContext {
@@ -1903,7 +1904,7 @@ export class ActorSystemImpl implements ActorSystem {
                 log.error('Error processing message in test mode', {
                   actor: address,
                   messageType: message.type,
-                  error: error instanceof Error ? error.message : 'Unknown error',
+                  error: asError(error)?.message ?? 'Unknown error',
                 });
                 // Apply supervision strategy
                 await this.applySupervisionStrategy(address, incarnation, error);
@@ -2009,7 +2010,7 @@ export class ActorSystemImpl implements ActorSystem {
             actor: address,
             processId,
             messageType: message.type,
-            error: error instanceof Error ? error.message : 'Unknown error',
+            error: asError(error)?.message ?? 'Unknown error',
             processed,
           });
 
@@ -2852,19 +2853,19 @@ export class ActorSystemImpl implements ActorSystem {
     } catch (error) {
       if (!enteredHandler && discardIfStopped()) return;
 
+      const fault = asError(error);
       log.debug('🔍 PROCESS MESSAGE DEBUG: Error in processMessageWithContext', {
         actorPath: address,
         messageType: processedMessage.type,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        stack: error instanceof Error ? error.stack : undefined,
+        error: fault?.message ?? 'Unknown error',
+        stack: fault?.stack,
         hasCorrelationId: !!processedMessage._correlationId,
         correlationId: processedMessage._correlationId,
       });
 
       // If this is an ask pattern request (has correlation ID), reject the promise
       if (processedMessage._correlationId) {
-        const err =
-          error instanceof Error ? error : new Error('Unknown error in message processing');
+        const err = fault ?? new Error('Unknown error in message processing');
         this.correlationManager.handleError(processedMessage._correlationId, err);
       }
 
@@ -2884,11 +2885,11 @@ export class ActorSystemImpl implements ActorSystem {
       log.error('Error processing message', {
         actor: address,
         messageType: message.type,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: fault?.message ?? 'Unknown error',
       });
 
       // Execute onError interceptors
-      const errorObj = error instanceof Error ? error : new Error(String(error));
+      const errorObj = fault ?? new Error(String(error));
       await this.executeErrorInterceptors(errorObj, processedMessage, address, context, actorChain);
 
       throw error;
@@ -4465,7 +4466,7 @@ export class ActorSystemImpl implements ActorSystem {
       lastRestartTimeMs: this.actorLastRestartTime.get(address) || 0,
       nowMs: Date.now(),
     });
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = asError(error)?.message ?? String(error);
 
     log.warn('Actor failed, applying supervision decision', {
       path: address,
@@ -4519,7 +4520,7 @@ export class ActorSystemImpl implements ActorSystem {
         address,
         treeDecision.stopOrder,
         treeDecision.reason,
-        error
+        errorMessage
       );
       return;
     }
@@ -4861,12 +4862,10 @@ export class ActorSystemImpl implements ActorSystem {
     failedAddress: ActorAddress,
     stopOrder: readonly string[],
     reason: 'max-restarts-exceeded' | 'supervisor-escalated',
-    error: unknown
+    errorMessage: string
   ): Promise<void> {
     this.restartingGroups.add(group.key);
     try {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-
       log.error('Supervisor group giving up: stopping all children', {
         group: group.key,
         strategy: group.strategy,

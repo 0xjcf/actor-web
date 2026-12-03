@@ -23,6 +23,7 @@ import { OTPMessagePlanProcessor } from './otp-message-plan-processor.js';
 import type { ActorHandlerResult } from './otp-types.js';
 import { isActorHandlerResult } from './otp-types.js';
 import type { ask } from './request-reply.js';
+import { asError } from './utils/as-error.js';
 import { isMessagePlan } from './utils/validation.js';
 
 const log = Logger.namespace('PURE_BEHAVIOR_HANDLER');
@@ -221,7 +222,7 @@ export class PureActorBehaviorHandler {
     } catch (error) {
       // Follow FRAMEWORK-STANDARD: Let supervisor handle errors, don't catch
       log.error('Error in pure behavior message handler', {
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: asError(error)?.message ?? 'Unknown error',
         messageType,
         actorId: dependencies.actorId,
       });

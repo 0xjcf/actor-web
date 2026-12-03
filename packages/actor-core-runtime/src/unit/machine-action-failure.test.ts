@@ -15,6 +15,8 @@ const witness = `
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const { setTimeout: delay } = require('node:timers/promises');
+const { types } = require('node:util');
+const { runInNewContext } = require('node:vm');
 const [bundle, mode, scenario] = process.argv.slice(1);
 const { ask, createActorSystem, defineBehavior } = require(bundle);
 const { assign, emit, fromPromise, setup } = createRequire(process.cwd() + '/package.json')('xstate');
@@ -119,7 +121,7 @@ async function exerciseHosted(label, thrown, delivery) {
         await delay(0);
       }
       assert.equal(result.kind, 'rejected', 'provided-action ask must reject, not return stale success');
-      if (thrown instanceof Error) {
+      if (types.isNativeError(thrown)) {
         assert.equal(result.error, thrown, 'original Error identity');
       } else {
         assert(result.error instanceof Error);
@@ -139,7 +141,7 @@ async function exerciseHosted(label, thrown, delivery) {
       ? ['start', 'outer', 'queued:active', 'effect', 'cleanup']
       : ['start', 'effect', 'cleanup']);
     records.push({ address: target.address, stopped, ledger: [...ledger], actualLedger: ledger,
-      error: thrown instanceof Error ? thrown.message : normalizedMessage });
+      error: types.isNativeError(thrown) ? thrown.message : normalizedMessage });
   } finally {
     unsubEvents();
     unsubSnapshot();
@@ -221,6 +223,8 @@ async function main() {
     await ready(peer);
     assert.equal(await askType(peer, 'BEFORE'), 'BEFORE');
     await exerciseHosted('direct', fault, 'ask');
+    await exerciseHosted('other-realm', runInNewContext('new RangeError("input out of range")'), 'ask');
+    await exerciseHosted('error-shaped', { name: 'Error', message: 'not an error', [Symbol.toStringTag]: 'Error' }, 'ask');
     await exerciseHosted('reentrant', new Error('reentrant-provided-action-fault:' + mode), 'reentrant');
     await exerciseHosted('undefined', undefined, 'ask');
     await exerciseHosted('zero', 0, 'ask');
@@ -323,6 +327,8 @@ describe('MachineActor synchronous XState action faults', () => {
     'external-missing-error',
     'startup-queued-error',
     'raw-terminal-error',
+    'raw-opaque-terminal',
+    'normalize-native',
     'retired-queued-error',
     'replace-during-readback',
   ];
@@ -338,7 +344,16 @@ describe('MachineActor synchronous XState action faults', () => {
     'external-handled',
     'external-count',
     'nested-queued-error',
+    'hosted-opaque-terminal',
+    'normalize-nested',
+    'normalize-replace',
+    'normalize-observer',
     'replace-during-stop',
+    'replace-in-emit-getter',
+    'replace-in-logger-getter',
+    'replace-in-domain-getter',
+    'native-error-brand',
+    'portable-error-brand',
   ])('preserves public wrapper behavior: %s', (scenario) => {
     if (!bundleDir) throw new Error('Witness bundle was not built');
     const native = nativeExitScenarios.includes(scenario);

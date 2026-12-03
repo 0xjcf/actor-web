@@ -12,6 +12,7 @@ import { assign, createActor } from 'xstate';
 import type { ActorInstance } from './actor-instance.js';
 import type { ActorMessage } from './actor-system.js';
 import type { ActorSnapshot, ActorStatus, Message } from './types.js';
+import { asError } from './utils/as-error.js';
 
 /**
  * System dependencies that can be injected into XState actors
@@ -40,6 +41,7 @@ interface XStateSnapshot {
 interface MachineBinding<TMachine extends AnyStateMachine> {
   actor: Actor<TMachine>;
   nativeReporting: Subscription | undefined;
+  terminalReadbackClaimed?: boolean;
 }
 
 /**
@@ -84,6 +86,12 @@ export class MachineActor<
     hostedError?: Error
   ): boolean {
     if (this.binding !== binding) return false;
+    if ((state as XStateSnapshot).status === 'error' && hostedError === undefined) {
+      // A nested or later send cannot republish the owner's terminal snapshot.
+      // For a native fault, claim the first readback before it can run user code.
+      if (binding.terminalReadbackClaimed) return false;
+      binding.terminalReadbackClaimed = true;
+    }
     const snapshot = this.buildSnapshot(state, hostedError);
     // Serialization and error inspection can run user code.
     if (this.binding !== binding) return false;
@@ -96,23 +104,30 @@ export class MachineActor<
     state: SnapshotFrom<TMachine>
   ): void {
     if (!this.commitSnapshot(binding, state)) return;
-    const { value, context, status } = state as XStateSnapshot;
+    const deps = this.dependencies;
+    const emit = deps.emit;
+    if (this.binding !== binding) return;
+    if (emit) {
+      const { value, context } = state as XStateSnapshot;
+      const message = {
+        type: 'xstate.transition',
+        value,
+        context,
+        actorId: this.id,
+        _timestamp: Date.now(),
+        _version: '1.0.0',
+      } as ActorMessage;
+      if (this.binding !== binding) return;
+      Reflect.apply(emit, deps, [message]);
+    }
 
-    this.dependencies.emit?.({
-      type: 'xstate.transition',
-      value,
-      context,
-      actorId: this.id,
-      _timestamp: Date.now(),
-      _version: '1.0.0',
-    } as ActorMessage);
-
-    if (this.binding !== binding) return; // emit may have stopped or replaced the actor.
-    this.dependencies.logger?.('State transition', {
-      actorId: this.id,
-      value,
-      status,
-    });
+    if (this.binding !== binding) return;
+    const logDeps = this.dependencies; // emit may also have updated dependencies.
+    const logger = logDeps.logger;
+    if (!logger || this.binding !== binding) return;
+    const { value, status } = state as XStateSnapshot;
+    const data = { actorId: this.id, value, status };
+    if (this.binding === binding) Reflect.apply(logger, logDeps, ['State transition', data]);
   }
 
   /**
@@ -172,13 +187,11 @@ export class MachineActor<
     // so machine-authored domain events reach subscribers, UI subscribeEvent, and
     // the agent runtime — the same distribution path as ActorHandlerResult.emit.
     actor.on('*', (emitted: unknown) => {
-      if (
-        this.binding === binding &&
-        this.dependencies.emit &&
-        typeof emitted === 'object' &&
-        emitted !== null &&
-        'type' in emitted
-      ) {
+      if (this.binding !== binding) return;
+      const deps = this.dependencies;
+      const emit = deps.emit;
+      if (!emit || this.binding !== binding) return;
+      if (typeof emitted === 'object' && emitted !== null && 'type' in emitted) {
         // Stamp the actor-message envelope so the event is delivered with its
         // payload intact (the system preserves recognized ActorMessages as-is
         // rather than nesting them under eventPayload).
@@ -187,7 +200,7 @@ export class MachineActor<
           _version: '1.0.0',
           ...(emitted as Record<string, unknown>),
         } as ActorMessage;
-        if (this.binding === binding) this.dependencies.emit(message);
+        if (this.binding === binding) Reflect.apply(emit, deps, [message]);
       }
     });
 
@@ -212,6 +225,8 @@ export class MachineActor<
         ? binding.nativeReporting
         : undefined;
     if (reporting) {
+      // Reserve normalization before native observers or error inspection can re-enter.
+      binding.terminalReadbackClaimed = true;
       reporting.unsubscribe();
       binding.nativeReporting = undefined;
     }
@@ -221,6 +236,7 @@ export class MachineActor<
       // Even a retired mailbox can drain later if send only enqueued. Restore
       // its own reporting, never the replacement's and never a terminal actor's.
       if (reporting && (actor.getSnapshot() as XStateSnapshot).status === 'active') {
+        binding.terminalReadbackClaimed = false;
         binding.nativeReporting = actor.subscribe({});
       }
     }
@@ -228,7 +244,9 @@ export class MachineActor<
     const state = actor.getSnapshot();
     const native = state as XStateSnapshot;
     if (reporting && native.status === 'error') {
-      const error = normalizeHostedError(native.error);
+      const error =
+        asError(native.error) ??
+        new Error('XState action threw a non-Error value', { cause: native.error });
       this.commitSnapshot(binding, state, error);
       throw error; // The originating caller owns this fault even after replacement.
     }
@@ -350,7 +368,7 @@ export class MachineActor<
       value: snapshot.value ?? serializedValue ?? 'active',
       context: snapshot.context ?? serializedContext ?? {},
       status,
-      error: hostedError ?? (snapshot.error instanceof Error ? snapshot.error : undefined),
+      error: hostedError ?? asError(snapshot.error),
       matches: (state: string) => {
         return typeof snapshot.matches === 'function' ? snapshot.matches(state) : false;
       },
@@ -373,15 +391,6 @@ export class MachineActor<
       },
     };
   }
-}
-
-function normalizeHostedError(error: unknown): Error {
-  try {
-    if (error instanceof Error) return error;
-  } catch {
-    // A thrown proxy can reject the prototype check. Preserve it as the cause.
-  }
-  return new Error('XState action threw a non-Error value', { cause: error });
 }
 
 /**
