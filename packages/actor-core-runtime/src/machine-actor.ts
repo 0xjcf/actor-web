@@ -37,6 +37,11 @@ interface XStateSnapshot {
   nextEvents?: string[];
 }
 
+interface MachineBinding<TMachine extends AnyStateMachine> {
+  actor: Actor<TMachine>;
+  nativeReporting: Subscription | undefined;
+}
+
 /**
  * Wrapper around XState actors to provide ActorInstance compatibility.
  * This allows XState actors to be stored polymorphically with other actor types.
@@ -50,8 +55,7 @@ export class MachineActor<
 > implements ActorInstance
 {
   public readonly id: string;
-  private actor?: Actor<TMachine>;
-  private snapshotSubscription?: Subscription;
+  private binding?: MachineBinding<TMachine>;
   private snapshot: ActorSnapshot;
   private readonly machine: TMachine;
   private dependencies: TDeps;
@@ -74,8 +78,24 @@ export class MachineActor<
     };
   }
 
-  private projectTransition = (state: SnapshotFrom<TMachine>): void => {
-    this.snapshot = this.buildSnapshot(state);
+  private commitSnapshot(
+    binding: MachineBinding<TMachine>,
+    state: SnapshotFrom<TMachine>,
+    hostedError?: Error
+  ): boolean {
+    if (this.binding !== binding) return false;
+    const snapshot = this.buildSnapshot(state, hostedError);
+    // Serialization and error inspection can run user code.
+    if (this.binding !== binding) return false;
+    this.snapshot = snapshot;
+    return true;
+  }
+
+  private projectTransition(
+    binding: MachineBinding<TMachine>,
+    state: SnapshotFrom<TMachine>
+  ): void {
+    if (!this.commitSnapshot(binding, state)) return;
     const { value, context, status } = state as XStateSnapshot;
 
     this.dependencies.emit?.({
@@ -87,18 +107,19 @@ export class MachineActor<
       _version: '1.0.0',
     } as ActorMessage);
 
+    if (this.binding !== binding) return; // emit may have stopped or replaced the actor.
     this.dependencies.logger?.('State transition', {
       actorId: this.id,
       value,
       status,
     });
-  };
+  }
 
   /**
    * Start the XState actor
    */
   start(): void {
-    if (this.actor) {
+    if (this.binding) {
       return; // Already started
     }
 
@@ -127,7 +148,7 @@ export class MachineActor<
     });
 
     // Create the actor with dependencies in the input
-    this.actor = createActor(machineWithDeps, {
+    const actor = createActor(machineWithDeps, {
       id: this.id,
       input: {
         ...this.machine.config.context,
@@ -135,14 +156,24 @@ export class MachineActor<
       },
     }) as Actor<TMachine>;
 
-    // Subscribe to state changes
-    this.snapshotSubscription = this.actor.subscribe(this.projectTransition);
+    // XState 5.30 iterates a live observer set. Only the callback-free observer
+    // may be removed and reinserted during delivery; projection stays in place.
+    const binding: MachineBinding<TMachine> = { actor, nativeReporting: actor.subscribe({}) };
+    this.binding = binding;
+    actor.subscribe({
+      next: (state) => this.projectTransition(binding, state),
+      error() {
+        // The outer hosted send reads the stored fault. Outside that window
+        // nativeReporting's missing error callback preserves XState's own report.
+      },
+    });
 
     // Bridge XState v5 emitted events (emit(...) actions) into the actor system
     // so machine-authored domain events reach subscribers, UI subscribeEvent, and
     // the agent runtime — the same distribution path as ActorHandlerResult.emit.
-    this.actor.on('*', (emitted: unknown) => {
+    actor.on('*', (emitted: unknown) => {
       if (
+        this.binding === binding &&
         this.dependencies.emit &&
         typeof emitted === 'object' &&
         emitted !== null &&
@@ -151,63 +182,58 @@ export class MachineActor<
         // Stamp the actor-message envelope so the event is delivered with its
         // payload intact (the system preserves recognized ActorMessages as-is
         // rather than nesting them under eventPayload).
-        this.dependencies.emit({
+        const message = {
           _timestamp: Date.now(),
           _version: '1.0.0',
           ...(emitted as Record<string, unknown>),
-        } as ActorMessage);
+        } as ActorMessage;
+        if (this.binding === binding) this.dependencies.emit(message);
       }
     });
 
     // Start the actor
-    this.actor.start();
-    this.snapshot = this.buildSnapshot(this.actor.getSnapshot());
+    actor.start();
+    this.commitSnapshot(binding, actor.getSnapshot());
   }
 
   /**
    * Send an event to the actor
    */
   send<T extends { type: string }>(event: T): void {
-    const actor = this.actor;
-    if (!actor) {
+    const binding = this.binding;
+    if (!binding) {
       throw new Error(`Actor ${this.id} not started`);
     }
-
-    const projection = this.snapshotSubscription;
-    if (!projection || (actor.getSnapshot() as XStateSnapshot).status !== 'active') {
-      // A nested send can only enqueue; the outer send owns what it drains.
-      // A terminal snapshot predates this send and cannot fail this delivery.
-      actor.send(event as EventFrom<TMachine>);
-      this.snapshot = this.buildSnapshot(actor.getSnapshot());
-      return;
+    const { actor } = binding;
+    // Nested sends share the outer window. A previously terminal actor cannot
+    // acquire a new delivery fault either.
+    const reporting =
+      (actor.getSnapshot() as XStateSnapshot).status === 'active'
+        ? binding.nativeReporting
+        : undefined;
+    if (reporting) {
+      reporting.unsubscribe();
+      binding.nativeReporting = undefined;
     }
-
-    // Replace rather than add: XState 5.30 reports an error globally if any
-    // attached observer lacks an error callback. Keep the same next projection.
-    projection.unsubscribe();
-    this.snapshotSubscription = undefined;
-    const scoped = actor.subscribe(this.projectTransition, () => {
-      // XState stores the failure in the snapshot. Hand it off only after
-      // send returns, not inside the observer where XState would report it again.
-    });
     try {
       actor.send(event as EventFrom<TMachine>);
-      const snapshot = actor.getSnapshot();
-      const native = snapshot as XStateSnapshot;
-      if (native.status === 'error') {
-        const error = normalizeHostedError(native.error);
-        this.snapshot = this.buildSnapshot(snapshot, error);
-        throw error;
-      }
-      this.snapshot = this.buildSnapshot(snapshot);
     } finally {
-      scoped.unsubscribe();
-      // XState clears observers when terminal. Resubscribing to an errored actor
-      // would report the same fault again. Outside send, retain native reporting.
-      if (this.actor === actor && (actor.getSnapshot() as XStateSnapshot).status === 'active') {
-        this.snapshotSubscription = actor.subscribe(this.projectTransition);
+      // Even a retired mailbox can drain later if send only enqueued. Restore
+      // its own reporting, never the replacement's and never a terminal actor's.
+      if (reporting && (actor.getSnapshot() as XStateSnapshot).status === 'active') {
+        binding.nativeReporting = actor.subscribe({});
       }
     }
+
+    const state = actor.getSnapshot();
+    const native = state as XStateSnapshot;
+    if (reporting && native.status === 'error') {
+      const error = normalizeHostedError(native.error);
+      this.commitSnapshot(binding, state, error);
+      throw error; // The originating caller owns this fault even after replacement.
+    }
+    this.commitSnapshot(binding, state);
+    if (!this.binding) throw new TypeError(`Actor ${this.id} was stopped during send`);
   }
 
   /**
@@ -223,10 +249,11 @@ export class MachineActor<
    * Stop the actor
    */
   stop(): void {
-    if (this.actor) {
-      this.actor.stop();
-      this.actor = undefined;
-      this.snapshotSubscription = undefined;
+    const binding = this.binding;
+    if (binding) {
+      binding.actor.stop();
+      if (this.binding !== binding) return;
+      this.binding = undefined;
 
       // Reset snapshot
       this.snapshot = {
@@ -249,7 +276,7 @@ export class MachineActor<
     this.dependencies = { ...this.dependencies, ...deps };
 
     // Send UPDATE_DEPS event if actor is running
-    if (this.actor) {
+    if (this.binding) {
       this.send({ type: 'UPDATE_DEPS', deps });
     }
   }
@@ -279,7 +306,7 @@ export class MachineActor<
    * Get the underlying XState actor
    */
   getXStateActor(): Actor<TMachine> | undefined {
-    return this.actor;
+    return this.binding?.actor;
   }
 
   /**
@@ -289,8 +316,8 @@ export class MachineActor<
     return {
       type: 'machine',
       id: this.id,
-      started: !!this.actor,
-      xstateId: this.actor?.id,
+      started: !!this.binding,
+      xstateId: this.binding?.actor.id,
       snapshot: this.snapshot,
       dependencies: this.dependencies,
     };

@@ -318,4 +318,53 @@ describe('MachineActor synchronous XState action faults', () => {
     },
     15_000
   );
+
+  const nativeExitScenarios = [
+    'external-missing-error',
+    'startup-queued-error',
+    'raw-terminal-error',
+    'retired-queued-error',
+    'replace-during-readback',
+  ];
+  it.each([
+    ...nativeExitScenarios,
+    'startup',
+    'raw',
+    'bounded',
+    'stop',
+    'replace',
+    'replace-error',
+    'startup-replacement',
+    'external-handled',
+    'external-count',
+    'nested-queued-error',
+    'replace-during-stop',
+  ])('preserves public wrapper behavior: %s', (scenario) => {
+    if (!bundleDir) throw new Error('Witness bundle was not built');
+    const native = nativeExitScenarios.includes(scenario);
+    const child = spawnSync(
+      process.execPath,
+      [
+        '--unhandled-rejections=strict',
+        'src/unit/fixtures/machine-reentrancy.cjs',
+        join(bundleDir, 'index.cjs'),
+        scenario,
+      ],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          NODE_PATH: join(packageRoot, 'node_modules'),
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      }
+    );
+    expect(child.error).toBeUndefined();
+    expect(child.status, `${child.stdout}\n${child.stderr}`).toBe(native ? 1 : 0);
+    expect(child.stdout).toContain(`verified:${scenario}`);
+    expect(child.stdout.includes('original-native-report')).toBe(native);
+    if (scenario === 'external-count') expect(child.stdout).toContain('verified-single-report');
+  });
 });
