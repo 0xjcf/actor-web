@@ -32,7 +32,7 @@ at the management handoff. K02 covers the actual Lead's kickoff.
 
 | ID | Scope | Owner | Prerequisites |
 | --- | --- | --- | --- |
-| `K01-HOST-01` | Upstream XState host repair committed; still blocks scripted kickoff | **Actor-Web** | Independent Test and separate Review of `6c9d3841` |
+| `K01-HOST-01` | [XState host repair candidate](#k01-host-01-candidate-handoff); still blocks scripted kickoff | **Actor-Web** | Fresh Independent Test and separate Review of `2e1ef0b3` |
 | `IGN-K01` | Scripted Lead kickoff through one Plan admission | agent-starter | `IGN-Q01`, qualified isolated host entry for `K01-HOST-01`, exact human confirmation and one supplied workspace, configured team and eligible ticket |
 | `IGN-A01` | Scripted specialist adapter group | agent-starter | `IGN-K01` and the same one-team fixture. Members are `IGN-S01`–`IGN-S04`. |
 | `IGN-S01` | Scripted Tech Lead in Plan | agent-starter | `IGN-K01` and four distinct named specialist fixtures in the same team |
@@ -111,12 +111,11 @@ at the management handoff. K02 covers the actual Lead's kickoff.
   faults in both production mailbox and explicit test modes. That result
   does not qualify the XState host repair.
 
-  The synchronous action repair is committed at `6c9d3841` and passed local
-  regression checks in both modes. Independent upstream Test and separate
-  Review of that commit are still pending. Test needs to establish target
-  readiness before the fault and separately observe correlated ask rejection,
-  one `supervision-stop` event, a stopped snapshot, directory removal, cleanup,
-  no replay or restart, and no callbacks after unsubscribe.
+  The first synchronous action repair (`6c9d3841`) passed Independent Test but
+  failed Review: reentrant sends duplicated transitions, and a retired actor
+  could overwrite its replacement's snapshot. The [replacement candidate](#k01-host-01-candidate-handoff)
+  has passed builder checks only. Neither the old Test verdict nor its mutation
+  exclusions apply to the new subject.
 
   After upstream qualification, **agent-starter** owns the separately
   authorized repack, repin and independent qualification of the exact K01
@@ -141,3 +140,59 @@ The trusted agentlab installation retains credentials, privileged execution,
 effective grants and persistence. The repository owners above are responsible
 for their respective source, interfaces and evidence.
 [Trusted agentlab boundary](../agent-starter/docs/decisions/0002-agentlab-boundary.md)
+
+## K01-HOST-01 candidate handoff
+
+**Subject:** `2e1ef0b30ea5e3f13e92869eb05d08394f51331f` (tree
+`a5de290ccc8be6bfbdcbcef7aeed540185362956`, parent `d762b44c`).
+Qualify this commit, not the documentation commit or a moving branch head.
+The only production change is in `packages/actor-core-runtime/src/machine-actor.ts`.
+
+### Builder reproduction
+
+Use a clean checkout of the subject and its frozen lockfile (builder: Node
+22.23.3, pnpm 10.15.1, XState 5.30.0). From the repository root:
+
+```sh
+pnpm --filter @actor-web/runtime exec vitest run src/unit/machine-action-failure.test.ts
+pnpm --filter @actor-web/runtime test
+pnpm --filter @actor-web/runtime build
+pnpm --filter @actor-web/runtime typecheck
+pnpm typecheck
+pnpm architecture:check
+```
+
+The builder observed six failing regression cases before the repair. On the
+candidate, all 21 focused tests passed; the runtime suite passed 895 tests
+with 37 skipped. Contract compilation, both typechecks, architecture checks,
+scoped Biome, and all 21 package export targets passed. These are reproduction
+results, not an independent verdict.
+
+### Independent acceptance
+
+- **Projection and lifecycle.** Compare public behavior with `3242a207`
+  (before the first repair) and `6c9d3841` (failed Review). A send from the
+  startup projection should yield exactly `ready → work`; a hosted send from
+  a raw native transition should yield `ready → work → finished`. Count actions
+  as well as transitions. After stop/restart inside an action, the replacement
+  must keep its snapshot, receive the next send once, and receive no events
+  from the retired actor. An old fault still goes to the old caller. A healthy
+  send stopped without replacement throws `TypeError`; keeping the wrapper
+  idle afterward is an intentional change, not a historical guarantee.
+- **Fault ownership.** In production mailbox and explicit test modes, establish
+  readiness before the fault. Verify ask rejection with original `Error` identity
+  or exact own `cause`, one reason-bearing `supervision-stop`, stopped snapshot,
+  directory removal, cleanup, no replay/restart, and unsubscribe behavior.
+  Public `send` still acknowledges enqueue only. Distinguish a fault drained
+  inside a hosted send from one drained after that send returns, including on
+  a retired startup mailbox. Check native startup, timer, invocation and raw
+  faults, external observers with and without `error`, and a later send to an
+  already errored actor.
+- **Evidence and verdict.** Run fresh public-API behavioral, sensitivity,
+  bounded property and scoped mutation checks. Keep receipts under a new
+  candidate-specific evidence root; do not alter
+  `.actor-web/qualification/k01-host-6c9d3841/`. Its 46 kills and one equivalent
+  were assessed on different code. A separate reviewer must inspect this
+  subject and its new Test evidence. Until both pass, `IGN-K01` stays blocked;
+  even then, agent-starter owns the separate repack, repin and installed-consumer
+  qualification. This handoff does not move a Board ticket.
