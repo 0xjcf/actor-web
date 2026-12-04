@@ -22,14 +22,16 @@ Current guarantees:
 - Actor behavior handlers return `{ context, reply, emit }`.
 - Runtime-to-runtime transport uses the `MessageTransport` seam.
 - Gateway is a client projection/control channel, not cluster transport.
-- Built-in runtime transport is direct-peer and at-most-once.
+- Built-in runtime transport is direct-peer and uses bounded wire retry and
+  duplicate suppression; actor `send` remains best-effort.
 - Runtime peers and gateway clients can be authenticated before stream/peer
   admission.
 - Topology runners expose normalized runtime transport status with peer
   freshness and heartbeat-derived stale detection.
-- Gateway streams detect sequence gaps and resync from a bounded replay tail,
-  using in-memory storage by default and optionally restoring that tail from an
-  app-provided durable replay provider.
+- Gateway projection streams detect sequence gaps and resync from a contiguous
+  retained tail or fall back to the latest snapshot. Replay storage is in memory
+  by default; a lower-level hub can restore the tail from an app-provided
+  durable replay provider.
 - Topology runners can use a runtime peer discovery provider instead of only
   static `peers` maps.
 - Runtime transport telemetry, exporter plumbing, and the Node JSONL sink are
@@ -1099,9 +1101,9 @@ Gateway replay/resync:
 - Replay storage load/store failures stay non-fatal. Use
   `onReplayStorageError` if you need an operator hook for degraded durable
   recovery; those events still report the visible client `streamId`.
-- If the requested range is still buffered, the gateway replays those frames.
-- If the range is unavailable, the gateway sends a fresh latest snapshot and
-  then resumes live status/events.
+- For full streams, if the retained frames begin at the requested sequence and
+  are contiguous, the gateway replays them. Otherwise it sends the latest
+  snapshot and resumes live status/events.
 - Rolling forward to owner-bound replay keys and then rolling back to older
   binaries can lose replay continuity for existing sessions. Preserve continuity
   only by planning a separate replay-storage migration or storage-contract task;
@@ -1109,8 +1111,8 @@ Gateway replay/resync:
 
 This is projection recovery, not event sourcing, exactly-once delivery, or
 cluster transport. The optional provider only hardens the gateway-owned replay
-tail; if the stored range is unavailable, clients still recover to the latest
-snapshot.
+tail. It stores observed frames, not events emitted while the stream was
+detached. Snapshot recovery does not reconstruct those missed events.
 
 ## Runtime Transport
 
@@ -1312,14 +1314,17 @@ the frame `messageId`. This is opt-in and additive:
   not treated as accepted.
 
 Node and browser WebSocket transports also exchange `runtime.transport.ack`
-frames for valid runtime frames. Bounded retry is limited to internal
-`__runtime.*` control traffic. User actor `send` still remains at-most-once by
-default.
+frames for valid runtime frames. Bounded retry covers `__runtime.*` frames,
+including `__runtime.remote.send` and `__runtime.topology.event`. These ACKs
+confirm receipt at the transport, not a mailbox enqueue or handler completion.
+User actor `send` retains at-most-once semantics, not guaranteed delivery.
 
 Both WebSocket transports keep a bounded per-peer outbound queue. The default
-limit is `1024` queued data frames. When the queue is full, `send(...)` rejects
-and the transport emits backpressure telemetry instead of buffering without a
-limit. Ack and heartbeat control frames stay minimal and direct.
+limit is `1024` queued data frames. When the queue is full,
+`MessageTransport.send(...)` rejects and the transport emits backpressure
+telemetry. The runtime can log and dead-letter remote delivery failures without
+rejecting actor `send(...)`. Ack and heartbeat control frames stay minimal and
+direct.
 
 Both WebSocket transports also enforce a max serialized runtime-frame size before
 enqueueing. The default is `DEFAULT_RUNTIME_TRANSPORT_MAX_FRAME_BYTES` (`1 MiB`)
@@ -1332,7 +1337,7 @@ consume the peer sequence or hit the wire.
 the existing `MessageTransport`. It is intended for incremental agent and tool
 output such as LLM tokens, progress facts, and stdout-like text chunks. Stream
 messages are ordinary `__runtime.stream.*` runtime control frames, so existing
-ordering, max-frame validation, ack/retry for runtime control traffic, and
+ordering, max-frame validation, runtime-frame ack/retry, and
 transport queue backpressure still apply. A sender can write only while it has
 receiver credit; the receiver grants more credit after each chunk handler
 settles.

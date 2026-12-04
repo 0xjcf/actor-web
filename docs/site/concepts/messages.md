@@ -28,13 +28,14 @@ return {
 ## send vs ask (from the caller side)
 
 - **`send(message)`** returns `Promise<void>`. It's fire-and-forget with respect
-  to the actor: there is no reply or confirmation that the handler finished.
-  Await it to wait for the send operation and catch send-side errors, not to
-  wait for a state change.
+  to the actor: a resolved send does not confirm delivery or a state change.
+  For example, the runtime can log and dead-letter a failed remote delivery
+  without rejecting the caller's promise.
 - **`ask(message, timeout?)`** returns a promise for the actor's reply. The
   request starts when you call `ask`; use `await`, return the promise to your
-  caller, or handle it with `.then()` and `.catch()`. If no reply arrives
-  before the timeout, the promise rejects.
+  caller, or handle it with `.then()` and `.catch()`. A failed remote write
+  or missing reply rejects the promise; a timeout does not cancel the actor's
+  work or prove that the command did not run.
 
 Choose based on whether you need a reply, not whether the message changes state.
 Use `send({ type: 'INCREMENT' })` if you don't need the result,
@@ -66,10 +67,12 @@ instruction (or array of them) that the runtime executes:
 ```
 
 `mode` is optional and defaults to `'fireAndForget'`, the only delivery mode —
-delivery is at-most-once: the message is enqueued to the target mailbox once and
-never retried or acknowledged. For reliability, use the ask pattern with a
-timeout or an application-level ack protocol. Because the plan is *data*, the
-decision of what to send stays pure and testable; the runtime owns the I/O.
+delivery can be dropped and `tell` does not wait for an actor acknowledgement.
+Remote frames may still be retried at the [transport layer](/concepts/transport).
+Use `ask` when you need a reply, or design an application-level
+acknowledgement and deduplication protocol when retries are required. Because
+the plan is *data*, the decision of what to send stays pure and testable; the
+runtime owns the I/O.
 
 ## Directed vs broadcast — when to use which
 

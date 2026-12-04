@@ -32,7 +32,7 @@ at the management handoff. K02 covers the actual Lead's kickoff.
 
 | ID | Scope | Owner | Prerequisites |
 | --- | --- | --- | --- |
-| `K01-HOST-01` | [XState host repair candidate](#k01-host-01-candidate-handoff); still blocks scripted kickoff | **Actor-Web** | Fresh Independent Test, then separate Review of `260469e8` |
+| `K01-HOST-01` | [XState host repair candidate](#k01-host-01-candidate-handoff); still blocks scripted kickoff | **Actor-Web** | Independent Test **INCOMPLETE** on frozen tree `1831cf07210c`; separate Review waits for Test **PASS** |
 | `IGN-K01` | Scripted Lead kickoff through one Plan admission | agent-starter | `IGN-Q01`, qualified isolated host entry for `K01-HOST-01`, exact human confirmation and one supplied workspace, configured team and eligible ticket |
 | `IGN-A01` | Scripted specialist adapter group | agent-starter | `IGN-K01` and the same one-team fixture. Members are `IGN-S01`–`IGN-S04`. |
 | `IGN-S01` | Scripted Tech Lead in Plan | agent-starter | `IGN-K01` and four distinct named specialist fixtures in the same team |
@@ -114,10 +114,10 @@ at the management handoff. K02 covers the actual Lead's kickoff.
   The first synchronous action repair (`6c9d3841`) passed Independent Test but
   failed Review: reentrant sends duplicated transitions, and a retired actor
   could overwrite its replacement's snapshot. Later fixes addressed terminal
-  fault readback and nested normalization. The last frozen tree (`077e36e9`)
+  fault readback and nested normalization. An earlier frozen tree (`077e36e9`)
   passed Test but failed Review on cross-realm error identity and delivery
   after actor replacement. The [current candidate](#k01-host-01-candidate-handoff)
-  has builder checks only; no previous verdict or mutation exclusion transfers.
+  has an **INCOMPLETE** Independent Test verdict; no earlier pass transfers.
 
   After upstream qualification, **agent-starter** owns the separately
   authorized repack, repin and independent qualification of the exact K01
@@ -145,8 +145,49 @@ for their respective source, interfaces and evidence.
 
 ## K01-HOST-01 candidate handoff
 
-**Independent Test: pending. Separate Review: pending.** Both qualify repair
-commit `260469e8fb27a25b73defc1d73439379bcb913ff`, tree
+**2026-12-04 — Independent Test: INCOMPLETE. Separate Review: not started.
+Recommendation: HOLD.** The subject is frozen, uncommitted tree
+`1831cf07210c14e3518377d8d974c1c28213663c`, not repair commit `260469e8`
+or the current branch tip.
+
+The [sealed Test disposition](.actor-web/qualification/k01-component-1831cf07210c/run-r93xvadq/test-replacement-02nhrs62/test/disposition.json)
+records 261 killed mutations, 16 scoped equivalents and 15 unexplained survivors
+out of 292. The calibrated checks found no contract violation on the unmodified
+candidate. The hold is for missing evidence, not a confirmed runtime defect.
+
+The [coordinator’s final recommendation](.actor-web/qualification/k01-component-1831cf07210c/run-r93xvadq/final-recommendation-host-discovery/recommendation.json)
+identifies observable differences for ten of the survivors and proposes scoped
+equivalence for the other five. That accounts for all 292 inventoried mutations
+(271 detected, 21 scoped equivalents). It neither changes the sealed verdict
+nor proves that the inventory covers every changed behavior.
+
+1. **Independent Test:** A nonauthor tester must replay the ten new witnesses
+   with matched controls and verify the five equivalences against the recorded
+   host decisions. For IDs `166`, `168` and `172`, equivalence applies only to
+   machine admission when capability discovery is stable during import.
+   Cover the omitted stop-hook construction and dependency wiring
+   (`actor-system-impl.ts:986–994,1004,1024`) and the public `MACHINE` mapping
+   (`actor-symbols.ts:13`) with calibrated mutations, or justify each omitted
+   line individually. Seal a **new** disposition and manifest for the exact
+   tree; preserve the existing verdict.
+2. **Separate Review:** Only after a verified Test **PASS** may a reviewer
+   distinct from the builder and tester review that same tree and sealed Test
+   evidence. Independently replay the public fault and lifecycle controls,
+   challenge the equivalences and coverage justifications, and record a
+   separate verdict and manifest.
+
+`agent-starter`’s `IGN-K01` Build and dependent `IGN-S01`–`IGN-S04` and
+`IGN-F01` remain blocked. Even after both upstream passes, `agent-starter`
+needs separate authorization to repack, repin and independently qualify the
+exact installed runtime before resuming K01 Build. Neither upstream verdict
+authorizes release or a Board move.
+
+## Historical handoff: repair commit `260469e8`
+
+The instructions below are retained for replay of the earlier repair only.
+Their commit, bundle and evidence directory are **not** the current Test
+subject. The historical handoff targeted commit
+`260469e8fb27a25b73defc1d73439379bcb913ff`, tree
 `a52980c742613f2d97d1cae81c37d36cbb5f8ba5`, parent `080759fc`.
 Do not test the documentation commit, a branch tip, or an existing `dist`.
 The [public fault contract](docs/site/guides/xstate-transitions.md#synchronous-action-faults)

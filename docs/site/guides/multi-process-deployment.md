@@ -110,6 +110,7 @@ await planner.ask({ type: 'PLAN_TASK', taskId });
 ## Operational notes
 
 - Messages cross a wire — keep them **JSON-serializable**.
-- Actor `send` is **at-most-once**; design for a possibly-dropped message.
+- Actor `send` is **at-most-once**; a resolved send does not confirm delivery.
+  See [Transport delivery guarantees](/concepts/transport#delivery-guarantees).
 - Put durable state in adapters/stores so a node restart doesn't lose it.
 - Call `node.stop()` from the process shutdown handler.

@@ -91,9 +91,12 @@ defineTopology({
 ```
 
 `from`/`to` are actor keys (`to` accepts one key or an array for fan-out);
-`events` filters by type (omit for all events from `from`). This is the preferred
-path; `system.subscribe(...)` remains the imperative escape hatch for dynamic
-wiring.
+`events` filters by type. Declarations for the same publisher–subscriber pair
+form one subscription, with the union of their event types. Overlapping filters
+do not cause duplicate delivery. If any declaration for the pair omits `events`
+or uses `events: []`, the pair receives all event types. This rule applies to
+both same-node and cross-node pairs; `system.subscribe(...)` remains the
+imperative escape hatch for dynamic wiring.
 
 ### Cross-node subscriptions
 

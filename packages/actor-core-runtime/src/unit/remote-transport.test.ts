@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setup } from 'xstate';
 import type { ActorAddress, ActorMessage } from '../actor-system.js';
 import { ActorSystemImpl } from '../actor-system-impl.js';
 import { createActorSource } from '../integration/actor-source.js';
+import { Logger } from '../logger.js';
 import type { DeadLetter } from '../messaging/dead-letter-queue.js';
 import { createRuntimeNodeIdentity } from '../runtime-transport-contract.js';
 import {
@@ -132,6 +133,125 @@ describe('remote runtime transport', () => {
     localSystem = undefined;
     relaySystem = undefined;
     remoteSystem = undefined;
+  });
+
+  async function bootRemoteCheckout() {
+    const network = createInMemoryMessageTransportNetwork();
+    const localTransport = network.createTransport('node-a');
+    const local = new ActorSystemImpl({ nodeAddress: 'node-a', transport: localTransport });
+    const remote = new ActorSystemImpl({
+      nodeAddress: 'node-b',
+      transport: network.createTransport('node-b'),
+    });
+    localSystem = local;
+    remoteSystem = remote;
+    await Promise.all([local.start(), remote.start()]);
+    const checkout = await remote.spawn(createCheckoutBehavior(), { id: 'remote-checkout' });
+    await local.join(['node-b']);
+    const ref = await local.lookup<CheckoutContext, CheckoutMessage>(checkout.address);
+    if (!ref) throw new Error('Expected remote ref after directory sync');
+    return {
+      checkout,
+      local,
+      localTransport,
+      ref,
+      remote,
+      // biome-ignore lint/complexity/useLiteralKeys: inspect private correlation state in tests
+      pendingRequests: () => local['correlationManager'].getPendingRequestCount(),
+    };
+  }
+
+  it('returns the transport error for a failed remote ask without leaking its response rejection', async () => {
+    const { localTransport, pendingRequests, ref } = await bootRemoteCheckout();
+    const send = localTransport.send.bind(localTransport);
+    const transportError = new Error('Injected ask transport write failure');
+    localTransport.send = (destination, message) => {
+      if (message.type === '__runtime.remote.ask.request') {
+        localTransport.send = send;
+        return Promise.reject(transportError);
+      }
+      return send(destination, message);
+    };
+
+    await expect(ref.ask<number>({ type: 'GET_COUNT' })).rejects.toBe(transportError);
+    expect(pendingRequests()).toBe(0);
+    await nextTick(); // Give the runner a turn to report any unhandled rejection.
+    await expect(ref.ask<number>({ type: 'GET_COUNT' })).resolves.toBe(0);
+  });
+
+  it('rejects a remote ask at its deadline even while the transport write is pending', async () => {
+    const { localTransport, pendingRequests, ref } = await bootRemoteCheckout();
+    const send = localTransport.send.bind(localTransport);
+    let finishWrite: (() => void) | undefined;
+    localTransport.send = (destination, message) =>
+      message.type === '__runtime.remote.ask.request'
+        ? new Promise<void>((_resolve, reject) => {
+            finishWrite = () => reject(new Error('Injected late write failure'));
+          })
+        : send(destination, message);
+
+    vi.useFakeTimers();
+    const result = ref.ask<number>({ type: 'GET_COUNT' }, 25).catch((error: unknown) => error);
+    try {
+      await vi.advanceTimersByTimeAsync(25);
+      expect(finishWrite).toBeDefined();
+      const outcome = await Promise.race([result, Promise.resolve('still waiting for write')]);
+      expect(outcome).toBeInstanceOf(Error);
+      expect(String(outcome)).toMatch(/timed out.*configured: 25ms/);
+      expect(pendingRequests()).toBe(0);
+    } finally {
+      finishWrite?.();
+      vi.useRealTimers();
+      await result;
+      await nextTick(); // A late transport rejection must also be observed.
+    }
+  });
+
+  it('logs failed projection subscriptions and replays active listeners on reconnect', async () => {
+    const { checkout, local, localTransport, ref, remote } = await bootRemoteCheckout();
+    const send = localTransport.send.bind(localTransport);
+    const subscriptionTypes = [
+      '__runtime.remote.snapshot.subscribe',
+      '__runtime.remote.event.subscribe',
+    ];
+    const failedTypes = new Set(subscriptionTypes);
+    localTransport.send = (destination, message) =>
+      failedTypes.delete(message.type)
+        ? Promise.reject(new Error(`Injected write failure for ${message.type}`))
+        : send(destination, message);
+    const warn = vi.spyOn(Logger, 'warn');
+    const snapshots: number[] = [];
+    const events: string[] = [];
+    const offSnapshot = ref.subscribeSnapshot((snapshot) =>
+      snapshots.push(snapshot.context.submittedOrders.length)
+    );
+    const offEvent = ref.subscribeEvent((event) => events.push(event.type));
+    try {
+      await nextTick();
+      expect(failedTypes.size).toBe(0);
+      for (const type of subscriptionTypes) {
+        expect(warn).toHaveBeenCalledWith(
+          expect.any(String),
+          'Remote projection subscription send failed',
+          expect.objectContaining({ address: ref.address, type })
+        );
+      }
+
+      await localTransport.disconnect('node-b');
+      await waitFor(() => ref.getTransportStatus().state === 'disconnected', 'Expected disconnect');
+      await localTransport.connect('node-b');
+      await waitFor(() => ref.getTransportStatus().state === 'connected', 'Expected reconnect');
+
+      await checkout.send({ type: 'SUBMIT', orderId: 'after-reconnect' });
+      await remote.flush();
+      await local.flush();
+      expect(snapshots).toContain(1);
+      expect(events).toEqual(['CHECKOUT_SUBMITTED']);
+    } finally {
+      offSnapshot();
+      offEvent();
+      warn.mockRestore();
+    }
   });
 
   it('supports late-connect directory sync and remote actor parity over transport', async () => {

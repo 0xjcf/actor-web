@@ -310,12 +310,32 @@ export async function wireOwnedActorWebSubscriptions<TTopology extends Topology<
   nodeKey: keyof TTopology['nodes'] & string,
   actors: ActorWebNodeActorMap
 ): Promise<ActorWebSubscriptionTeardown[]> {
-  const teardowns: ActorWebSubscriptionTeardown[] = [];
-  for (const subscription of topology.subscriptions) {
-    const fromKey = subscription.from;
-    const subscriberKeys =
-      typeof subscription.to === 'string' ? [subscription.to] : subscription.to;
+  // Both delivery paths store one edge per actor pair. Merge filters before
+  // installing an edge so a later declaration cannot replace an earlier one.
+  const pairs = new Map<string, Map<string, Set<string> | null>>();
+  for (const { from, to, events } of topology.subscriptions) {
+    let subscribers = pairs.get(from);
+    if (!subscribers) {
+      subscribers = new Map();
+      pairs.set(from, subscribers);
+    }
+    const subscriberKeys = typeof to === 'string' ? [to] : to;
     for (const toKey of subscriberKeys) {
+      const merged = subscribers.get(toKey);
+      if (merged === null) continue; // An unrestricted declaration dominates.
+      if (!events?.length) {
+        subscribers.set(toKey, null);
+      } else if (merged) {
+        for (const event of events) merged.add(event);
+      } else {
+        subscribers.set(toKey, new Set(events));
+      }
+    }
+  }
+
+  const teardowns: ActorWebSubscriptionTeardown[] = [];
+  for (const [fromKey, subscribers] of pairs) {
+    for (const [toKey, events] of subscribers) {
       const fromDescriptor = requireSubscriptionActorDescriptor(topology, fromKey, 'publisher');
       const toDescriptor = requireSubscriptionActorDescriptor(topology, toKey, 'subscriber');
       const ownsPublisher = fromDescriptor.node === nodeKey;
@@ -324,6 +344,7 @@ export async function wireOwnedActorWebSubscriptions<TTopology extends Topology<
         continue;
       }
 
+      const filter = events ? { events: [...events] } : {};
       if (ownsPublisher !== ownsSubscriber) {
         // Cross-node pair: forward emitted events over the transport. The loud
         // failure is kept only for topologies with no transport configured.
@@ -339,9 +360,7 @@ export async function wireOwnedActorWebSubscriptions<TTopology extends Topology<
             publisherNode: fromDescriptor.nodeAddress,
             publisherPath: fromDescriptor.address,
             subscriberPath: toDescriptor.address,
-            ...(subscription.events && subscription.events.length > 0
-              ? { events: [...subscription.events] }
-              : {}),
+            ...filter,
           });
           teardowns.push(teardown);
         }
@@ -359,9 +378,7 @@ export async function wireOwnedActorWebSubscriptions<TTopology extends Topology<
 
       const teardown = await system.subscribe(publisher, {
         subscriber,
-        ...(subscription.events && subscription.events.length > 0
-          ? { events: [...subscription.events] }
-          : {}),
+        ...filter,
       });
       teardowns.push(teardown);
     }

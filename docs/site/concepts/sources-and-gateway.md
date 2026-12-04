@@ -36,9 +36,13 @@ callers that do not consume a projection.
 
 The **gateway** is the projection/control edge between a runtime and its
 consumers (a browser, a dashboard). It streams snapshots and emitted events over
-a WebSocket, detects sequence gaps, and resyncs from a bounded replay tail. It is
-*not* the inter-node [transport](/concepts/transport) — it's the consumer-facing
-boundary.
+a WebSocket. On a sequence gap, a full projection stream replays frames only
+if the retained tail is contiguous from the requested sequence. Otherwise the
+gateway sends the latest snapshot and resumes live streaming. This restores the
+current view; it does not reconstruct missed events. Replay storage retains only
+frames the gateway captured, not events emitted while that stream was detached.
+The gateway is the consumer-facing boundary, *not* the inter-node
+[transport](/concepts/transport).
 
 `opts` is `GatewaySourceOptions`: gateway/transport configuration
 (`{ gateway: { url, scope?, auth? } }`, `streamId?`, `createSocket?`,

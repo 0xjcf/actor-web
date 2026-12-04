@@ -24,20 +24,24 @@ Two different edges, often confused:
 
 ## Delivery guarantees
 
-Actor `send` is **at-most-once** by default — the same guarantee as Erlang. The
-transport layer adds message ids, bounded duplicate suppression, and
-acknowledgement/retry for *control* traffic, but user `send` semantics stay
-at-most-once unless you build stronger guarantees on top. Design behaviors to
-tolerate a dropped message rather than assume exactly-once.
+Actor `send` is **at-most-once** by default: design for a dropped message, not
+guaranteed delivery. The built-in transport can retry unacknowledged
+`__runtime.*` frames a bounded number of times on a live connection. This
+includes remote actor sends and cross-node subscription events. A retry reuses
+the frame ID; the receiver suppresses duplicate IDs within its bounded
+deduplication window. A wire ACK does not confirm mailbox enqueue, handler
+execution, or durable delivery.
 
 **Cross-node subscription forwarding** carries the same guarantee. When a
 topology `subscription` spans two nodes, the publisher node forwards each
-emitted event to the subscriber actor on the peer node over this transport —
-at-most-once, deduplicated only by the bounded frame window. Events emitted
-before the subscriber's cross-node handshake is established, or while the peer
-is down, are **dropped, not buffered**: there is no replay queue. The
-subscriber node re-establishes the edge on reconnect, but events missed during
-the outage stay missed.
+matching event to the subscriber actor on the peer node over this transport.
+Events emitted before the subscriber's cross-node handshake is established, or
+while the peer is down, are **dropped, not buffered**: there is no replay queue.
+The subscriber node re-establishes the edge on reconnect, but events missed
+during the outage stay missed.
+
+For remote actor snapshot and event listeners, the runtime logs failed initial
+subscription writes and re-establishes still-active subscriptions on reconnect.
 
 ## Membership & discovery
 
@@ -53,16 +57,16 @@ runtime handshake and frame protocol over that direct channel.
 
 ## Backpressure
 
-Outbound queues are bounded: a slow or saturated peer can't grow memory without
-limit. Overflow surfaces as a rejected `send` with telemetry, not a silent leak.
-Cross-node subscription forwards ride the same bounded queue: a forward to a
-down or saturated peer drops and is logged, surfacing through the peer status —
-it never blocks the publisher's emit or grows memory.
+Outbound queues are bounded. Raw `MessageTransport.send(...)` rejects when the
+queue is full or the connection drops before a queued frame can be written.
+Backpressure drops also emit telemetry. In contrast, actor `send(...)` can
+resolve after logging and dead-lettering a failed remote delivery. Cross-node
+subscription forwards use the same bounded queue: failed forwards are logged
+and dropped without blocking the publisher's emit.
 
 ## Practical guidance
 
 - Keep messages **JSON-serializable** — they may cross a wire.
-- Don't assume ordering across *different* senders; do rely on FIFO from a single
-  sender to a single recipient.
+- Don't assume a global order across senders or continuity across reconnects.
 - Put durable state in adapters/stores, not actor memory, so a node restart
   doesn't lose it.

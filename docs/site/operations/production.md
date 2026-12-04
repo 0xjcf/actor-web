@@ -52,9 +52,10 @@ Each is a short, observable checklist tied to the telemetry the runtime emits.
 
 ## Delivery guarantees in production
 
-Actor `send` is **at-most-once** by default. Transport adds idempotency and
-retry for *control* traffic, but design application behaviors to tolerate a
-dropped message rather than assume exactly-once. See
+Actor `send` is **at-most-once** by default. Bounded retry and deduplication
+apply to transport frames, including those that carry remote actor sends or
+cross-node subscription events. A transport ACK does not mean an actor
+processed the message. Design for dropped messages. See
 [Transport](/concepts/transport).
 
 ::: warning Not yet production-hardened

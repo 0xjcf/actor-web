@@ -3588,6 +3588,28 @@ export class ActorSystemImpl implements ActorSystem {
     }
   }
 
+  private sendRemoteProjectionSubscription(
+    address: ActorAddress,
+    type: '__runtime.remote.snapshot.subscribe' | '__runtime.remote.event.subscribe'
+  ): void {
+    const destination = this.getAddressNode(address);
+    void this.sendTransportMessage(destination, {
+      type,
+      address,
+      _timestamp: Date.now(),
+      _version: '1.0.0',
+    }).catch((error) => {
+      // Keep the local subscription intent for reconnect. A failed background
+      // write may belong to a connection that has already been replaced.
+      log.warn('Remote projection subscription send failed', {
+        address,
+        destination,
+        type,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
+
   private subscribeToRemoteActorSnapshots(
     address: ActorAddress,
     listener: (snapshot: ActorSnapshot<unknown>) => void
@@ -3597,12 +3619,7 @@ export class ActorSystemImpl implements ActorSystem {
 
     if (!watcher.snapshotSubscribed) {
       watcher.snapshotSubscribed = true;
-      void this.sendTransportMessage(this.getAddressNode(address), {
-        type: '__runtime.remote.snapshot.subscribe',
-        address,
-        _timestamp: Date.now(),
-        _version: '1.0.0',
-      });
+      this.sendRemoteProjectionSubscription(address, '__runtime.remote.snapshot.subscribe');
     }
 
     return () => {
@@ -3633,12 +3650,7 @@ export class ActorSystemImpl implements ActorSystem {
 
     if (!watcher.eventSubscribed) {
       watcher.eventSubscribed = true;
-      void this.sendTransportMessage(this.getAddressNode(address), {
-        type: '__runtime.remote.event.subscribe',
-        address,
-        _timestamp: Date.now(),
-        _version: '1.0.0',
-      });
+      this.sendRemoteProjectionSubscription(address, '__runtime.remote.event.subscribe');
     }
 
     return () => {
@@ -3679,8 +3691,13 @@ export class ActorSystemImpl implements ActorSystem {
     const responsePromise = this.correlationManager.registerRequest<TResponse>(requestId, timeout);
 
     try {
-      await this.sendTransportMessage(destination, message);
-      return await responsePromise;
+      // Either leg can reject first, including a response timeout while the
+      // transport write is still queued. Observe both from the start.
+      const [, response] = await Promise.all([
+        this.sendTransportMessage(destination, message),
+        responsePromise,
+      ]);
+      return response;
     } catch (error) {
       this.correlationManager.handleError(
         requestId,

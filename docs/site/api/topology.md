@@ -41,8 +41,10 @@ subscriptions: [
 `from` and `to` are checked against the topology's actor keys (`to` is one key or
 an array for fan-out); `events` is type-checked against the `from` actor's
 emitted-event types — a typo or an event the publisher never emits is a
-compile-time error (omit for all events). See
-[Subscriptions & events](/concepts/subscriptions-and-events).
+compile-time error. The runtime combines repeat declarations for the same
+`from`/`to` pair into one subscription with the union of event types. Omitting
+`events` or using `events: []` in any declaration makes that pair unrestricted.
+See [Subscriptions & events](/concepts/subscriptions-and-events).
 
 ## DSL builders
 

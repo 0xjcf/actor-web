@@ -103,6 +103,83 @@ describe('topology declarative subscriptions', () => {
     }
   });
 
+  it.each(['publisher', 'subscriber'] as const)(
+    'merges repeated declarative filters with collectors on the %s node',
+    async (collectorNode) => {
+      type Fact = { type: 'FIRST' } | { type: 'SECOND' } | { type: 'OTHER' };
+      const publish = defineBehavior<{ type: 'GO' }, Fact>()
+        .withContext({})
+        .onMessage(() => ({ emit: [{ type: 'FIRST' }, { type: 'SECOND' }, { type: 'OTHER' }] }))
+        .build();
+      const collect = defineBehavior<Fact>()
+        .withContext({ received: [] as Fact['type'][] })
+        .onMessage(({ message, context }) => ({
+          context: { received: [...context.received, message.type] },
+        }))
+        .build();
+      const topology = defineTopology({
+        nodes: { publisher: node('publisher-node'), subscriber: node('subscriber-node') },
+        actors: {
+          emitter: actor({ id: 'emitter', node: 'publisher', behavior: publish }),
+          filtered: actor({ id: 'filtered', node: collectorNode, behavior: collect }),
+          omitted: actor({ id: 'omitted', node: collectorNode, behavior: collect }),
+          empty: actor({ id: 'empty', node: collectorNode, behavior: collect }),
+        },
+        subscriptions: [
+          { from: 'emitter', to: 'omitted' },
+          { from: 'emitter', to: ['filtered', 'omitted', 'empty'], events: ['FIRST'] },
+          { from: 'emitter', to: 'empty', events: [] },
+          { from: 'emitter', to: ['filtered', 'omitted', 'empty'], events: ['SECOND'] },
+          { from: 'emitter', to: 'filtered', events: ['SECOND'] },
+        ],
+      });
+
+      const runtime = await startRuntime(topology);
+      try {
+        const publisher = runtime.nodes.publisher;
+        const collectors = runtime.nodes[collectorNode];
+        if (!publisher || !collectors) throw new Error('Expected the topology nodes to start');
+        const { filtered, omitted, empty } = collectors.actors;
+        const assertDelivery = (rounds: number) => {
+          const expected = (facts: string[]) => Array.from({ length: rounds }, () => facts).flat();
+          expect(filtered.require().getSnapshot().context.received).toEqual(
+            expected(['FIRST', 'SECOND'])
+          );
+          expect(omitted.require().getSnapshot().context.received).toEqual(
+            expected(['FIRST', 'SECOND', 'OTHER'])
+          );
+          expect(empty.require().getSnapshot().context.received).toEqual(
+            expected(['FIRST', 'SECOND', 'OTHER'])
+          );
+        };
+
+        await publisher.system.flush();
+        await collectors.system.flush();
+        await runtime.actors.emitter.send({ type: 'GO' });
+        await publisher.system.flush();
+        await collectors.system.flush();
+        assertDelivery(1);
+
+        if (collectorNode === 'subscriber') {
+          await collectors.transport.disconnect('publisher-node');
+          await collectors.system.flush();
+          await publisher.system.flush();
+          await runtime.actors.emitter.send({ type: 'GO' });
+          await publisher.system.flush();
+          await collectors.system.join(['publisher-node']);
+          await collectors.system.flush();
+          await publisher.system.flush();
+          await runtime.actors.emitter.send({ type: 'GO' });
+          await publisher.system.flush();
+          await collectors.system.flush();
+          assertDelivery(2);
+        }
+      } finally {
+        await runtime.stop();
+      }
+    }
+  );
+
   it('delivers each emitted event once when startRuntime starts both endpoint nodes', async () => {
     const runtime = await startRuntime(crossNodeTopology());
     try {
