@@ -178,8 +178,8 @@ infinite loops.
   answer an `ask`, broadcast domain events to subscribers.
 - **Topology-declared runtime** — declare nodes, actors, supervisors, and
   inter-actor `subscriptions` once; the runtime wires them on every start.
-- **Supervision** — `serveNode` and `startNode` enforce supervisor groups;
-  `startRuntime` applies per-actor restart policies only. See
+- **Supervision** — `serveNode`, `startNode`, and in-process `startRuntime`
+  enforce each started node's supervisor groups and per-actor policies. See
   [Supervision & fault tolerance](https://0xjcf.github.io/actor-web/concepts/supervision)
   for the group strategies and limits.
 - **Bounded mailboxes** — FIFO per-actor processing with configurable
@@ -194,10 +194,15 @@ infinite loops.
 
 ## Delivery semantics (read this)
 
-Message delivery is **at-most-once**: a send enqueues to the target mailbox
-once and is never retried or acknowledged by the runtime. Per-actor ordering
-is FIFO. For request/response confirmation use `ask` with a timeout; for
-stronger guarantees build an application-level acknowledgement protocol.
+<!-- Actor delivery from src/actor-system-impl.ts and wire acknowledgements from src/transport/transport-core.ts. -->
+
+Actor `send` is **at-most-once** by default. A resolved send does not confirm
+delivery or handler completion. The built-in transport can retry unacknowledged
+runtime frames, including frames carrying remote actor sends. That wire ACK is
+not an actor reply. Use `ask` with a timeout when you need a reply; a timeout
+does not prove that the command didn't run. See
+[Transport delivery guarantees](https://0xjcf.github.io/actor-web/concepts/transport#delivery-guarantees).
+
 Mail waiting for a stopped actor is not delivered to a replacement at the
 same address. Stopping does not cancel handler code that is already running.
 Await `stop()` before respawning at the same address; `spawn()` rejects while

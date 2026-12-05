@@ -377,7 +377,8 @@ supervisors: {
 
 The topology builder requires the supervisor and its children to run on the
 same node. `serveNode` and `startNode` register and enforce the groups owned by
-their node. In-process `startRuntime` still enforces per-actor policies only.
+their node. In-process `startRuntime` uses `startNode` for each selected node,
+so those same supervisor groups and per-actor policies apply.
 See [Supervision & fault tolerance](site/concepts/supervision.md) for restart
 strategies, restart budgets, and restrictions on parameterized children.
 
@@ -395,65 +396,10 @@ Tool access has three layers:
 Root tools do not automatically become available to every actor. Actor behavior
 only receives tools explicitly assigned to that actor.
 
-```ts
-import type { ActorToolExecutor } from '@actor-web/runtime';
-
-type ScanInput = { label: string; destination: string };
-type ScanResult = { accepted: boolean; label: string };
-type RouteResult = { carrier: string; eta: string; routeNotes: string };
-type LogisticsTools = {
-  'provider.scan.verify': ActorToolExecutor<ScanInput, ScanResult>;
-  'route.plan': ActorToolExecutor<ScanInput, RouteResult>;
-};
-
-const scanShipmentBehavior = defineBehavior()
-  .withContext({ status: 'idle', latestScan: null })
-  .withTools<LogisticsTools>()
-  .onMessage(async ({ message, context, tools }) => {
-    if (message.type === 'SCAN_LABEL') {
-      const scan = await tools.execute('provider.scan.verify', message);
-
-      return {
-        context: {
-          ...context,
-          latestScan: scan,
-        },
-        emit: [{ type: 'PROVIDER_SIGNAL_RECORDED' }],
-      };
-    }
-  })
-  .build();
-
-const logistics = defineTopology({
-  tools: [tool('provider.scan.verify'), tool('route.plan')],
-  nodes: {
-    server: node('logistics-server-runtime'),
-  },
-  actors: {
-    shipment: actor({
-      id: 'logistics-shipment',
-      node: 'server',
-      behavior: scanShipmentBehavior,
-      tools: ['provider.scan.verify', 'route.plan'],
-    }),
-  },
-});
-
-const server = await serveNode(logistics, {
-  node: 'server',
-  tools: {
-    'provider.scan.verify': async (input) => ({
-      accepted: true,
-      label: String(input.label),
-    }),
-    'route.plan': async (input) => ({
-      carrier: 'Northline Express',
-      eta: '24h',
-      routeNotes: `Route through ${String(input.destination)}`,
-    }),
-  },
-});
-```
+See [Wire a tool end to end](site/concepts/tools.md#wire-a-tool-end-to-end) for a
+complete, type-checked example of a command, nullable actor context, tool
+implementation, and topology allowlist. The same `tools` registry can be
+supplied to `serveNode(...)` for a separate Node host.
 
 Actor behavior uses assigned tools from the handler context. The node runner
 implements those tool ports at the process boundary. `withTools<TRegistry>()`

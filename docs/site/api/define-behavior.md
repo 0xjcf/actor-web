@@ -34,16 +34,20 @@ of them.
 
 ### Default behavior (no handlers)
 
-With a machine or FSM attached, handlers are **optional**: an event with no
-explicit handler transitions the machine/FSM and resolves `ask(...)` with the
-snapshot (`{ value, context }`); illegal transitions are rejected. So a
-machine-backed actor can be the whole behavior:
+With a machine or FSM attached, handlers are **optional**. An event that takes
+the default path transitions the machine/FSM and resolves `ask(...)` with
+`{ value, context }` if allowed. A refused transition resolves `ask(...)` with
+an `ActorTransitionErrorValue` (`ok: false`, code `INVALID_TRANSITION`) without
+running the handler. By contrast, an XState action that throws during
+synchronous command delivery rejects the local `ask()`. See
+[Using XState machines](/guides/xstate-transitions#synchronous-action-faults).
 
 ```ts
 const compare = defineBehavior<CompareEvent>().withMachine(compareMachine);
 ```
 
-`onMessage` still serves as the fallback for non-transition messages.
+When used with `onTransition`, `onMessage` handles events without a matching
+transition handler and bypasses transition checks for those events.
 
 ### `.build()` is optional
 
@@ -63,7 +67,9 @@ value (for example to inspect or reuse it). Building requires *either* a handler
 With `on`, each handler receives the message variant for its key.
 Return an explicit `reply` on every branch to infer its type:
 
-```ts
+```ts twoslash
+import { createActorSystem, defineBehavior } from '@actor-web/runtime';
+
 const counter = defineBehavior<{ type: 'READ' } | { type: 'LABEL'; prefix: string }>()
   .withContext({ count: 0 })
   .on({
@@ -71,9 +77,16 @@ const counter = defineBehavior<{ type: 'READ' } | { type: 'LABEL'; prefix: strin
     LABEL: async ({ context, message }) => ({ reply: `${message.prefix}${context.count}` }),
   });
 
-const ref = await system.spawn(counter);
-const count = await ref.ask({ type: 'READ' }); // number
-const label = await ref.ask({ type: 'LABEL', prefix: '#' }); // string
+const system = createActorSystem({ nodeAddress: 'local' });
+await system.start();
+try {
+  const ref = await system.spawn(counter, { id: 'counter' });
+  const count = await ref.ask({ type: 'READ' }); // number
+  const label = await ref.ask({ type: 'LABEL', prefix: '#' }); // string
+  console.log(count.toFixed(0), label.toUpperCase());
+} finally {
+  await system.stop();
+}
 ```
 
 For a separately declared protocol, associate each command with a reply using

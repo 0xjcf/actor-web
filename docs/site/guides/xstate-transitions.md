@@ -11,10 +11,18 @@ an XState machine. The machine constrains *which* transitions are legal; your
 
 ## 1. Define the machine
 
-```ts
-import { createMachine } from 'xstate';
+```ts twoslash include compare-machine
+import { setup } from 'xstate';
 
-export const compareMachine = createMachine({
+type CompareEvent =
+  | { type: 'SELECT_FORK' }
+  | { type: 'ACCEPT_FORK' }
+  | { type: 'SEND_TO_REVIEWER' }
+  | { type: 'APPROVE' };
+
+export const compareMachine = setup({
+  types: { events: {} as CompareEvent },
+}).createMachine({
   id: 'compare',
   initial: 'comparing',
   states: {
@@ -27,7 +35,9 @@ export const compareMachine = createMachine({
 
 ## 2. Attach it and handle transitions
 
-```ts
+```ts twoslash
+// @include: compare-machine
+// ---cut---
 import { defineBehavior } from '@actor-web/runtime';
 
 const compare = defineBehavior<CompareEvent>()
@@ -59,9 +69,9 @@ that command. Effects that ran before the throw aren't rolled back.
 
 The runtime passes the fault to [supervision](/concepts/supervision). With the
 `stop` strategy, the system emits one `actorStopped` event with reason
-`supervision-stop`. `send()` still only confirms enqueue acceptance, not
-processing or fault settlement. Startup, timer, and async invocation faults
-that occur outside that command's synchronous delivery are unchanged.
+`supervision-stop`. A resolved `send()` does not tell you whether the action
+succeeded. This `ask()` behavior does not cover startup, timer, or async
+invocation faults outside the command's synchronous delivery.
 
 ## When to prefer `withFSM`
 

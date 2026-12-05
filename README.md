@@ -254,6 +254,8 @@ await system.flush();
 
 ### 4. Supervision Trees
 
+<!-- Topology supervisor grouping in packages/actor-core-runtime/src/topology.ts; enforcement in start-actor-web-node.ts and actor-web-client.ts in the same directory. -->
+
 Erlang-style fault tolerance, declared in the topology:
 
 ```typescript
@@ -281,8 +283,9 @@ const topology = defineTopology({
 });
 ```
 
-`serveNode` and `startNode` enforce supervisor groups. The in-process
-`startRuntime` applies per-actor policies only. See
+`serveNode` and `startNode` enforce the supervisor groups owned by their node.
+`startRuntime` uses `startNode` for each selected node, so the same group and
+per-actor policies apply in-process. See
 [Supervision & fault tolerance](./docs/site/concepts/supervision.md) for the
 group rules.
 

@@ -68,9 +68,9 @@ The choice is about who wires the application, not how many actors it has.
 ### Define the behavior once
 
 Both startup examples use this same counter. Define it, then choose one of the
-two paths below.
+two paths below. The docs build type-checks both paths with this behavior.
 
-```ts
+```ts twoslash include onboarding-counter
 import { defineBehavior } from '@actor-web/runtime';
 
 type CounterCommand = { type: 'INCREMENT' } | { type: 'READ' };
@@ -91,7 +91,9 @@ const counterBehavior = defineBehavior<CounterCommand>()
 Suppose a board needs one total and, as tickets arrive, a separate count for
 each ticket. Both use `counterBehavior`; only their identities and start times differ.
 
-```ts
+```ts twoslash
+// @include: onboarding-counter
+// ---cut---
 import { startRuntime } from '@actor-web/runtime';
 import { actor, defineTopology, node } from '@actor-web/runtime/topology';
 
@@ -150,7 +152,9 @@ For a standalone host, use the same behavior without `actor()` or a topology.
 `createActorSystem()` constructs the system, `start()` starts it, and `spawn()`
 creates a live actor. Keep the returned ref rather than looking up a topology key.
 
-```ts
+```ts twoslash
+// @include: onboarding-counter
+// ---cut---
 import { createActorSystem } from '@actor-web/runtime';
 
 const system = createActorSystem({ nodeAddress: 'board' });
@@ -208,11 +212,16 @@ the reply. Use it for a read like `READ`, or for a mutation when you need its
 result: `await ref.ask({ type: 'INCREMENT' })` increments and returns the new
 count in one request. See [Messages](/concepts/messages#send-vs-ask-from-the-caller-side).
 
-You don't need `.commands()` to send a message. Use `counter.commands()` when
-a host needs a command-capable source with snapshots and subscriptions that it
-can `close()` on teardown. For a display-only component, pass
-`counter.readModel()` instead: it can observe the counter but cannot send or ask. See
-[Sources & the gateway](/concepts/sources-and-gateway) and the
+You don't need a source to call `send()` or `ask()` on a fixed actor. If a
+host needs a closable source, choose it based on what the host needs from
+the actor:
+
+- `.source()` for live snapshots and events **and** commands.
+- `.readModel()` for observation only.
+- `.commands()` for a caller that does not need projections. A local command
+  source can expose snapshots, but a gateway command source does not stream them.
+
+See [Sources & the gateway](/concepts/sources-and-gateway) and the
 [Ignite Element guide](/guides/ignite-element).
 
 ## Next
