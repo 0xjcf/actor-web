@@ -110,10 +110,7 @@
           "candidateId": "f6268bed-93b5-47ef-ba5a-49b282177cd8-candidate",
           "model": "gemma4:26b-a4b-it-q4_K_M",
           "callId": "bfdec5e4-5bb5-45a0-a554-a613d699a072",
-          "checkIds": [
-            "double-click",
-            "lost-confirmation-retry"
-          ]
+          "checkIds": ["double-click", "lost-confirmation-retry"]
         },
         {
           "phase": "settled",
@@ -133,9 +130,7 @@
           "candidateId": "a69730cb-6116-4ddf-a88f-b2dfd317cf18-candidate",
           "model": "gemma4:26b-a4b-it-q4_K_M",
           "callId": "afc2dc55-5c08-443e-a4e6-ee1bdf73dec1",
-          "checkIds": [
-            "out-of-order-save"
-          ]
+          "checkIds": ["out-of-order-save"]
         },
         {
           "phase": "settled",
@@ -239,9 +234,7 @@
           "candidateId": "95a37abd-7330-4596-bf40-22d2201ba666-candidate",
           "model": "gemma4:26b-a4b-it-q4_K_M",
           "callId": "a730cc01-922a-4696-8057-1698547dcfa7",
-          "checkIds": [
-            "out-of-order-save"
-          ]
+          "checkIds": ["out-of-order-save"]
         },
         {
           "phase": "settled",
@@ -359,9 +352,7 @@
           "candidateId": "03b368b2-0e77-40bc-a4e0-c4a4e0e8a6cd-candidate",
           "model": "gemma4:26b-a4b-it-q4_K_M",
           "callId": "9dc9a872-70f4-4c8d-ac1b-e69664d579ed",
-          "checkIds": [
-            "double-click"
-          ]
+          "checkIds": ["double-click"]
         },
         {
           "phase": "settled",
@@ -381,9 +372,7 @@
           "candidateId": "1d1078d6-0f7c-41f5-87c4-318f0067895d-candidate",
           "model": "gemma4:26b-a4b-it-q4_K_M",
           "callId": "59e20526-40c0-4d13-9fb0-638e5b8ffbd0",
-          "checkIds": [
-            "out-of-order-save"
-          ]
+          "checkIds": ["out-of-order-save"]
         },
         {
           "phase": "settled",

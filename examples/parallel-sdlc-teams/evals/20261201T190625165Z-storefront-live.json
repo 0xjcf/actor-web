@@ -110,10 +110,7 @@
           "candidateId": "880e1bd9-ff79-451f-8cb9-aced236ba79b-candidate",
           "model": "qwen3-coder:30b",
           "callId": "8f79ddfd-b847-4e86-8bc6-b59df49f662a",
-          "checkIds": [
-            "double-click",
-            "lost-confirmation-retry"
-          ]
+          "checkIds": ["double-click", "lost-confirmation-retry"]
         },
         {
           "phase": "settled",
@@ -125,10 +122,7 @@
           "elapsedMs": 1599,
           "validation": "passed",
           "decision": "approve",
-          "citations": [
-            "double-click",
-            "lost-confirmation-retry"
-          ]
+          "citations": ["double-click", "lost-confirmation-retry"]
         },
         {
           "phase": "dispatch",
@@ -137,9 +131,7 @@
           "candidateId": "472c8672-2c7a-43c9-97b0-d5644400da48-candidate",
           "model": "qwen3-coder:30b",
           "callId": "15f65274-5c9d-4c87-87a5-85848e6ab5ce",
-          "checkIds": [
-            "out-of-order-save"
-          ]
+          "checkIds": ["out-of-order-save"]
         },
         {
           "phase": "settled",
@@ -151,9 +143,7 @@
           "elapsedMs": 1333,
           "validation": "passed",
           "decision": "approve",
-          "citations": [
-            "out-of-order-save"
-          ]
+          "citations": ["out-of-order-save"]
         }
       ]
     },
@@ -246,9 +236,7 @@
           "candidateId": "69ea9d8b-6ccb-4612-8e95-0f3f77f651dd-candidate",
           "model": "qwen3-coder:30b",
           "callId": "ff8f2c7e-7440-4485-8f68-30c32cd97e77",
-          "checkIds": [
-            "out-of-order-save"
-          ]
+          "checkIds": ["out-of-order-save"]
         },
         {
           "phase": "settled",
@@ -260,9 +248,7 @@
           "elapsedMs": 1286,
           "validation": "passed",
           "decision": "approve",
-          "citations": [
-            "out-of-order-save"
-          ]
+          "citations": ["out-of-order-save"]
         }
       ]
     },
@@ -369,9 +355,7 @@
           "candidateId": "f92fdf4f-d698-4bbb-8929-2184817d9da1-candidate",
           "model": "qwen3-coder:30b",
           "callId": "24caf1bd-bff9-44da-b804-756506c025e1",
-          "checkIds": [
-            "double-click"
-          ]
+          "checkIds": ["double-click"]
         },
         {
           "phase": "settled",
@@ -384,9 +368,7 @@
           "validation": "failed",
           "code": "REVIEW_COVERAGE_MISSING",
           "decision": "approve",
-          "suppliedCitations": [
-            "double-click"
-          ]
+          "suppliedCitations": ["double-click"]
         },
         {
           "phase": "dispatch",
@@ -395,9 +377,7 @@
           "candidateId": "5adf489e-5ff8-4ce7-856f-2823a625afb7-candidate",
           "model": "qwen3-coder:30b",
           "callId": "8aebf70b-ae81-466d-a1d0-1afbbb6c9d86",
-          "checkIds": [
-            "out-of-order-save"
-          ]
+          "checkIds": ["out-of-order-save"]
         },
         {
           "phase": "settled",
@@ -409,9 +389,7 @@
           "elapsedMs": 1290,
           "validation": "passed",
           "decision": "approve",
-          "citations": [
-            "out-of-order-save"
-          ]
+          "citations": ["out-of-order-save"]
         }
       ]
     }

@@ -112,10 +112,7 @@
           "model": "qwen3-coder:30b",
           "promptRevision": 2,
           "callId": "c4918529-9f51-47eb-b83d-c9bc34533fc3",
-          "checkIds": [
-            "double-click",
-            "lost-confirmation-retry"
-          ]
+          "checkIds": ["double-click", "lost-confirmation-retry"]
         },
         {
           "phase": "settled",
@@ -127,10 +124,7 @@
           "elapsedMs": 1727,
           "validation": "passed",
           "decision": "approve",
-          "citations": [
-            "double-click",
-            "lost-confirmation-retry"
-          ]
+          "citations": ["double-click", "lost-confirmation-retry"]
         },
         {
           "phase": "dispatch",
@@ -140,9 +134,7 @@
           "model": "qwen3-coder:30b",
           "promptRevision": 2,
           "callId": "cc0eab69-8dd3-425f-86ad-463ef39c2028",
-          "checkIds": [
-            "out-of-order-save"
-          ]
+          "checkIds": ["out-of-order-save"]
         },
         {
           "phase": "settled",
@@ -154,9 +146,7 @@
           "elapsedMs": 1465,
           "validation": "passed",
           "decision": "approve",
-          "citations": [
-            "out-of-order-save"
-          ]
+          "citations": ["out-of-order-save"]
         }
       ]
     },
@@ -250,9 +240,7 @@
           "model": "qwen3-coder:30b",
           "promptRevision": 2,
           "callId": "e23dfe0c-15c1-4f36-b2cd-9b6214d40562",
-          "checkIds": [
-            "out-of-order-save"
-          ]
+          "checkIds": ["out-of-order-save"]
         },
         {
           "phase": "settled",
@@ -264,9 +252,7 @@
           "elapsedMs": 1452,
           "validation": "passed",
           "decision": "approve",
-          "citations": [
-            "out-of-order-save"
-          ]
+          "citations": ["out-of-order-save"]
         }
       ]
     },
@@ -374,9 +360,7 @@
           "model": "qwen3-coder:30b",
           "promptRevision": 2,
           "callId": "5cc5767c-03ea-44a3-8cda-2968901550e5",
-          "checkIds": [
-            "double-click"
-          ]
+          "checkIds": ["double-click"]
         },
         {
           "phase": "settled",
@@ -389,9 +373,7 @@
           "validation": "failed",
           "code": "REVIEW_COVERAGE_MISSING",
           "decision": "approve",
-          "suppliedCitations": [
-            "double-click"
-          ]
+          "suppliedCitations": ["double-click"]
         },
         {
           "phase": "dispatch",
@@ -401,9 +383,7 @@
           "model": "qwen3-coder:30b",
           "promptRevision": 2,
           "callId": "64323681-ff18-4f0c-b5d4-dc755200ed11",
-          "checkIds": [
-            "out-of-order-save"
-          ]
+          "checkIds": ["out-of-order-save"]
         },
         {
           "phase": "settled",
@@ -415,9 +395,7 @@
           "elapsedMs": 1620,
           "validation": "passed",
           "decision": "approve",
-          "citations": [
-            "out-of-order-save"
-          ]
+          "citations": ["out-of-order-save"]
         }
       ]
     }
