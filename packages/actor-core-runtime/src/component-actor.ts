@@ -381,8 +381,8 @@ export function createComponentActorBehavior(
 
   const behavior: ActorBehavior<ComponentActorMessage, ComponentActorContext> = {
     context: initialContext,
-    async onMessage({ message, actor }) {
-      const jsonContext = actor.getSnapshot().context as {
+    async onMessage({ message, context: previous }) {
+      const jsonContext = previous as {
         dependencies?: Record<string, ActorRef>;
         messageCount?: number;
         renderCount?: number;

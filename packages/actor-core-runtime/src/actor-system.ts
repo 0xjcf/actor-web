@@ -13,9 +13,10 @@
  */
 
 import type { ActorInstance } from './actor-instance.js';
-import type { ActorRef } from './actor-ref.js';
-import type { ActorToolbox, ActorToolRegistry, UntypedActorToolRegistry } from './actor-tools.js';
+import type { ActorRef, SpawnedActorRef, TypedActorAddress } from './actor-ref.js';
+import type { ActorToolbox, ActorToolRegistry } from './actor-tools.js';
 import type { UniversalTemplate } from './create-actor.js';
+import type { behaviorToolType } from './internal-behavior.js';
 import type { JsonValue, Message } from './types.js';
 import { Address, parse } from './utils/factories.js';
 
@@ -53,6 +54,20 @@ export interface MessageMap {
   readonly __messageMapBrand?: never; // Phantom type for brand identification
 }
 
+/** Producer metadata is optional for plain behaviors; fluent builders supply it. */
+export type SpawnBehavior<
+  TMessage extends ActorMessage,
+  TEmitted,
+  TContext,
+  TTools extends ActorToolRegistry,
+  TReplies extends object,
+> = ActorBehavior<TMessage, TEmitted, TTools, TContext> & {
+  readonly __contextType?: TContext;
+  readonly __replyTypes?: TReplies;
+};
+
+export type ActorIdentity = Pick<ActorPID, 'address'>;
+
 // ============================================================================
 // EXISTING INTERFACES (Updated for compatibility)
 // ============================================================================
@@ -68,10 +83,7 @@ export type CorrelationId = string;
 /**
  * Internal actor dependencies injected by the runtime.
  *
- * Public `defineBehavior(...)` and `ActorBehavior` handlers should use `message`,
- * `context`, `tools`, and advanced `actor` access instead of depending on this
- * plumbing directly.
- * Enhanced for pure actor model with machine + dependencies pattern
+ * These ports belong to runtime dispatch, not public behavior callbacks.
  */
 export interface ActorDependencies {
   readonly actorId: string;
@@ -80,7 +92,7 @@ export interface ActorDependencies {
   readonly emit: (event: ActorMessage) => void;
   readonly send: (to: unknown, message: ActorMessage) => Promise<void>;
   readonly ask: <T>(to: unknown, message: ActorMessage, timeout?: number) => Promise<T>;
-  readonly tools: ActorToolbox;
+  readonly tools: ActorToolbox<ActorToolRegistry>;
   readonly logger: unknown; // Logger - avoiding circular dependency
   readonly actorSystem?: unknown; // Will be properly typed when available
   readonly correlationManager?: unknown; // Will be properly typed when available
@@ -200,13 +212,13 @@ export interface SpawnOptions {
 
 export type ActorSubscribeOptions<TEventType extends string = string> =
   | {
-      readonly subscriber: ActorRef;
+      readonly subscriber: ActorIdentity;
       readonly subscribers?: never;
       readonly events?: readonly TEventType[];
     }
   | {
       readonly subscriber?: never;
-      readonly subscribers: readonly ActorRef[];
+      readonly subscribers: readonly ActorIdentity[];
       readonly events?: readonly TEventType[];
     };
 
@@ -240,11 +252,20 @@ export interface SupervisionStrategy {
  * @template TMessage - The message type this actor handles
  * @template TEmitted - The domain events this actor can emit
  */
-export interface ActorBehavior<
+export type BehaviorMessageParams<TMessage, TContext, TTools extends ActorToolRegistry = never> = {
+  readonly message: TMessage;
+  readonly context: TContext;
+} & ([TTools] extends [never] ? unknown : { readonly tools: ActorToolbox<TTools> });
+
+export type ActorBehavior<
   TMessage = ActorMessage,
   TEmitted = ActorMessage,
-  TTools extends ActorToolRegistry = UntypedActorToolRegistry,
-> {
+  TTools extends ActorToolRegistry = never,
+  TContext = unknown,
+> = Pick<
+  { readonly [behaviorToolType]: TTools },
+  [TTools] extends [never] ? never : typeof behaviorToolType
+> & {
   /**
    * Optional type definitions for compile-time validation
    * Inherited from BehaviorActorConfig to support type checking
@@ -264,33 +285,29 @@ export interface ActorBehavior<
    * Message handler - pure function that processes messages and returns communication plans
    *
    * @param params.message - The incoming message to process
-   * @param params.actor - Actor instance for state access and transitions
-   * @param params.tools - Tool ports assigned to this actor by the topology/node runner
+   * @param params.context - The actor's context at the start of this turn
+   * @param params.tools - Granted tool ports, only on tool-enabled behaviors
    * @returns MessagePlan describing communication intentions, or void for no action
    */
-  readonly onMessage: (params: {
-    readonly message: TMessage;
-    readonly actor: ActorInstance;
-    readonly tools: ActorToolbox<TTools>;
-  }) => MessagePlan<TEmitted> | Promise<MessagePlan<TEmitted>> | void | Promise<void>;
+  readonly onMessage: (
+    params: BehaviorMessageParams<TMessage, TContext, TTools>
+  ) => MessagePlan<TEmitted> | Promise<MessagePlan<TEmitted>> | void | Promise<void>;
 
   /**
    * Optional lifecycle hook - actor start
    * Called when the actor is first started
    */
-  readonly onStart?: (params: {
-    readonly actor: ActorInstance;
-    readonly tools: ActorToolbox<TTools>;
-  }) => MessagePlan<TEmitted> | Promise<MessagePlan<TEmitted>> | void | Promise<void>;
+  readonly onStart?: () =>
+    | MessagePlan<TEmitted>
+    | Promise<MessagePlan<TEmitted>>
+    | void
+    | Promise<void>;
 
   /**
    * Optional lifecycle hook - actor stop
    * Called when the actor is being stopped
    */
-  readonly onStop?: (params: {
-    readonly actor: ActorInstance;
-    readonly tools: ActorToolbox<TTools>;
-  }) => Promise<void> | void;
+  readonly onStop?: () => Promise<void> | void;
 
   /**
    * Supervision strategy for fault tolerance
@@ -303,7 +320,7 @@ export interface ActorBehavior<
    * Phase 2.1: Templates are extracted from behavior definitions, not options
    */
   readonly template?: UniversalTemplate | ((context: unknown) => string) | string;
-}
+};
 
 /**
  * Directory synchronization status for one connected peer.
@@ -435,22 +452,33 @@ export interface ActorSystem {
    * Spawn a new actor with the given behavior or definition
    * Accepts ActorBehavior or fluent builder (auto-builds internally)
    */
-  spawn<TMessage extends ActorMessage = ActorMessage, TEmitted = ActorMessage, TContext = unknown>(
-    behavior: ActorBehavior<TMessage, TEmitted> | { build(): ActorBehavior<TMessage, TEmitted> },
+  spawn<
+    TMessage extends ActorMessage = ActorMessage,
+    TEmitted = ActorMessage,
+    TContext = unknown,
+    TTools extends ActorToolRegistry = never,
+    TReplies extends object = object,
+  >(
+    behavior:
+      | SpawnBehavior<TMessage, TEmitted, TContext, TTools, TReplies>
+      | { build(): SpawnBehavior<TMessage, TEmitted, TContext, TTools, TReplies> },
     options?: SpawnOptions
-  ): Promise<ActorRef<TContext, TMessage>>;
+  ): Promise<SpawnedActorRef<TContext, TMessage, TReplies>>;
 
   /**
-   * Look up an actor by its path
+   * Look up an actor using an address from spawn or a topology descriptor.
    */
-  lookup<TContext = unknown, TMessage extends ActorMessage = ActorMessage>(
-    path: string
-  ): Promise<ActorRef<TContext, TMessage> | undefined>;
+  lookup<TContext, TMessage extends ActorMessage, TReplies extends object>(
+    path: TypedActorAddress<TContext, TMessage, TReplies>
+  ): Promise<SpawnedActorRef<TContext, TMessage, TReplies> | undefined>;
+
+  /** Raw addresses do not establish a command or snapshot contract. */
+  lookup(path: string): Promise<ActorRef | undefined>;
 
   /**
    * Stop an actor
    */
-  stop(ref: ActorRef): Promise<void>;
+  stop(ref: ActorIdentity): Promise<void>;
   /**
    * Stop the actor system
    */
@@ -504,35 +532,9 @@ export interface ActorSystem {
    * ```
    */
   subscribe<TEventType extends string = string>(
-    publisher: ActorRef,
+    publisher: ActorIdentity,
     options: ActorSubscribeOptions<TEventType>
   ): Promise<() => Promise<void>>;
-
-  /**
-   * Spawn an event collector actor for testing purposes
-   *
-   * Event collectors use pure actor patterns to collect events via message passing.
-   * They respond to control messages (GET_EVENTS, CLEAR_EVENTS, START/STOP_COLLECTING)
-   * and collect all other messages as events.
-   *
-   * @param options - Collector configuration
-   * @param options.id - Optional ID for the collector actor
-   * @param options.autoStart - Whether to start collecting immediately (default: true)
-   * @returns Promise resolving to the collector actor PID
-   *
-   * @example
-   * ```typescript
-   * const collector = await system.spawnEventCollector({ id: 'test-collector' });
-   *
-   * // Subscribe collector to events
-   * await system.subscribe(publisher, { subscriber: collector });
-   *
-   * // Get collected events using ask pattern
-   * const result = await collector.ask({ type: 'GET_EVENTS' });
-   * log.debug('Collected events:', result.events);
-   * ```
-   */
-  spawnEventCollector(options?: { id?: string; autoStart?: boolean }): Promise<ActorRef>;
 
   // ============================================================================
   // TEST SYNCHRONIZATION UTILITIES
@@ -568,24 +570,17 @@ export interface ActorSystem {
   isTestMode(): boolean;
 
   /**
-   * Flush all pending messages in all mailboxes until system is idle
-   * Useful for test synchronization when not using test mode
+   * Drain queued messages from local mailboxes.
    *
    * Processes messages round-robin across all actors to maintain fairness.
-   * Includes safeguards against infinite loops from self-sending actors.
+   * This is not an idle barrier: it does not wait for already-running turns
+   * with empty mailboxes, timers, or work on remote nodes.
    *
    * @param options Configuration for flush operation
-   * @param options.timeout Maximum time to wait for idle state (default: 5000ms)
+   * @param options.timeout Time budget checked between rounds (default: 5000ms)
    * @param options.maxRounds Maximum processing rounds to prevent infinite loops (default: 1000)
-   * @returns Promise that resolves when all messages are processed
+   * @returns Promise that resolves when no local mailbox has queued messages
    * @throws Error if timeout is exceeded or max rounds is reached
-   *
-   * @example
-   * ```typescript
-   * await counter.send({ type: 'INCREMENT' });
-   * await system.flush(); // Wait for all messages to be processed
-   * const events = await collector.ask({ type: 'GET_EVENTS' });
-   * ```
    */
   flush(options?: { timeout?: number; maxRounds?: number }): Promise<void>;
 
@@ -658,8 +653,8 @@ export interface ActorSystem {
   onShutdown(handler: () => Promise<void>): void;
 
   /**
-   * Subscribe to system lifecycle events
-   * @param listener - Function to call when system events occur
+   * Observe live lifecycle events processed by this actor system (no history replay).
+   * @param listener - Receives the lifecycle type, timestamp, and event-specific data
    * @returns Unsubscribe function to stop receiving events
    */
   subscribeToSystemEvents(listener: (event: Message) => void): () => void;
@@ -816,9 +811,8 @@ export interface ActorSupervisor {
  *
  * This is the ingress boundary, and it must admit exactly what the minter mints:
  * anything `Address.from` would reject (e.g. an id embedding the reserved
- * `/callback/` discriminator segment) must NOT be admitted here either, or
- * `enqueueMessage`'s `.includes('/callback/')` fast path would misroute it. So
- * ingress routes through the factory rather than hand-casting the brand. The one
+ * `/callback/` discriminator segment) must NOT be admitted here either. Ingress
+ * routes through the factory rather than hand-casting the brand. The one
  * deliberate exception is the guardian's own well-known sentinel
  * `actor://local/guardian`, which the minter reserves but which must still
  * round-trip losslessly off the wire (and only on the local node).

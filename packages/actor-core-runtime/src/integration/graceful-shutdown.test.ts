@@ -148,13 +148,11 @@ describe('Graceful Shutdown and Lifecycle Management', () => {
       // ✅ PURE ACTOR MODEL: Use defineBehavior with context for OTP-style reply pattern
       const behavior = defineBehavior<ActorMessage>()
         .withContext({ state: 'idle' })
-        .onMessage(async ({ message, actor }) => {
+        .onMessage(async ({ message, context }) => {
           log.debug('🔍 TEST DEBUG: Actor received message', {
             type: message.type,
             hasCorrelationId: !!message._correlationId,
           });
-
-          const context = actor.getSnapshot().context;
           if (message.type === 'PROCESS') {
             log.debug('Processing message', { message });
 
@@ -283,79 +281,80 @@ describe('Graceful Shutdown and Lifecycle Management', () => {
   });
 
   describe('System Events During Shutdown', () => {
-    it.skip('should emit proper events during shutdown', async () => {
-      // ✅ PURE ACTOR MODEL: Use the system's built-in event subscription
-      const collectedEvents: string[] = [];
+    it('notifies public observers through the final stopped event in normal mailbox mode', async () => {
+      system.disableTestMode();
+      const actor = await system.spawn({ onMessage: () => undefined }, { id: 'test-actor' });
+      const events: Array<{ type: string; [key: string]: unknown }> = [];
+      const unsubscribe = system.subscribeToSystemEvents((event) => events.push(event));
+      try {
+        await system.stop();
+        const shutdownEvents = events.filter(
+          ({ type, data }) =>
+            type === 'stopping' ||
+            type === 'stopped' ||
+            ((type === 'actorStopping' || type === 'actorStopped') &&
+              (data as { address?: string } | null)?.address === actor.address)
+        );
+        expect(shutdownEvents.map(({ type }) => type)).toEqual([
+          'stopping',
+          'actorStopping',
+          'actorStopped',
+          'stopped',
+        ]);
+      } finally {
+        unsubscribe();
+      }
+    });
 
-      // Subscribe to system events using the public API
-      const unsubscribe = system.subscribeToSystemEvents((event) => {
-        log.debug('🔍 GRACEFUL SHUTDOWN TEST: Raw system event:', event);
-        log.debug('Raw system event:', event);
-        // Handle different event formats
-        if (typeof event === 'object' && event !== null) {
-          if ('eventType' in event && typeof event.eventType === 'string') {
-            log.debug('🔍 GRACEFUL SHUTDOWN TEST: Adding eventType:', event.eventType);
-            collectedEvents.push(event.eventType);
-          } else if ('type' in event && typeof event.type === 'string') {
-            log.debug('🔍 GRACEFUL SHUTDOWN TEST: Adding type:', event.type);
-            collectedEvents.push(event.type);
-          }
-        }
+    it('isolates systems and failing observers and stops delivery on unsubscribe', async () => {
+      const peer = createActorSystem({ nodeAddress: 'system-event-peer' });
+      peer.enableTestMode();
+      const unsubscribeBroken = system.subscribeToSystemEvents(() => {
+        throw new Error('observer failure');
       });
+      const unsubscribeRejecting = system.subscribeToSystemEvents(async () => {
+        throw new Error('async observer failure');
+      });
+      const observer = vi.fn();
+      const unsubscribe = system.subscribeToSystemEvents(observer);
+      await peer.start();
+      const peerObserver = vi.fn();
+      const unsubscribePeer = peer.subscribeToSystemEvents(peerObserver);
+      try {
+        const behavior: ActorBehavior = { onMessage: () => undefined };
+        const peerActor = await peer.spawn(behavior, { id: 'peer-actor' });
+        expect(peerObserver).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'actorSpawned',
+            data: expect.objectContaining({ address: peerActor.address }),
+          })
+        );
+        expect(observer).not.toHaveBeenCalled();
 
-      log.debug(
-        '🔍 GRACEFUL SHUTDOWN TEST: After subscribing, unsubscribe function:',
-        typeof unsubscribe
-      );
+        const actor = await system.spawn(behavior, { id: 'local-actor' });
+        await actor.stop();
+        expect(observer.mock.calls.map(([event]) => event.type)).toEqual([
+          'actorSpawned',
+          'actorStopping',
+          'actorStopped',
+        ]);
+        expect(observer).toHaveBeenLastCalledWith({
+          type: 'actorStopped',
+          eventType: 'actorStopped',
+          timestamp: expect.any(Number),
+          data: { address: actor.address },
+        });
+        expect(peerObserver).toHaveBeenCalledTimes(1);
 
-      // Give subscription time to set up (since it's async)
-      await system.flush();
-
-      log.debug('Before spawning test actor', { collectedEvents });
-
-      // Spawn an actor (which will emit actorSpawned)
-      await system.spawn(
-        {
-          onMessage: async () => undefined,
-        },
-        { id: 'test-actor' }
-      );
-
-      // Flush to ensure spawn events are processed
-      await system.flush();
-      await createActorDelay(20);
-
-      log.debug('After spawning test actor', { collectedEvents });
-
-      // Record spawn events
-      const spawnEvents = [...collectedEvents];
-      collectedEvents.length = 0;
-
-      // Stop the system
-      await system.stop();
-      await createActorDelay(20);
-
-      // System is stopped, no need to flush
-
-      // Log actual events for debugging
-      log.debug('Spawn events:', { spawnEvents });
-      log.debug('Shutdown events:', { collectedEvents });
-
-      // Clean up subscription
-      unsubscribe();
-
-      // Test spawn events
-      expect(spawnEvents).toContain('actorSpawned');
-
-      // Test shutdown events
-      expect(collectedEvents).toContain('stopping');
-      expect(collectedEvents).toContain('actorStopping');
-
-      // Verify order - stopping should come before actorStopping
-      const stoppingIndex = collectedEvents.indexOf('stopping');
-      const actorStoppingIndex = collectedEvents.indexOf('actorStopping');
-      if (stoppingIndex >= 0 && actorStoppingIndex >= 0) {
-        expect(stoppingIndex).toBeLessThan(actorStoppingIndex);
+        unsubscribe();
+        await system.spawn(behavior, { id: 'after-unsubscribe' });
+        expect(observer).toHaveBeenCalledTimes(3);
+      } finally {
+        unsubscribe();
+        unsubscribeBroken();
+        unsubscribeRejecting();
+        unsubscribePeer();
+        await peer.stop();
       }
     });
   });
@@ -436,9 +435,7 @@ describe('Graceful Shutdown and Lifecycle Management', () => {
       // ✅ PURE ACTOR MODEL: Use defineBehavior with context tracking message count
       const behavior = defineBehavior<ActorMessage>()
         .withContext({ messageCount: 0 })
-        .onMessage(async ({ message, actor }) => {
-          const context = actor.getSnapshot().context as { messageCount: number };
-
+        .onMessage(async ({ message, context }) => {
           // Use OTP-style reply for ask pattern
           if (message._correlationId) {
             return {

@@ -73,14 +73,9 @@ describe('ActorToolbox', () => {
       },
       ['provider.scan.verify']
     );
-    const executeWithOptions = toolbox.execute as (
-      name: 'provider.scan.verify',
-      input: ScanInput,
-      options: { readonly timeoutMs: number }
-    ) => Promise<ScanResult>;
 
     await expect(
-      executeWithOptions('provider.scan.verify', { label: 'slow' }, { timeoutMs: 5 })
+      toolbox.execute('provider.scan.verify', { label: 'slow' }, { timeoutMs: 5 })
     ).rejects.toMatchObject({
       name: 'ActorToolTimeoutError',
       code: 'ACTOR_TOOL_TIMEOUT',
@@ -192,14 +187,9 @@ describe('ActorToolbox', () => {
       scanActor.tools
     );
 
-    const result = await (
-      scanActor.behavior as { onMessage?: (params: unknown) => Promise<unknown> | unknown }
-    )?.onMessage?.({
+    const result = await scanActor.behavior.onMessage({
       message: { type: 'SCAN', label: 'HVAC' },
-      actor: {
-        id: 'actor://worker/scanner',
-        getSnapshot: () => ({ context: undefined }),
-      },
+      context: undefined,
       tools: toolbox,
     });
 

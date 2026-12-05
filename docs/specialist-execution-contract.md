@@ -3,12 +3,12 @@
 AW-00-02 contract for the [Actor-Web milestone](todos.md). This specifies the
 host obligations for one local specialist assignment without changing the portable
 API. The scripted, in-memory source reviewer is the first consumer of the initial
-[`@actor-web/agent/runner` runner](../packages/actor-agent/README.md#in-process-agent-runner).
+[hosted `createAgent` implementation](../packages/actor-agent/README.md#in-process-agent-runner).
 
 ## Boundaries
 
 - A specialist spec fixes one purpose, a system prompt, requested tool
-  descriptions, and an output parser. [`createAgent`](../packages/actor-agent/src/portable.ts)
+  descriptions, and an output parser. [`bindAgentSpec`](../packages/actor-agent/src/portable.ts)
   creates a `FocusedAgent`. Its `run(context): Promise<Content>` calls
   `AgentRunner.run(request): Promise<string>` and parses the returned text
   with the original assignment. Expected host execution failures reject the
@@ -17,7 +17,7 @@ API. The scripted, in-memory source reviewer is the first consumer of the initia
   assignment revision. Actor-Web runs the actor and enforces configured toolbox
   grants. The product or workflow owner decides whether validated content is
   usable for the current assignment; parsing does not advance a workflow.
-- The actor loop speaks [`ActorAgentLoopReply`](../packages/actor-agent/src/index.ts).
+- The actor loop speaks [`ActorAgentLoopReply`](../packages/actor-agent/src/agent-loop.ts).
   Its `{ ok: false, error }` replies remain data at the actor boundary. A host
   adapter must preserve the failure category when rejecting the portable
   promise, rather than turn an actor error into model text.
@@ -70,7 +70,7 @@ API. The scripted, in-memory source reviewer is the first consumer of the initia
 
 ## Stop, settlement, and evidence
 
-The portable `createAgent` forwards an `AbortSignal`; it does not prevent dispatch or wait
+`bindAgentSpec` forwards an `AbortSignal`; it does not prevent dispatch or wait
 for cleanup by itself. In the bounded profile, a stop request closes admission
 to new turns and tool calls and invalidates unaccepted results. It signals
 admitted work to stop where supported. Track underlying provider/tool work
@@ -102,9 +102,8 @@ absent fields, and exclude diagnostics, usage, credentials, and wire framing.
 This limits what the local adapter dispatches and accepts, not allocation,
 network traffic, or remote effects.
 
-The AW-03-02 local adapter adds an opt-in observation via
-`createAgentRunner(...).start(request)`. Abort still uses `request.signal`. The
-handle separates `result` (the same text or error as `run(request)`) from
+The AW-03-02 local adapter exposes settlement via `agent.start(task, { signal })`.
+The handle separates the raw `result` promise from
 `waitForSettlement(timeoutMs)`. Waiting does not stop work or change the
 execution deadlines. Use a bounded wait or pass zero to inspect without waiting:
 
@@ -120,9 +119,11 @@ This observation does not detect work detached by a provider or tool. It is
 not a correlated evidence receipt or a second route for accepting late results.
 The generic portable `run` return type is unchanged.
 
-AW-04-01 adds opt-in local evidence: `start(request, { assignmentId, revision })`
-adds `readEvidence()` and `validateOutput(parse)` to the handle. The assignment
-ID is an opaque host reference, not task text or a secret. The snapshot is
+AW-04-01 adds opt-in local evidence: pass `evidence: { assignmentId, revision }`
+in the options for `agent.start` to get `readEvidence()`. With or without
+evidence, `validateOutput()` runs the bound spec parser against the task.
+The host can instead supply a custom parser; both forms share one attempt.
+The assignment ID is an opaque host reference, not task text or a secret. The snapshot is
 absent before an owned startup attempt; its session ID identifies that attempt,
 not proof that the actor opened. The trace uses
 [runtime receipt semantics](provider-neutral-agent-execution-contract.md):
@@ -141,10 +142,10 @@ not proof that the actor opened. The trace uses
   startup has no stop receipt. A wait timeout does not add an event or release
   the fence.
 - `LOCAL_OUTPUT_VALIDATION` records `passed`, `failed`, or `interrupted` after
-  the supplied parser runs on that handle's successful raw result. The parser
-  can be asynchronous, is invoked at most once, and is skipped if the raw result
-  fails or the signal is already aborted. Validation is outside managed
-  cleanup and does not establish assignment freshness or workflow acceptance.
+  the bound or custom parser runs on that handle's successful raw result.
+  Validation is skipped if the raw result fails or the signal is already
+  aborted. Validation is outside managed cleanup and does not establish
+  assignment freshness or workflow acceptance.
 
 This is a bounded, detached trace, separate from business content. `truncated`
 marks an incomplete retained prefix. Receipts omit task, prompt, tool and
@@ -153,19 +154,19 @@ observations, not terminal workflow receipts: the generic trace status stays
 `pending` even when cleanup has settled. The receipts do not establish
 authorization, durable effect outcomes, or remote settlement.
 The [scripted reviewer](../examples/portable-specialist/review.ts) shows both
-the plain portable result and the observed local handle.
+the typed result and the observed local handle.
 
 ## Consumer example
 
 For the built-in local executor, `createAgent({ spec, ...options })` from
-`@actor-web/agent/runner` combines runner construction and portable binding.
-Use the lower-level runner when you need its settlement or evidence handles.
+`@actor-web/agent` binds the spec once. Use `agent.run` for the typed
+result or `agent.start` for a handle with settlement and optional evidence.
 
-This portable factory binds a typed reviewer to a supplied runner. It neither starts
-an actor nor grants the requested read tool.
+For a custom backend, the portable factory binds a typed reviewer to a supplied
+runner. It neither starts an actor nor grants the requested read tool.
 
 ```ts
-import { createAgent, type AgentRunner } from '@actor-web/agent/portable';
+import { bindAgentSpec, type AgentRunner } from '@actor-web/agent/portable';
 import { structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 
@@ -175,7 +176,7 @@ type Assignment = {
 };
 
 export function createReviewer(runner: AgentRunner<Assignment, 'review'>) {
-  return createAgent(runner, {
+  return bindAgentSpec(runner, {
     purpose: 'review',
     systemPrompt: 'Review the supplied sources and cite the relevant excerpt.',
     tools: [{
@@ -233,3 +234,11 @@ On `@actor-web/agent@0.2.1`, use `createOpenAiCompatibleLlmProvider` and
 The host still supplies the endpoint, model and any headers. An endpoint whose
 path ends in `/responses` selects the Responses wire format; other endpoints
 use Chat Completions. The task cannot change those settings.
+
+Optional `temperature` and `maxOutputTokens` are also fixed by the host.
+Omitting them leaves provider defaults in place. For an enabled diagnostic
+trace, `trace.model` overrides the provider's `modelMetadata`; an unlabeled
+custom provider is recorded as `custom` / `unspecified`. Adapter metadata
+identifies the configured model, not a provider-confirmed resolved model.
+It excludes transport settings and does not change evidence, validation,
+or the portable result contract.

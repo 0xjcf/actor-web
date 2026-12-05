@@ -16,9 +16,10 @@ import {
   type ActorSystemImpl,
   createActorSystem,
 } from '../actor-system-impl.js';
-import { defineBehavior } from '../index.js';
 import { Logger } from '../logger.js';
 import type { Message } from '../types.js';
+import { defineBehavior } from '../unified-actor-builder.js';
+import { createActorReadModelSource } from './actor-source.js';
 
 const log = Logger.namespace('TEST');
 describe('Actor Event Emission', () => {
@@ -87,8 +88,8 @@ describe('Actor Event Emission', () => {
 
       const counterBehavior = defineBehavior<CounterMessage>()
         .withContext<CounterContext>({ count: 0 })
-        .onMessage(({ message, actor }) => {
-          const ctx = actor.getSnapshot().context;
+        .onMessage(({ message, context }) => {
+          const ctx = context;
           // Cast to ActorMessage to access correlationId
           const actorMessage = message as unknown as ActorMessage;
           log.debug('🎯 COUNTER ACTOR: Processing message', {
@@ -317,25 +318,16 @@ describe('Actor Event Emission', () => {
 
       const actor = await system.spawn(loggerBehavior, { id: 'logger' });
 
-      // ✅ PURE ACTOR MODEL: Create event collectors for specific event types
-      const infoCollector = await system.spawnEventCollector({
-        id: 'info-collector',
-        autoStart: true,
-      });
+      const info = await createEventSubscriber('info-subscriber');
+      const error = await createEventSubscriber('error-subscriber');
 
-      const errorCollector = await system.spawnEventCollector({
-        id: 'error-collector',
-        autoStart: true,
-      });
-
-      // Subscribe collectors to specific event types
+      // Subscribe to separate event types to verify routing.
       await system.subscribe(actor, {
-        subscriber: infoCollector,
+        subscriber: info.subscriber,
         events: ['INFO'],
       });
-
       await system.subscribe(actor, {
-        subscriber: errorCollector,
+        subscriber: error.subscriber,
         events: ['ERROR'],
       });
 
@@ -376,31 +368,8 @@ describe('Actor Event Emission', () => {
       expect(status).toBeDefined();
       expect(status).toBe('OK'); // Logger actor should return 'OK' status
 
-      const infoResponse = await infoCollector.ask<{
-        collectedEvents: ActorMessage[];
-        totalReceived: number;
-        isActive: boolean;
-      }>({
-        type: 'GET_EVENTS',
-        waitForCount: 1, // Wait for 1 INFO event
-        timeout: 1000,
-      });
-
-      const errorResponse = await errorCollector.ask<{
-        collectedEvents: ActorMessage[];
-        totalReceived: number;
-        isActive: boolean;
-      }>({
-        type: 'GET_EVENTS',
-        waitForCount: 1, // Wait for 1 ERROR event
-        timeout: 1000,
-      });
-
-      // ✅ UNIFIED API DESIGN Phase 2.1: OTP-style emit should produce events
-      expect(infoResponse.collectedEvents).toHaveLength(1); // One INFO event should be emitted
-      expect(errorResponse.collectedEvents).toHaveLength(1); // One ERROR event should be emitted
-      expect(infoResponse.collectedEvents[0].type).toBe('INFO');
-      expect(errorResponse.collectedEvents[0].type).toBe('ERROR');
+      expect(info.receivedEvents.map(({ type }) => type)).toEqual(['INFO']);
+      expect(error.receivedEvents.map(({ type }) => type)).toEqual(['ERROR']);
     });
   });
 
@@ -431,11 +400,11 @@ describe('Actor Event Emission', () => {
 
       const behavior = defineBehavior<ActorMessage>()
         .withMachine(valueMachine)
-        .onMessage(({ message, actor }) => {
+        .onMessage(({ message, context }) => {
           if (message.type === 'INCREMENT') {
             // Update machine state using the UPDATE_VALUE event
-            const currentSnapshot = actor.getSnapshot();
-            const currentValue = (currentSnapshot.context as { value?: number })?.value || 0;
+
+            const currentValue = (context as { value?: number })?.value || 0;
             const newValue = currentValue + 1;
 
             // Use OTP pattern to return updated context
@@ -445,8 +414,7 @@ describe('Actor Event Emission', () => {
           }
           // ✅ FRAMEWORK-STANDARD: Use business message type, never 'RESPONSE'
           if (message.type === 'GET_VALUE') {
-            const currentSnapshot = actor.getSnapshot();
-            const currentValue = (currentSnapshot.context as { value?: number })?.value || 0;
+            const currentValue = (context as { value?: number })?.value || 0;
 
             // Return value as reply using OTP pattern
             return {
@@ -504,7 +472,7 @@ describe('Actor Event Emission', () => {
 
       const batchBehavior = defineBehavior<ActorMessage>()
         .withMachine(batchMachine)
-        .onMessage(({ message, actor }) => {
+        .onMessage(({ message, context }) => {
           log.debug('🔄 BATCH PROCESSOR: Message received', {
             type: message.type,
             hasCorrelationId: !!message._correlationId,
@@ -520,9 +488,8 @@ describe('Actor Event Emission', () => {
             });
 
             // Get current state from machine
-            const currentSnapshot = actor.getSnapshot();
-            const currentProcessed =
-              (currentSnapshot.context as { processed?: number })?.processed || 0;
+
+            const currentProcessed = (context as { processed?: number })?.processed || 0;
             const newProcessed = currentProcessed + items.length;
 
             // ✅ UNIFIED API DESIGN Phase 2.1: Emit multiple events
@@ -562,9 +529,7 @@ describe('Actor Event Emission', () => {
           }
           // ✅ FRAMEWORK-STANDARD: Use business message type, never 'RESPONSE'
           if (message.type === 'GET_STATS') {
-            const currentSnapshot = actor.getSnapshot();
-            const currentProcessed =
-              (currentSnapshot.context as { processed?: number })?.processed || 0;
+            const currentProcessed = (context as { processed?: number })?.processed || 0;
 
             // Return stats as reply using OTP pattern
             return {
@@ -637,120 +602,29 @@ describe('Actor Event Emission', () => {
   });
 
   describe('Event Message Format', () => {
-    it('should properly format emitted events as ActorMessages', async () => {
-      const behavior = defineBehavior<ActorMessage>()
-        .withContext({})
-        .onMessage(({ message }) => {
-          if (message.type === 'TRIGGER') {
-            // For context actors, return current context
-            return { context: {} };
-          }
-          // ✅ FRAMEWORK-STANDARD: Use business message type, never 'RESPONSE'
-          if (message.type === 'CHECK') {
-            // Return checked status using OTP pattern
-            return {
-              reply: { checked: true },
-            };
-          }
-          // For XState actors, always return empty object to maintain state
-          return {};
-        });
-
+    it('observes only explicit emitted events, with their envelope and payload', async () => {
+      const emitted = { type: 'FORMATTED', value: 42, _timestamp: 123, _version: '1.0.0' };
+      const behavior = defineBehavior<{ type: 'TRIGGER' } | { type: 'CHECK' }, typeof emitted>().on(
+        {
+          TRIGGER: () => ({ emit: [emitted], reply: { triggered: true } }),
+          CHECK: () => ({ reply: { checked: true } }),
+        }
+      );
       const actor = await system.spawn(behavior, { id: 'formatter' });
-
-      // ✅ PURE ACTOR MODEL: Use event collector
-      const collector = await system.spawnEventCollector({
-        id: 'format-event-collector',
-        autoStart: true,
+      const source = createActorReadModelSource(actor);
+      const events: ActorMessage[] = [];
+      const unsubscribe = source.subscribeEvent((event) => {
+        events.push(event);
       });
 
-      // Subscribe collector to all events
-      await system.subscribe(actor, {
-        subscriber: collector,
-      });
-
-      actor.send({
-        type: 'TRIGGER',
-      });
-
-      // Flush all pending messages
-      await (system as ActorSystemImpl).flush();
-
-      // Use ask to synchronize
-      const result = await actor.ask({
-        type: 'CHECK',
-      });
-
-      expect(result).toEqual({ checked: true });
-
-      const eventsResponse = await collector.ask<{
-        collectedEvents: ActorMessage[];
-        totalReceived: number;
-        isActive: boolean;
-      }>({
-        type: 'GET_EVENTS',
-      });
-
-      // Event emission is not part of OTP pattern - events array should be empty
-      expect(eventsResponse.collectedEvents).toHaveLength(0);
-    });
-
-    it('should preserve ActorMessage format if event is already formatted', async () => {
-      const behavior = defineBehavior<ActorMessage>()
-        .withContext({})
-        .onMessage(({ message }) => {
-          if (message.type === 'TRIGGER') {
-            // For context actors, return current context
-            return { context: {} };
-          }
-          // ✅ FRAMEWORK-STANDARD: Use business message type, never 'RESPONSE'
-          if (message.type === 'VERIFY') {
-            // Return verified status using OTP pattern
-            return {
-              reply: { verified: true },
-            };
-          }
-          // For XState actors, always return empty object to maintain state
-          return {};
-        });
-
-      const actor = await system.spawn(behavior, { id: 'message-emitter' });
-
-      // ✅ PURE ACTOR MODEL: Use event collector
-      const collector = await system.spawnEventCollector({
-        id: 'preserve-event-collector',
-        autoStart: true,
-      });
-
-      // Subscribe collector to all events
-      await system.subscribe(actor, {
-        subscriber: collector,
-      });
-
-      actor.send({
-        type: 'TRIGGER',
-      });
-
-      // Flush all pending messages
-      await (system as ActorSystemImpl).flush();
-
-      // Use ask to ensure event processing is complete
-      const result = await actor.ask({
-        type: 'VERIFY',
-      });
-
-      expect(result).toEqual({ verified: true });
-
-      const eventsResponse = await collector.ask<{
-        collectedEvents: ActorMessage[];
-        totalReceived: number;
-        isActive: boolean;
-      }>({
-        type: 'GET_EVENTS',
-      });
-
-      // Event emission is not part of OTP pattern - events array should be empty
-      expect(eventsResponse.collectedEvents).toHaveLength(0);
+      try {
+        expect(await actor.ask({ type: 'TRIGGER' })).toEqual({ triggered: true });
+        expect(await actor.ask({ type: 'CHECK' })).toEqual({ checked: true });
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ ...emitted, address: actor.address });
+      } finally {
+        unsubscribe();
+      }
     });
   });
 });

@@ -43,6 +43,8 @@ jobs:
       # @actor-web/* need built artifacts first.
       - name: Build workspace packages
         run: pnpm build
+      - name: Check reviewed public API
+        run: pnpm test:public-api && pnpm api:check
       - name: Format check
         run: pnpm exec biome format .
       - name: Lint
@@ -53,5 +55,11 @@ jobs:
         run: pnpm typecheck
       - name: Test
         run: pnpm test:all
+      - name: Retail investigation held-out replay
+        run: pnpm examples:investigation:replay
+      - name: Policy retrieval lab
+        run: pnpm examples:policy-retrieval-lab
+      - name: Support capstone fault walkthrough
+        run: pnpm examples:support-capstone:faults
       - name: Architecture boundaries
         run: pnpm architecture:check

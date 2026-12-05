@@ -1,9 +1,9 @@
+import { defineBehavior } from '@actor-web/runtime';
 import {
   createRuntimeGatewayReadModelSource,
   type RuntimeGatewayReadModelSource,
-} from '@actor-web/runtime';
-import { defineBehavior } from '@actor-web/runtime/browser';
-import { serveNode } from '@actor-web/runtime/node';
+  serveNode,
+} from '@actor-web/runtime/node';
 import type { ReceiptLookupReply } from '../check-protocol.js';
 import { expectOk } from '../definitions.js';
 import { allocateDemoTeams, publishDemoDefinitions } from '../scenario.js';

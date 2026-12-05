@@ -4,10 +4,15 @@
   "type": "module",
   "scripts": {
     "demo": "tsc --module node16 --target es2022 --strict --skipLibCheck --outDir dist demo.ts && node dist/demo.js",
-    "demo:planner": "tsc --module node16 --target es2022 --strict --skipLibCheck --outDir dist planner-read.ts && node --experimental-import-meta-resolve --test planner-read-demo.mjs"
+    "demo:planner": "tsc --module node16 --target es2022 --strict --skipLibCheck --outDir dist planner-read.ts && node --experimental-import-meta-resolve --test planner-read-demo.mjs",
+    "build:gate": "tsc --module node16 --target es2022 --strict --skipLibCheck --outDir dist gated-chain-demo.ts",
+    "demo:gate": "pnpm build:gate && node dist/gated-chain-demo.js",
+    "demo:gate:live": "pnpm build:gate && node --env-file=../../.env.local dist/gated-chain-demo.js --live",
+    "demo:gate:local": "pnpm build:gate && node --import ../local-generation/load-env.js dist/gated-chain-demo.js --local"
   },
   "dependencies": {
     "@actor-web/agent": "workspace:*",
+    "@actor-web/example-local-generation": "workspace:*",
     "@actor-web/runtime": "workspace:*",
     "zod": "4.6.7"
   }

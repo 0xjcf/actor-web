@@ -4,10 +4,9 @@ import type { SupervisorGroupConfig } from './actor-system-impl.js';
 import type { ActorToolRegistry } from './actor-tools.js';
 import { Logger } from './logger.js';
 import type {
-  ActorContextOf,
   ActorDescriptor,
   ActorInstanceParams,
-  ActorMessageOf,
+  ActorRefOf,
   NodeDefinition,
   Topology,
   TopologyInput,
@@ -16,20 +15,29 @@ import { parse } from './utils/factories.js';
 
 const log = Logger.namespace('ACTOR_WEB_NODE_RUNTIME');
 
-export type ActorWebNodeActorMap<_TTopology extends Topology<TopologyInput>> = Map<
-  string,
-  ActorRef<unknown, ActorMessage>
->;
+export type ActorWebNodeActorMap = Map<string, ActorRef>;
+
+export function getActorWebNodeActor<
+  TTopology extends Topology<TopologyInput>,
+  TKey extends keyof TTopology['actors'] & string,
+>(
+  topology: TTopology,
+  actors: ActorWebNodeActorMap,
+  key: TKey
+): ActorRefOf<TTopology['actors'][TKey]> | undefined {
+  if (!Object.hasOwn(topology.actors, key)) return undefined;
+  // Only refs materialized from this topology (or resolved at their declared address)
+  // enter the registry under this key.
+  return actors.get(key) as ActorRefOf<TTopology['actors'][TKey]> | undefined;
+}
 
 export type NodeActorHandle<TActor> = ActorInstanceParams<TActor> extends never
   ? {
-      get(): ActorRef<ActorContextOf<TActor>, ActorMessageOf<TActor>> | undefined;
-      require(): ActorRef<ActorContextOf<TActor>, ActorMessageOf<TActor>>;
+      get(): ActorRefOf<TActor> | undefined;
+      require(): ActorRefOf<TActor>;
     }
   : {
-      instance(
-        params: ActorInstanceParams<TActor>
-      ): Promise<ActorRef<ActorContextOf<TActor>, ActorMessageOf<TActor>>>;
+      instance(params: ActorInstanceParams<TActor>): Promise<ActorRefOf<TActor>>;
     };
 
 /**
@@ -106,7 +114,7 @@ export function validateActorWebRequiredTools(
   tools: ActorToolRegistry | undefined
 ): void {
   const missingTools = getActorWebRequiredToolNames(actorDescriptor).filter(
-    (toolName) => typeof tools?.[toolName] !== 'function'
+    (toolName) => !tools || !Object.hasOwn(tools, toolName) || typeof tools[toolName] !== 'function'
   );
   if (missingTools.length > 0) {
     throw new Error(
@@ -192,7 +200,7 @@ export function createActorWebNodeActorHandles<TTopology extends Topology<Topolo
   system: ActorSystem,
   topology: TTopology,
   nodeKey: keyof TTopology['nodes'] & string,
-  actors: ActorWebNodeActorMap<TTopology>,
+  actors: ActorWebNodeActorMap,
   toolAccess: Record<string, string[]>,
   tools?: ActorToolRegistry
 ): NodeActorHandles<TTopology> {
@@ -242,7 +250,7 @@ export async function spawnOwnedActorWebActors<TTopology extends Topology<Topolo
   system: ActorSystem,
   topology: TTopology,
   nodeKey: keyof TTopology['nodes'] & string,
-  actors: ActorWebNodeActorMap<TTopology>,
+  actors: ActorWebNodeActorMap,
   tools?: ActorToolRegistry
 ): Promise<void> {
   for (const [actorKey, actorDescriptor] of getOwnedActorWebActors(topology, nodeKey)) {
@@ -289,9 +297,9 @@ function requireSubscriptionActorDescriptor<TTopology extends Topology<TopologyI
  * - both actors owned by this node: wired through system.subscribe
  * - neither actor owned by this node: skipped — the owning node wires the pair
  *   when it starts
- * - pair spans this node and another: fail loudly, because cross-node
- *   subscription delivery is not supported and silently dropping declared
- *   choreography hides workflow wiring from operators
+ * - pair spans nodes: the subscriber's node sends and replays the subscription
+ *   intent when connected; the publisher's node forwards matching events.
+ *   Cross-node edges require a configured transport.
  *
  * Returns teardown functions the host must run on stop (and on failed start)
  * so start/stop wiring stays paired.
@@ -300,14 +308,34 @@ export async function wireOwnedActorWebSubscriptions<TTopology extends Topology<
   system: ActorSystem,
   topology: TTopology,
   nodeKey: keyof TTopology['nodes'] & string,
-  actors: ActorWebNodeActorMap<TTopology>
+  actors: ActorWebNodeActorMap
 ): Promise<ActorWebSubscriptionTeardown[]> {
-  const teardowns: ActorWebSubscriptionTeardown[] = [];
-  for (const subscription of topology.subscriptions) {
-    const fromKey = subscription.from;
-    const subscriberKeys =
-      typeof subscription.to === 'string' ? [subscription.to] : subscription.to;
+  // Both delivery paths store one edge per actor pair. Merge filters before
+  // installing an edge so a later declaration cannot replace an earlier one.
+  const pairs = new Map<string, Map<string, Set<string> | null>>();
+  for (const { from, to, events } of topology.subscriptions) {
+    let subscribers = pairs.get(from);
+    if (!subscribers) {
+      subscribers = new Map();
+      pairs.set(from, subscribers);
+    }
+    const subscriberKeys = typeof to === 'string' ? [to] : to;
     for (const toKey of subscriberKeys) {
+      const merged = subscribers.get(toKey);
+      if (merged === null) continue; // An unrestricted declaration dominates.
+      if (!events?.length) {
+        subscribers.set(toKey, null);
+      } else if (merged) {
+        for (const event of events) merged.add(event);
+      } else {
+        subscribers.set(toKey, new Set(events));
+      }
+    }
+  }
+
+  const teardowns: ActorWebSubscriptionTeardown[] = [];
+  for (const [fromKey, subscribers] of pairs) {
+    for (const [toKey, events] of subscribers) {
       const fromDescriptor = requireSubscriptionActorDescriptor(topology, fromKey, 'publisher');
       const toDescriptor = requireSubscriptionActorDescriptor(topology, toKey, 'subscriber');
       const ownsPublisher = fromDescriptor.node === nodeKey;
@@ -316,6 +344,7 @@ export async function wireOwnedActorWebSubscriptions<TTopology extends Topology<
         continue;
       }
 
+      const filter = events ? { events: [...events] } : {};
       if (ownsPublisher !== ownsSubscriber) {
         // Cross-node pair: forward emitted events over the transport. The loud
         // failure is kept only for topologies with no transport configured.
@@ -331,9 +360,7 @@ export async function wireOwnedActorWebSubscriptions<TTopology extends Topology<
             publisherNode: fromDescriptor.nodeAddress,
             publisherPath: fromDescriptor.address,
             subscriberPath: toDescriptor.address,
-            ...(subscription.events && subscription.events.length > 0
-              ? { events: [...subscription.events] }
-              : {}),
+            ...filter,
           });
           teardowns.push(teardown);
         }
@@ -351,9 +378,7 @@ export async function wireOwnedActorWebSubscriptions<TTopology extends Topology<
 
       const teardown = await system.subscribe(publisher, {
         subscriber,
-        ...(subscription.events && subscription.events.length > 0
-          ? { events: [...subscription.events] }
-          : {}),
+        ...filter,
       });
       teardowns.push(teardown);
     }

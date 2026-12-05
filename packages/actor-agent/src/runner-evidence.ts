@@ -3,7 +3,7 @@ import {
   type AgentExecutionTrace,
   createAgentExecutionTrace,
   toAgentExecutionReceiptFromEventEnvelope,
-} from '@actor-web/runtime/browser';
+} from '@actor-web/runtime/execution';
 
 const maxEvidenceReceipts = 256;
 let sessionSerial = 0;

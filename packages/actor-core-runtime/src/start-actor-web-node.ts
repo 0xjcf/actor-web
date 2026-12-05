@@ -1,4 +1,3 @@
-import type { ActorRef } from './actor-ref.js';
 import type { ActorSystem, MessageTransport } from './actor-system.js';
 import { createActorSystem } from './actor-system-impl.js';
 import type { ActorToolRegistry } from './actor-tools.js';
@@ -7,6 +6,7 @@ import {
   type ActorWebSubscriptionTeardown,
   createActorWebNodeActorHandles,
   createActorWebNodeToolAccess,
+  getActorWebNodeActor,
   getActorWebNodeDefinition,
   type NodeActorHandles,
   resolveOwnedActorWebSupervisorGroups,
@@ -27,7 +27,7 @@ import {
   type RuntimeTransportStatus,
 } from './runtime-transport-status.js';
 import type { RuntimeTransportTelemetryObserver } from './runtime-transport-telemetry.js';
-import type { ActorContextOf, ActorMessageOf, Topology, TopologyInput } from './topology.js';
+import type { ActorRefOf, Topology, TopologyInput } from './topology.js';
 
 export interface BrowserNodeTransportOptions {
   readonly peers?: Record<string, string>;
@@ -76,14 +76,14 @@ export interface StartedNode<
   stop(): Promise<void>;
   getTransportStatus(): RuntimeTransportStatus;
   getPeerStatus(nodeAddress: string): RuntimePeerStatus;
+  /** @deprecated Use `node.actors[key].get()` for a fixed actor. */
   getActor<TKey extends keyof TTopology['actors'] & string>(
     key: TKey
-  ):
-    | ActorRef<ActorContextOf<TTopology['actors'][TKey]>, ActorMessageOf<TTopology['actors'][TKey]>>
-    | undefined;
+  ): ActorRefOf<TTopology['actors'][TKey]> | undefined;
+  /** @deprecated Use `node.actors[key].require()` for a fixed actor. */
   requireActor<TKey extends keyof TTopology['actors'] & string>(
     key: TKey
-  ): ActorRef<ActorContextOf<TTopology['actors'][TKey]>, ActorMessageOf<TTopology['actors'][TKey]>>;
+  ): ActorRefOf<TTopology['actors'][TKey]>;
 }
 
 function resolveTopologyPeerUrls<TTopology extends Topology<TopologyInput>>(
@@ -234,7 +234,7 @@ export async function startNode<TTopology extends Topology<TopologyInput>>(
     toolAccess,
     supervisors: resolveOwnedActorWebSupervisorGroups(topology, options.node),
   });
-  const actors: ActorWebNodeActorMap<TTopology> = new Map();
+  const actors: ActorWebNodeActorMap = new Map();
   const actorHandles = createActorWebNodeActorHandles(
     system,
     topology,
@@ -421,15 +421,10 @@ export async function startNode<TTopology extends Topology<TopologyInput>>(
       });
     },
     getActor(key) {
-      return actors.get(key) as
-        | ActorRef<
-            ActorContextOf<TTopology['actors'][typeof key]>,
-            ActorMessageOf<TTopology['actors'][typeof key]>
-          >
-        | undefined;
+      return getActorWebNodeActor(topology, actors, key);
     },
     requireActor(key) {
-      const actor = this.getActor(key);
+      const actor = getActorWebNodeActor(topology, actors, key);
       if (!actor) {
         throw new Error(`Actor-Web node did not spawn actor "${key}".`);
       }

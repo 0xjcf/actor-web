@@ -86,22 +86,16 @@ describe('ComponentActor dependency updates', () => {
         type: 'UPDATE_DEPENDENCIES',
         dependencies: { backend },
       },
-      actor: {
-        getSnapshot: () => ({ context: baseContext }),
-      },
-      tools: {},
-    } as Parameters<typeof behavior.onMessage>[0]);
+      context: baseContext,
+    });
     const updatedContext = (updateResult as { context: ComponentActorContext }).context;
 
     expect(updatedContext.dependencies.backend).toBe(backend);
 
     const renderResult = await behavior.onMessage({
       message: { type: 'RENDER' },
-      actor: {
-        getSnapshot: () => ({ context: updatedContext }),
-      },
-      tools: {},
-    } as Parameters<typeof behavior.onMessage>[0]);
+      context: updatedContext,
+    });
 
     expect((renderResult as { context: ComponentActorContext }).context.dependencies.backend).toBe(
       backend
@@ -120,20 +114,15 @@ describe('ComponentActor dependency updates', () => {
         type: 'UPDATE_DEPENDENCIES',
         dependencies: { backend },
       },
-      actor: {
-        getSnapshot: () => ({
-          context: {
-            messageCount: 0,
-            renderCount: 0,
-            lastRender: 0,
-            mountTime: 0,
-            isDestroyed: false,
-            isMounted: false,
-          },
-        }),
+      context: {
+        messageCount: 0,
+        renderCount: 0,
+        lastRender: 0,
+        mountTime: 0,
+        isDestroyed: false,
+        isMounted: false,
       },
-      tools: {},
-    } as Parameters<typeof behavior.onMessage>[0]);
+    });
 
     const updatedContext = (updateResult as { context: ComponentActorContext }).context;
     const serializedContext = (

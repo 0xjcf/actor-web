@@ -10,6 +10,7 @@ import {
   listControlPlaneConformanceScenarios,
 } from '../../packages/actor-core-testing/src/index.js';
 import { describeFasCoordinationModes, summarizeLatticeActivation } from './fas-behaviors';
+import { FAS_TOOL_NAMES, type FasTaskResult } from './fas-contract';
 import {
   type FasAgentLoopExampleRuntime,
   type SubmitFasTaskInput,
@@ -22,6 +23,11 @@ const TEST_TASK: SubmitFasTaskInput = {
   title: 'Implement deterministic FAS loop',
   prompt: 'Build a headless Actor-Web workflow loop with fake tools.',
 };
+
+function taskValue<T>(result: FasTaskResult<T>): T {
+  if (!result.ok) throw new Error(`Unexpected task ID conflict: ${result.taskId}`);
+  return result.value;
+}
 
 type AsyncProbeInput =
   | { readonly mode: 'delay'; readonly value: string }
@@ -58,19 +64,14 @@ async function waitFor(
 
 function createAsyncProbeBehavior() {
   return defineBehavior<AsyncProbeCommand, AsyncProbeReply>()
+    .withTools<AsyncProbeTools>()
     .onMessage(async ({ message, tools }) => {
-      const executeWithOptions = tools.execute as <TOutput, TInput>(
-        name: string,
-        input: TInput,
-        options: { readonly timeoutMs: number }
-      ) => Promise<TOutput>;
-
       if (message.type === 'PING') {
         return { reply: { pong: true } };
       }
 
       if (message.type === 'RUN_ASYNC_TOOL') {
-        const result = await executeWithOptions<AsyncProbeResult, AsyncProbeInput>(
+        const result = await tools.execute(
           'fas.async_probe',
           { mode: 'delay', value: message.value },
           { timeoutMs: 250 }
@@ -79,11 +80,7 @@ function createAsyncProbeBehavior() {
       }
 
       try {
-        await executeWithOptions<AsyncProbeResult, AsyncProbeInput>(
-          'fas.async_probe',
-          { mode: 'hang' },
-          { timeoutMs: 25 }
-        );
+        await tools.execute('fas.async_probe', { mode: 'hang' }, { timeoutMs: 25 });
       } catch (error) {
         return {
           reply: {
@@ -305,7 +302,7 @@ describe('fas-agent-loop example', () => {
     expect(topology.coordinatorTransportUrl).toMatch(/^ws:\/\/127\.0\.0\.1:/);
     expect(topology.workerTransportUrl).toMatch(/^ws:\/\/127\.0\.0\.1:/);
 
-    const summary = await runtime.runTaskToCompletion(TEST_TASK);
+    const summary = taskValue(await runtime.runTaskToCompletion(TEST_TASK));
 
     expect(summary).toMatchObject({
       taskId: 'task-1001',
@@ -325,6 +322,53 @@ describe('fas-agent-loop example', () => {
     ]);
     expect(runtime.taskBoard.getSnapshot().context.completedCount).toBe(1);
     expect(runtime.tools.state.invocations.map((call) => call.tool)).toContain('memory.write');
+  });
+
+  it('shares one admission and execution for concurrent calls and reuses the completed result', async () => {
+    runtime = await startFasAgentLoopExample();
+    const admission = runtime.submitTask(TEST_TASK);
+    const first = runtime.runTaskToCompletion(TEST_TASK);
+    const duplicate = runtime.runTaskToCompletion({ ...TEST_TASK });
+
+    await expect(
+      runtime.runTaskToCompletion({ ...TEST_TASK, prompt: 'Different prompt under the same ID' })
+    ).resolves.toEqual({ ok: false, code: 'TASK_ID_CONFLICT', taskId: TEST_TASK.taskId });
+
+    const [admitted, result, repeated] = await Promise.all([admission, first, duplicate]);
+    const task = taskValue(admitted);
+    const summary = taskValue(result);
+    expect(summary).toMatchObject({ ...TEST_TASK, phase: 'completed' });
+    expect(task.getSnapshot().context.attempts).toBe(1);
+    expect(repeated).toEqual(result);
+
+    await expect(runtime.runTaskToCompletion(TEST_TASK)).resolves.toEqual(result);
+    await expect(
+      runtime.submitTask({ ...TEST_TASK, title: 'Different title under the same ID' })
+    ).resolves.toEqual({ ok: false, code: 'TASK_ID_CONFLICT', taskId: TEST_TASK.taskId });
+    expect(runtime.tools.state.invocations.map(({ tool }) => tool)).toEqual(FAS_TOOL_NAMES);
+    expect(runtime.taskBoard.getSnapshot().context).toMatchObject({
+      completedCount: 1,
+      tasks: [summary],
+    });
+  });
+
+  it('lets the task actor claim start once and stops a refused coordinator start before effects', async () => {
+    runtime = await startFasAgentLoopExample();
+    const task = taskValue(await runtime.submitTask(TEST_TASK));
+    await expect(task.ask({ type: 'START_TASK' })).resolves.toMatchObject({ phase: 'planning' });
+    await expect(task.ask({ type: 'START_TASK' })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_TRANSITION', state: 'planning' },
+    });
+
+    await expect(runtime.runTaskToCompletion(TEST_TASK)).rejects.toThrow(
+      'INVALID_TRANSITION: START_TASK in planning'
+    );
+    await expect(task.ask({ type: 'GET_TASK' })).resolves.toMatchObject({
+      ...TEST_TASK,
+      phase: 'planning',
+    });
+    expect(runtime.tools.state.invocations).toHaveLength(0);
   });
 
   it('keeps a spawned actor responsive after a hung async tool times out', async () => {
@@ -370,18 +414,16 @@ describe('fas-agent-loop example', () => {
     });
 
     try {
-      const probe = worker.requireActor('asyncProbe');
+      const probe = worker.actors.asyncProbe.require();
 
-      await expect(
-        probe.ask<AsyncProbeReply>({ type: 'RUN_ASYNC_TOOL', value: 'fas' }, 500)
-      ).resolves.toEqual({
+      await expect(probe.ask({ type: 'RUN_ASYNC_TOOL', value: 'fas' }, 500)).resolves.toEqual({
         value: 'async:fas',
         signalProvided: true,
       });
-      await expect(probe.ask<AsyncProbeReply>({ type: 'RUN_HUNG_TOOL' }, 500)).resolves.toEqual({
+      await expect(probe.ask({ type: 'RUN_HUNG_TOOL' }, 500)).resolves.toEqual({
         code: 'ACTOR_TOOL_TIMEOUT',
       });
-      await expect(probe.ask<AsyncProbeReply>({ type: 'PING' }, 500)).resolves.toEqual({
+      await expect(probe.ask({ type: 'PING' }, 500)).resolves.toEqual({
         pong: true,
       });
       expect(delayedToolRan).toBe(true);
@@ -409,6 +451,22 @@ describe('fas-agent-loop example', () => {
         'Expected gateway source command to update the task board projection'
       );
       expect(source.snapshot().context.tasks).toHaveLength(1);
+
+      const summary = taskValue(await runtime.runTaskToCompletion(TEST_TASK));
+      await waitFor(
+        () => source.snapshot().context.completedCount === 1,
+        'Expected the completed task to reach the gateway projection'
+      );
+
+      await source.send({ type: 'SUBMIT_TASK', ...TEST_TASK });
+      const conflictingInput = { ...TEST_TASK, title: 'Changed title' };
+      await source.send({ type: 'SUBMIT_TASK', ...conflictingInput });
+      await expect(
+        runtime.taskBoard.ask({ type: 'SUBMIT_TASK', ...conflictingInput })
+      ).resolves.toEqual({ ok: false, code: 'TASK_ID_CONFLICT', taskId: TEST_TASK.taskId });
+      const projected = await runtime.taskBoard.ask({ type: 'GET_DASHBOARD' });
+      expect(projected).toMatchObject({ completedCount: 1, tasks: [summary] });
+      expect(source.snapshot().context).toMatchObject({ completedCount: 1, tasks: [summary] });
     } finally {
       source.close();
     }
@@ -454,7 +512,7 @@ describe('fas-agent-loop example', () => {
       },
     });
 
-    const summary = await runtime.runTaskToCompletion(TEST_TASK);
+    const summary = taskValue(await runtime.runTaskToCompletion(TEST_TASK));
 
     expect(summary.phase).toBe('completed');
     expect(summary.timeline.map((entry) => entry.label)).toContain('Validation failed');
@@ -477,10 +535,11 @@ describe('fas-agent-loop example', () => {
       },
     });
 
-    const summary = await runtime.runTaskToCompletion(TEST_TASK);
+    const summary = taskValue(await runtime.runTaskToCompletion(TEST_TASK));
 
     expect(summary.phase).toBe('completed');
     expect(summary.timeline.map((entry) => entry.label)).toContain('Review rejected');
+    expect(summary.patch?.patchId).toBe('task-1001-patch-2');
     expect(
       runtime.tools.state.invocations.filter((call) => call.tool === 'codex.generate_patch')
     ).toHaveLength(2);
@@ -493,7 +552,7 @@ describe('fas-agent-loop example', () => {
       },
     });
 
-    const summary = await runtime.runTaskToCompletion(TEST_TASK);
+    const summary = taskValue(await runtime.runTaskToCompletion(TEST_TASK));
 
     expect(summary.phase).toBe('blocked');
     expect(summary.timeline[0]).toMatchObject({
@@ -501,6 +560,12 @@ describe('fas-agent-loop example', () => {
       agent: 'supervisor',
     });
     expect(runtime.taskBoard.getSnapshot().context.blockedCount).toBe(1);
+    const calls = [...runtime.tools.state.invocations];
+    await expect(runtime.runTaskToCompletion(TEST_TASK)).resolves.toEqual({
+      ok: true,
+      value: summary,
+    });
+    expect(runtime.tools.state.invocations).toEqual(calls);
   });
 
   it('keeps dynamic task actors isolated by task id', async () => {
@@ -527,30 +592,37 @@ describe('fas-agent-loop example', () => {
     runtime = await startFasAgentLoopExample();
     const dashboard = runtime.createDashboard();
     const phases: string[] = [];
-    const unsubscribe = dashboard.watchView((view) => {
+    const subscription = dashboard.watch((view) => {
       phases.push(view.phase);
     });
 
     try {
-      expect(dashboard.getView()).toMatchObject({
+      expect(dashboard.get('states')).toMatchObject({
         phase: 'idle',
         activeAgent: 'none',
         taskCount: 0,
       });
 
-      await runtime.submitTask(TEST_TASK);
+      await dashboard.execute({ command: 'submitTask', input: TEST_TASK });
+      const task = await runtime.getTask(TEST_TASK.taskId);
+      expect(task?.getSnapshot().context).toMatchObject({ ...TEST_TASK, phase: 'submitted' });
       await waitFor(
-        () => dashboard.getView().phase === 'submitted',
+        () => dashboard.get('states').phase === 'submitted',
         'Expected Actor-Web source submission to reach Ignite dashboard view'
       );
 
-      await dashboard.execute('runTask', TEST_TASK);
+      await expect(
+        dashboard.execute({ command: 'runTask', input: TEST_TASK })
+      ).resolves.toMatchObject({
+        ok: true,
+        value: { phase: 'completed' },
+      });
       await waitFor(
-        () => dashboard.getView().phase === 'completed',
+        () => dashboard.get('states').phase === 'completed',
         'Expected completed task to project into Ignite dashboard view'
       );
 
-      expect(dashboard.getView()).toMatchObject({
+      expect(dashboard.get('states')).toMatchObject({
         activeTaskId: 'task-1001',
         phase: 'completed',
         activeAgent: 'reviewer',
@@ -561,22 +633,19 @@ describe('fas-agent-loop example', () => {
       expect(phases).toContain('submitted');
       expect(phases).toContain('completed');
 
-      const story = dashboard.record('fas dashboard evidence');
-      try {
-        await story.execute('submitTask', {
+      await dashboard.execute({
+        command: 'submitTask',
+        input: {
           taskId: 'task-story',
-          title: 'Record deterministic story',
-          prompt: 'Capture command, state, and view evidence.',
-        });
-
-        expect(story.trace().some((entry) => entry.kind === 'command')).toBe(true);
-        expect(story.trace().some((entry) => entry.kind === 'state')).toBe(true);
-        expect(story.trace().some((entry) => entry.kind === 'view')).toBe(true);
-      } finally {
-        story.stop();
-      }
+          title: 'Observe another submission',
+          prompt: 'Verify a projected state change through the source.',
+        },
+      });
+      await waitFor(() => dashboard.get('states').activeTaskId === 'task-story');
+      expect(dashboard.get('states').completedCount).toBe(1);
     } finally {
-      unsubscribe.unsubscribe();
+      subscription.unsubscribe();
+      dashboard.dispose();
     }
   });
 
@@ -615,6 +684,20 @@ describe('fas-agent-loop example', () => {
       expect(element.shadowRoot?.textContent).toContain('reviewer');
       expect(element.shadowRoot?.textContent).toContain('Review approved');
       expect(element.shadowRoot?.textContent).toContain('review.diff');
+
+      const title = element.shadowRoot?.querySelector<HTMLInputElement>('[name="title"]');
+      if (!title) throw new Error('Expected the task title input.');
+      title.value = 'Changed title';
+      element.shadowRoot?.querySelector<HTMLButtonElement>('button')?.click();
+      await waitFor(
+        () =>
+          element.shadowRoot
+            ?.querySelector('[role="alert"]')
+            ?.textContent?.includes('Use a new ID.') ?? false,
+        'Expected a conflicting task ID to be reported by the form'
+      );
+      expect(element.shadowRoot?.textContent).toContain('Review approved');
+      expect(element.shadowRoot?.textContent).not.toContain('Changed title');
     } finally {
       element.remove();
       await stopFasAgentLoopElementRuntime();

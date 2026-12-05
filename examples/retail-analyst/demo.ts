@@ -7,6 +7,7 @@ import {
   serializeAgentTraceJsonl,
 } from '@actor-web/agent';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
+import { resolveLocalGeneration } from '@actor-web/example-local-generation';
 import { type AnalystOptions, createAnalyst } from './analyst.js';
 import { createAnalyst as createBaseline } from './baseline-analyst.js';
 import { scriptedProvider as baselineProvider } from './baseline-scripted-provider.js';
@@ -14,10 +15,13 @@ import { scriptedProvider } from './scripted-provider.js';
 
 const args = process.argv.slice(2);
 const live = args.includes('--live');
+const local = args.includes('--local');
 const baseline = args.includes('--baseline');
 const json = args.includes('--json');
 const summary = args.includes('--reasoning-summary');
 const responses = summary || args.includes('--responses');
+if (local && (live || responses))
+  throw new Error('--local cannot be combined with --live, --responses, or --reasoning-summary.');
 const exampleMode = args.includes('--no-tool-examples') ? 'off' : 'description';
 const profileIndex = args.indexOf('--trace-profile');
 const requestedProfile = profileIndex < 0 ? 'evaluation' : args[profileIndex + 1];
@@ -41,42 +45,49 @@ const color =
   !args.includes('--no-color') &&
   (args.includes('--color') ||
     (process.env.NO_COLOR === undefined && Boolean(process.stdout.isTTY)));
-const model = process.env.OPENAI_ANALYST_MODEL ?? 'gpt-4.1-mini';
+const localGeneration = local ? resolveLocalGeneration(process.env) : undefined;
+const hostedModel = process.env.OPENAI_ANALYST_MODEL ?? 'gpt-4.1-mini';
+const model = localGeneration?.model ?? hostedModel;
 if (live && !process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required for --live.');
 if (live && summary && model.startsWith('gpt-4.1'))
   throw new Error(
     'Select a reasoning-capable model for --reasoning-summary. GPT-4.1 has no native reasoning summary.'
   );
-const provider: ActorAgentLlmProvider = live
-  ? createLlmProvider({
-      endpoint: responses
-        ? 'https://api.openai.com/v1/responses'
-        : 'https://api.openai.com/v1/chat/completions',
-      model,
-      headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-      timeoutMs: 30_000,
-      parallelToolCalls: false,
-      ...(summary ? { reasoningSummary: 'auto' as const } : {}),
-    })
-  : baseline
-    ? baselineProvider
-    : scriptedProvider;
+const provider: ActorAgentLlmProvider =
+  local || live
+    ? createLlmProvider({
+        endpoint: localGeneration
+          ? localGeneration.endpoint
+          : responses
+            ? 'https://api.openai.com/v1/responses'
+            : 'https://api.openai.com/v1/chat/completions',
+        model,
+        ...(live ? { headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}` } } : {}),
+        timeoutMs: 30_000,
+        parallelToolCalls: false,
+        ...(summary ? { reasoningSummary: 'auto' as const } : {}),
+        fetch: local ? (url, init) => fetch(url, { ...init, redirect: 'error' }) : undefined,
+      })
+    : baseline
+      ? baselineProvider
+      : scriptedProvider;
 const runId = randomUUID();
 const options: AnalystOptions = {
   provider,
   traceProfile,
   model: {
-    provider: live ? 'openai' : 'scripted',
-    model: live ? model : 'retail-fixture',
+    provider: local ? 'local' : live ? 'openai' : 'scripted',
+    model: local || live ? model : 'retail-fixture',
     settings: {
       status: 'captured',
-      value: live
-        ? {
-            api: responses ? 'responses' : 'chat-completions',
-            parallelToolCalls: false,
-            reasoningSummary: summary ? 'auto' : null,
-          }
-        : {},
+      value:
+        local || live
+          ? {
+              api: responses ? 'responses' : 'chat-completions',
+              parallelToolCalls: false,
+              reasoningSummary: summary ? 'auto' : null,
+            }
+          : {},
     },
   },
   onTrace: json ? undefined : createTerminalTraceReporter({ color }),
@@ -113,8 +124,8 @@ try {
   const report = {
     type: 'analyst.result',
     runId,
-    mode: live ? 'live' : 'scripted',
-    model: live ? model : null,
+    mode: local ? 'local' : live ? 'live' : 'scripted',
+    model: local || live ? model : null,
     methodRevision: baseline ? 'retail-analyst-v4' : 'retail-analyst-v5-edge',
     toolExampleMode: baseline ? exampleMode : 'not-applicable',
     hostReads: result.observations.filter((o) => o.name !== 'find_largest_sales_increase').length,

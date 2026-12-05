@@ -15,7 +15,7 @@ import {
   createExecutionTimeoutReceipt,
   isAgentExecutionTrace,
   validateAgentExecutionTrace,
-} from '@actor-web/runtime';
+} from '@actor-web/runtime/execution';
 
 export const AGENT_EXECUTION_CONFORMANCE_SUPPORTED_VERSIONS = [1] as const;
 

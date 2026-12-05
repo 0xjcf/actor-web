@@ -1,8 +1,6 @@
-import type { ActorRef } from '@actor-web/runtime';
-import { test as igniteTest } from 'ignite-element';
 import { describe, expect, it } from 'vitest';
 import { startMeshPongLocal } from '../modes/local';
-import type { PongMatchCommand, PongMatchRosterHandoff, PongMatchState } from '../pong-contract';
+import type { PongMatchRosterHandoff, PongShellMatchMode } from '../pong-contract';
 import {
   createInitialPongRoom,
   type PongRoomCommand,
@@ -31,6 +29,11 @@ function createRoom(): PongRoomState {
     code: 'PONG42',
   }).state;
 }
+
+const humanVsPlanner = {
+  playerCount: 1,
+  controllers: { left: 'human', right: 'planner' },
+} as const satisfies PongShellMatchMode;
 
 function prepareReadyRoom(): PongRoomState {
   let room = createRoom();
@@ -71,6 +74,39 @@ function prepareReadyRoom(): PongRoomState {
 }
 
 describe('Mesh Pong room aggregate', () => {
+  it('keeps an occupied automated seat with its human owner, even when disconnected', () => {
+    const ready = prepareReadyRoom();
+    const disconnected = reducePongRoom(ready, {
+      type: 'LEAVE_ROOM',
+      requestSessionId: 'tab-b',
+      expectedRevision: ready.revision,
+    }).state;
+    for (const room of [ready, disconnected]) {
+      const start = reducePongRoom(room, {
+        type: 'BEGIN_MATCH',
+        requestSessionId: 'tab-a',
+        expectedRevision: room.revision,
+        mode: humanVsPlanner,
+      });
+      expect(start.result).toMatchObject({ ok: false, reason: 'seat-taken', side: 'right' });
+      expect(start.state).toMatchObject({
+        phase: 'open',
+        revision: room.revision,
+        members: room.members,
+      });
+      expect(start.events.every(({ type }) => type !== 'MATCH_ROSTER_READY')).toBe(true);
+      const workflow = reduceMeshPongWorkflow(createInitialMeshPongWorkflow('tab-a'), {
+        type: 'ROOM_PROJECTED',
+        room,
+      });
+      expect(projectMeshPongWorkflow(workflow, humanVsPlanner)).toMatchObject({
+        canStart: false,
+        blockedSide: 'right',
+        startBlocker: 'seat-taken',
+      });
+    }
+  });
+
   it('enforces revision, seat, readiness, and authority invariants as data', () => {
     const room = createRoom();
 
@@ -235,6 +271,115 @@ describe('Mesh Pong workflow projection', () => {
 });
 
 describe('Mesh Pong Ignite headless workflow', () => {
+  it('starts one ready local human and a right planner while retaining the human as authority', async () => {
+    const runtime = await startMeshPongLocal();
+    try {
+      const server = runtime.nodes.server;
+      if (!server) throw new Error('Expected Mesh Pong local server node.');
+      const room = await server.system.lookup(pong.actors.room.address);
+      const matchCoordinator = await server.system.lookup(pong.actors.matchCoordinator.address);
+      if (!room || !matchCoordinator) throw new Error('Expected both Pong authorities.');
+      const actors = { room, matchCoordinator };
+      const host = createMeshPongWorkflowSource({ sessionId: 'tab-a', actors });
+      const guest = createMeshPongWorkflowSource({ sessionId: 'tab-b', actors });
+      try {
+        await host.send({ type: 'CREATE_ROOM', code: 'PONG42' });
+        await host.send({ type: 'CLAIM_SEAT', side: 'left' });
+        await guest.send({ type: 'JOIN_ROOM' });
+        const beginSolo = { type: 'BEGIN_MATCH', mode: humanVsPlanner } as const;
+        expect(host.snapshot().can?.(beginSolo)).toBe(false);
+        await host.send({ type: 'SET_READY', ready: true });
+        expect(host.snapshot().can?.({ type: 'BEGIN_MATCH' })).toBe(false);
+        expect(host.snapshot().can?.(beginSolo)).toBe(true);
+        const view = projectMeshPongWorkflow(host.snapshot().context, humanVsPlanner);
+        expect(view).toMatchObject({ readiness: '1 / 1', canStart: true });
+        const table = document.createElement('div');
+        renderTableScreen(table, view);
+        expect(table.querySelector('[data-seat="right"]')?.textContent).toContain('planner');
+        expect(await guest.send(beginSolo)).toMatchObject({
+          ok: false,
+          reason: 'not-host',
+        });
+
+        const human = {
+          sessionId: 'tab-a',
+          side: 'left',
+          controller: 'human',
+          ready: true,
+        } as const;
+        const synced = await matchCoordinator.ask({
+          type: 'SYNC_SESSION',
+          requestSessionId: 'tab-a',
+          session: human,
+        });
+        expect(synced).toMatchObject({ ok: true });
+        const beginning = await host.send(beginSolo);
+        if (!('ok' in beginning) || !beginning.ok || !beginning.roster) {
+          throw new Error('Expected the Room to admit the selected roster.');
+        }
+        const planner = {
+          sessionId: 'planner-right',
+          side: 'right',
+          controller: 'mlx',
+          ready: true,
+        };
+        expect(beginning.roster.controllers).toEqual([human, planner]);
+        expect(beginning.room.members.some(({ sessionId }) => sessionId === 'planner-right')).toBe(
+          false
+        );
+
+        const command = {
+          type: 'START_MATCH',
+          requestSessionId: 'tab-a',
+          expectedGeneration: 0,
+          mode: humanVsPlanner,
+          roster: beginning.roster,
+        } as const;
+        const intruder = {
+          sessionId: 'tab-b',
+          side: 'right',
+          ready: true,
+          controller: 'human',
+        } as const;
+        await matchCoordinator.ask({
+          type: 'SYNC_SESSION',
+          requestSessionId: 'tab-b',
+          session: intruder,
+        });
+        expect(await matchCoordinator.ask(command)).toMatchObject({
+          ok: false,
+          reason: 'side-already-claimed',
+          side: 'right',
+          ownerSessionId: 'tab-b',
+        });
+        expect(await matchCoordinator.ask({ type: 'GET_MATCH' })).toMatchObject({
+          phase: 'lobby',
+          sessions: [human, intruder],
+        });
+        await matchCoordinator.ask({
+          type: 'REMOVE_SESSION',
+          requestSessionId: 'tab-b',
+          sessionId: 'tab-b',
+        });
+        expect(await matchCoordinator.ask(command)).toMatchObject({
+          ok: true,
+          match: {
+            phase: 'running',
+            authoritySessionId: 'tab-a',
+            mode: humanVsPlanner,
+            controllers: [human, planner],
+          },
+        });
+        expect(projectMeshPongWorkflow(await host.refresh(), humanVsPlanner).screen).toBe('match');
+      } finally {
+        host.close();
+        guest.close();
+      }
+    } finally {
+      await runtime.stop();
+    }
+  });
+
   it('composes two independent sessions over the same Room and MatchCoordinator actors', async () => {
     const started = await startMeshPongLocal();
     try {
@@ -242,59 +387,72 @@ describe('Mesh Pong Ignite headless workflow', () => {
       if (!server) {
         throw new Error('Expected Mesh Pong local server node.');
       }
-      const room = (await server.system.lookup(pong.actors.room.address)) as ActorRef<
-        PongRoomState,
-        PongRoomCommand
-      > | null;
-      const matchCoordinator = (await server.system.lookup(
-        pong.actors.matchCoordinator.address
-      )) as ActorRef<PongMatchState, PongMatchCommand> | null;
+      const room = await server.system.lookup(pong.actors.room.address);
+      const matchCoordinator = await server.system.lookup(pong.actors.matchCoordinator.address);
       if (!room || !matchCoordinator) {
         throw new Error('Expected canonical Mesh Pong Room and MatchCoordinator actors.');
       }
       const actors = { room, matchCoordinator };
       const sourceA = createMeshPongWorkflowSource({ sessionId: 'tab-a', actors });
       const sourceB = createMeshPongWorkflowSource({ sessionId: 'tab-b', actors });
+      const tabA = createMeshPongWorkflowRuntime(sourceA);
+      const tabB = createMeshPongWorkflowRuntime(sourceB);
       try {
-        const runtimeA = createMeshPongWorkflowRuntime(sourceA);
-        const runtimeB = createMeshPongWorkflowRuntime(sourceB);
-        const tabA = igniteTest(runtimeA);
-        const tabB = igniteTest(runtimeB);
+        await tabA.execute({ command: 'createRoom', input: { code: 'PONG42' } });
+        await tabB.execute({ command: 'joinRoom' });
+        await tabA.execute({ command: 'claimSeat', input: { side: 'left' } });
+        await tabB.execute({ command: 'claimSeat', input: { side: 'right' } });
+        await tabA.execute({ command: 'setReady', input: { ready: true } });
+        expect(tabA.get('states')).toMatchObject({
+          readiness: '1 / 2',
+          canStart: false,
+          isHost: true,
+        });
+        expect(tabB.get('states')).toMatchObject({
+          readiness: '1 / 2',
+          canStart: false,
+          isHost: false,
+        });
 
-        await tabA.when('createRoom', { code: 'PONG42' });
-        await tabB.when('joinRoom');
-        await tabA.when('claimSeat', { side: 'left' });
-        await tabB.when('claimSeat', { side: 'right' });
-        await tabA.when('setReady', { ready: true });
-        tabA.expectView({ readiness: '1 / 2', canStart: false, isHost: true });
-        tabB.expectView({ readiness: '1 / 2', canStart: false, isHost: false });
-
-        await tabB.when('setReady', { ready: true });
+        await tabB.execute({ command: 'setReady', input: { ready: true } });
         await sourceA.refresh();
         await sourceB.refresh();
-        tabA.expectView({ readiness: '2 / 2', canStart: true, isHost: true });
-        tabB.expectView({ readiness: '2 / 2', canStart: false, isHost: false });
+        expect(tabA.get('states')).toMatchObject({
+          readiness: '2 / 2',
+          canStart: true,
+          isHost: true,
+        });
+        expect(tabB.get('states')).toMatchObject({
+          readiness: '2 / 2',
+          canStart: false,
+          isHost: false,
+        });
         expect(sourceB.snapshot().can?.({ type: 'BEGIN_MATCH' })).toBe(false);
 
-        await tabB.when('beginMatch');
-        tabB.expectView({ rejection: 'not-host', screen: 'table' });
-        await tabA.when('beginMatch');
+        await tabB.execute({ command: 'beginMatch' });
+        expect(tabB.get('states')).toMatchObject({ rejection: 'not-host', screen: 'table' });
+        await tabA.execute({ command: 'beginMatch' });
         // Room produces only a roster handoff. Match stays in its own actor-owned lobby phase.
-        tabA.expectView({ screen: 'table' });
-        expect(runtimeA.getView()).toMatchObject({ roomCode: 'PONG42', isHost: true });
-        expect(runtimeB.getView()).toMatchObject({ roomCode: 'PONG42', isHost: false });
+        expect(tabA.get('states')).toMatchObject({
+          screen: 'table',
+          roomCode: 'PONG42',
+          isHost: true,
+        });
+        expect(tabB.get('states')).toMatchObject({ roomCode: 'PONG42', isHost: false });
 
-        const story = runtimeB.record('independent tab reconnect');
+        const connections: string[] = [];
+        const subscription = tabB.watch((states) => connections.push(states.connection));
         try {
-          await story.execute('projectConnection', { state: 'disconnected' });
-          await story.execute('projectConnection', { state: 'connected' });
-          expect(story.trace().map((entry) => entry.kind)).toEqual(
-            expect.arrayContaining(['command', 'state', 'view'])
-          );
+          await tabB.execute({ command: 'projectConnection', input: { state: 'disconnected' } });
+          await tabB.execute({ command: 'projectConnection', input: { state: 'connected' } });
+          expect(connections).toEqual(['connected', 'disconnected', 'connected']);
+          expect(tabA.get('states').connection).toBe('connected');
         } finally {
-          story.stop();
+          subscription.unsubscribe();
         }
       } finally {
+        tabA.dispose();
+        tabB.dispose();
         sourceA.close();
         sourceB.close();
       }

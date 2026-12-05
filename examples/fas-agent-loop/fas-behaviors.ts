@@ -1,5 +1,5 @@
 import type { LatticeEvent } from '@actor-web/lattice';
-import { defineBehavior, defineFSM } from '@actor-web/runtime/browser';
+import { defineBehavior, defineFSM } from '@actor-web/runtime';
 import type { AllowedToolRegistry, TypedDefineActor } from '@actor-web/runtime/topology';
 import type {
   FasAgentRole,
@@ -11,17 +11,22 @@ import type {
   FasTaskContext,
   FasTaskEvent,
   FasTaskPhase,
+  FasTaskResult,
+  FasTaskSummary,
   FasTimelineEntry,
   FasToolInvocation,
   ImplementerAgentCommand,
   PlannerAgentCommand,
   ReviewerAgentCommand,
+  SubmitFasTaskInput,
   VerifierAgentCommand,
 } from './fas-contract';
 import {
   createInitialTaskBoardContext,
   createInitialTaskContext,
   type FAS_AGENT_TOOL_ACCESS,
+  fasTaskIdConflict,
+  sameFasTaskInput,
   taskContextToSummary,
 } from './fas-contract';
 import type { FasToolRegistry } from './fas-tool-adapters';
@@ -198,6 +203,7 @@ function createFasLatticeAgentBehavior(role: FasAgentRole) {
 
         return {
           context: {
+            ...context,
             role,
             activations: [activation, ...context.activations],
           } satisfies FasLatticeAgentContext,
@@ -220,19 +226,22 @@ function createFasLatticeAgentBehavior(role: FasAgentRole) {
     .build();
 }
 
-const taskRunFSM = defineFSM<FasTaskCommand, FasTaskContext, FasTaskPhase>({
+const taskRunFSM = defineFSM<FasTaskCommand, FasTaskContext, FasTaskPhase | 'reworking'>({
   initial: 'submitted',
   states: {
     submitted: {
       on: {
-        SUBMIT_TASK: 'submitted',
-        REQUEST_PLAN: 'planning',
+        START_TASK: { target: 'planning', guard: ({ context }) => context.phase === 'submitted' },
         BLOCK_TASK: 'blocked',
       },
     },
     planning: {
       on: {
-        REQUEST_IMPLEMENTATION: 'implementing',
+        REQUEST_PLAN: { target: 'planning', guard: ({ context }) => context.plan === null },
+        REQUEST_IMPLEMENTATION: {
+          target: 'implementing',
+          guard: ({ context }) => context.plan !== null,
+        },
         BLOCK_TASK: 'blocked',
       },
     },
@@ -245,15 +254,21 @@ const taskRunFSM = defineFSM<FasTaskCommand, FasTaskContext, FasTaskPhase>({
     validating: {
       on: {
         REQUEST_IMPLEMENTATION: 'implementing',
-        REQUEST_REVIEW: ({ message }) => (message.result.approved ? 'completed' : 'implementing'),
+        REQUEST_REVIEW: ({ message }) => (message.result.approved ? 'completed' : 'reworking'),
         BLOCK_TASK: 'blocked',
       },
     },
     reviewing: {
       on: {
         REQUEST_IMPLEMENTATION: 'implementing',
-        REQUEST_REVIEW: ({ message }) => (message.result.approved ? 'completed' : 'implementing'),
+        REQUEST_REVIEW: ({ message }) => (message.result.approved ? 'completed' : 'reworking'),
         COMPLETE_TASK: 'completed',
+        BLOCK_TASK: 'blocked',
+      },
+    },
+    reworking: {
+      on: {
+        REQUEST_IMPLEMENTATION: 'implementing',
         BLOCK_TASK: 'blocked',
       },
     },
@@ -272,6 +287,10 @@ export function createFasSupervisorBehavior() {
     .onMessage(({ message, context }) => {
       if (message.type === 'GET_SUPERVISOR_STATUS') {
         return { reply: context };
+      }
+
+      if (context.submittedTaskIds.includes(message.taskId)) {
+        return { reply: { ok: true, taskId: message.taskId } };
       }
 
       return {
@@ -293,19 +312,26 @@ export function createTaskBoardBehavior() {
       }
 
       if (message.type === 'SUBMIT_TASK') {
+        const existing = context.tasks.find((item) => item.taskId === message.taskId);
+        if (existing) {
+          const reply: FasTaskResult<FasTaskSummary> = sameFasTaskInput(existing, message)
+            ? { ok: true, value: existing }
+            : fasTaskIdConflict(message.taskId);
+          return { reply };
+        }
+
         const task = taskContextToSummary(createInitialTaskContext(message));
-        const tasks = [task, ...context.tasks.filter((item) => item.taskId !== task.taskId)];
+        const tasks = [task, ...context.tasks];
 
         return {
           context: {
+            ...context,
             activeTaskId: task.taskId,
             tasks,
             timeline: task.timeline,
             latestToolCall: null,
-            completedCount: tasks.filter((item) => item.phase === 'completed').length,
-            blockedCount: tasks.filter((item) => item.phase === 'blocked').length,
           } satisfies FasTaskBoardContext,
-          reply: task,
+          reply: { ok: true, value: task } satisfies FasTaskResult<FasTaskSummary>,
           emit: [{ type: 'TASK_SUBMITTED', taskId: task.taskId, title: task.title }],
         };
       }
@@ -330,22 +356,21 @@ export function createTaskBoardBehavior() {
     .build();
 }
 
-export function createTaskRunBehavior(input: {
-  readonly taskId: string;
-  readonly title: string;
-  readonly prompt: string;
-}) {
+export function createTaskRunBehavior(input: SubmitFasTaskInput) {
   return defineBehavior<FasTaskCommand, FasTaskEvent>()
     .withContext(createInitialTaskContext(input))
     .withFSM(taskRunFSM)
+    .onMessage(({ message, context }) =>
+      message.type === 'GET_TASK' ? { reply: taskContextToSummary(context) } : undefined
+    )
     .onTransition({
-      SUBMIT_TASK: ({ message }) => {
-        const context = createInitialTaskContext(message);
-        return {
-          context,
-          reply: taskContextToSummary(context),
-          emit: [{ type: 'TASK_SUBMITTED', taskId: message.taskId, title: message.title }],
+      START_TASK: ({ context }) => {
+        const nextContext: FasTaskContext = {
+          ...context,
+          phase: 'planning',
+          activeAgent: 'planner',
         };
+        return { context: nextContext, reply: taskContextToSummary(nextContext) };
       },
 
       REQUEST_PLAN: ({ message, context }) => {

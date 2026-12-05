@@ -1,16 +1,16 @@
-import { createInMemoryAgentSessionCheckpointStore } from '@actor-web/runtime';
-import { startRuntime } from '@actor-web/runtime/browser';
+import { startRuntime } from '@actor-web/runtime';
+import { createInMemoryAgentSessionCheckpointStore } from '@actor-web/runtime/execution';
 import { actor, defineTopology, node, tool } from '@actor-web/runtime/topology';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { ActorAgentLlmProvider } from '../src/index.js';
 import {
-  type ActorAgentLlmProvider,
   type ActorAgentLoopContext,
   type ActorAgentLoopMessage,
   type ActorAgentLoopOptions,
   type ActorAgentLoopReply,
-  createActorAgentTools,
   createAgentLoopBehavior,
-} from '../src/index.js';
+  createLlmToolRegistry,
+} from '../src/loop.js';
 
 function scriptedProvider(...ids: string[]) {
   return vi
@@ -42,7 +42,7 @@ async function host(llm: ActorAgentLlmProvider, options: ActorAgentLoopOptions =
     },
   });
   const runtime = await startRuntime(topology, {
-    tools: { ...createActorAgentTools({ llm }), read: () => 'fact' },
+    tools: { ...createLlmToolRegistry({ llm }), read: () => 'fact' },
   });
   let stopped: Promise<void> | undefined;
   const stop = () => {

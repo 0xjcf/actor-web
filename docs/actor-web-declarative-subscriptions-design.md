@@ -74,7 +74,7 @@ The remaining friction is entirely in *declaring the wiring*.
 | Node hosts wire same-node pairs only: pairs owned by other nodes are skipped (wired by the owning node), node-spanning pairs **fail loudly at start** — cross-node delivery is unsupported | `actor-web-node-runtime.ts` (`wireOwnedActorWebSubscriptions`); `unit/serve-actor-web-node.test.ts`, `unit/start-actor-web-node.test.ts` |
 | `emit` reaches inter-actor subscribers **and** UI `subscribeEvent` off the same stream | `integration/ignite-element-bridge.ts:213-226` |
 | `ignite-element` re-renders on snapshots; events require explicit `subscribeEvent` | `integration/ignite-element-bridge.ts`; FAS `compare-view.tsx` |
-| FAS local runtime exposes `.system` via `runtime.nodes.local.system`; refs via `runtime.requireActor(key)` | `start-actor-web-node.ts:76`, `actor-web-client.ts:163-185` |
+| The local runtime exposes each owning node's system and keyed actor handles under `runtime.nodes` | `start-actor-web-node.ts`, `actor-web-client.ts` |
 
 ## Goals
 
@@ -213,9 +213,8 @@ re-renders on snapshots, the cascade is visible without any UI change.
    `pipeline.snapshot().value === "implement"` and `actorSystem` engineer active.
 6. Delete `wireFasCoordinator` and its shell teardown.
 
-System handle access for any imperative wiring needed during the spike:
-`runtime.nodes.local.system.subscribe(...)` with refs from
-`runtime.requireActor("pipeline")`.
+For imperative wiring, use the owning node's `system.subscribe(...)` with the
+refs from its keyed actor handles, for example `node.actors.pipeline.require()`.
 
 ## Gap backlog
 

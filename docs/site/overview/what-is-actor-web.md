@@ -48,8 +48,7 @@ recovery, and location transparency.
 - **[Subscriptions & events](/concepts/subscriptions-and-events)** — how actors
   react to each other.
 
-::: info Documentation in progress
-This site is being built out. The Overview, Getting Started, and Concepts
-sections you see here are the first slice; API reference and guides land in
-subsequent docs tasks.
+::: info Pick the instructions for your version
+[Installation](/getting-started/installation) separates the npm examples from
+the checkout API used in Concepts, Guides, and the [API Reference](/api/).
 :::

@@ -5,23 +5,16 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import type { ActorRef } from './actor-ref.js';
 import type { ServedNode } from './serve-actor-web-node.js';
-import type {
-  ActorContextOf,
-  ActorDescriptor,
-  ActorMessageOf,
-  Topology,
-  TopologyInput,
-} from './topology.js';
+import type { ActorDescriptor, ActorRefOf, Topology, TopologyInput } from './topology.js';
 
 export type HttpMethod = 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT';
 
+type HttpActor<TTopology extends Topology<TopologyInput>> =
+  TTopology['actors'][keyof TTopology['actors'] & string];
+
 export type HttpActors<TTopology extends Topology<TopologyInput>> = {
-  readonly [TKey in keyof TTopology['actors'] & string]: ActorRef<
-    ActorContextOf<TTopology['actors'][TKey]>,
-    ActorMessageOf<TTopology['actors'][TKey]>
-  >;
+  readonly [TKey in keyof TTopology['actors'] & string]: ActorRefOf<TTopology['actors'][TKey]>;
 };
 
 export interface HttpRequest {
@@ -58,7 +51,7 @@ export interface BoundHttpContext<
   TTopology extends Topology<TopologyInput>,
   TActor extends ActorDescriptor,
 > extends HttpContext<TTopology> {
-  readonly actor: ActorRef<ActorContextOf<TActor>, ActorMessageOf<TActor>>;
+  readonly actor: ActorRefOf<TActor>;
 }
 
 export type HttpHandler<TTopology extends Topology<TopologyInput>> = (
@@ -92,9 +85,7 @@ export interface HttpRouter<TTopology extends Topology<TopologyInput>> {
   put(path: string, handler: HttpHandler<TTopology>): HttpRouter<TTopology>;
   patch(path: string, handler: HttpHandler<TTopology>): HttpRouter<TTopology>;
   delete(path: string, handler: HttpHandler<TTopology>): HttpRouter<TTopology>;
-  for<TKey extends keyof TTopology['actors'] & string>(
-    actor: TTopology['actors'][TKey]
-  ): BoundHttpRouter<TTopology, TTopology['actors'][TKey]>;
+  for<TActor extends HttpActor<TTopology>>(actor: TActor): BoundHttpRouter<TTopology, TActor>;
   listen(options?: HttpListenOptions): Promise<ServedHttp>;
 }
 
@@ -122,9 +113,7 @@ export interface BoundHttpRouter<
     path: string,
     handler: BoundHttpHandler<TTopology, TActor>
   ): BoundHttpRouter<TTopology, TActor>;
-  for<TKey extends keyof TTopology['actors'] & string>(
-    actor: TTopology['actors'][TKey]
-  ): BoundHttpRouter<TTopology, TTopology['actors'][TKey]>;
+  for: HttpRouter<TTopology>['for'];
   listen(options?: HttpListenOptions): Promise<ServedHttp>;
 }
 
@@ -236,6 +225,14 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   return text;
 }
 
+function getFixedActor<TTopology extends Topology<TopologyInput>>(
+  runtime: ServedNode<TTopology>,
+  key: string
+) {
+  const handle = runtime.actors[key as keyof TTopology['actors'] & string];
+  return handle && 'get' in handle ? handle.get() : undefined;
+}
+
 function createActorAccess<TTopology extends Topology<TopologyInput>>(
   runtime: ServedNode<TTopology>
 ): HttpActors<TTopology> {
@@ -247,7 +244,7 @@ function createActorAccess<TTopology extends Topology<TopologyInput>>(
           return undefined;
         }
 
-        const actor = runtime.getActor(property as keyof TTopology['actors'] & string);
+        const actor = getFixedActor(runtime, property);
         if (!actor) {
           throw new Error(`Actor-Web HTTP route requested unknown actor "${property}".`);
         }
@@ -260,14 +257,18 @@ function createActorAccess<TTopology extends Topology<TopologyInput>>(
 
 function createBoundHandler<
   TTopology extends Topology<TopologyInput>,
-  TKey extends keyof TTopology['actors'] & string,
+  TActor extends HttpActor<TTopology>,
 >(
   runtime: ServedNode<TTopology>,
-  actor: TTopology['actors'][TKey],
-  handler: BoundHttpHandler<TTopology, TTopology['actors'][TKey]>
+  actor: TActor,
+  handler: BoundHttpHandler<TTopology, TActor>
 ): HttpHandler<TTopology> {
   return (request, response, context) => {
-    const actorRef = runtime.requireActor(actor.key as TKey);
+    // The descriptor's key selects its ref from the heterogeneous topology registry.
+    const actorRef = getFixedActor(runtime, actor.key) as ActorRefOf<TActor> | undefined;
+    if (!actorRef) {
+      throw new Error(`Actor-Web node did not spawn actor "${actor.key}".`);
+    }
 
     return handler(request, response, {
       ...context,
@@ -295,25 +296,6 @@ export function serveHttp<TTopology extends Topology<TopologyInput>>(
     return (path: string, handler: HttpHandler<TTopology>) => addRoute(method, path, handler);
   };
 
-  const boundRouteMethod = <TKey extends keyof TTopology['actors'] & string>(
-    boundRouter: BoundHttpRouter<TTopology, TTopology['actors'][TKey]>,
-    actor: TTopology['actors'][TKey],
-    method: HttpMethod
-  ) => {
-    return (path: string, handler: BoundHttpHandler<TTopology, TTopology['actors'][TKey]>) =>
-      addBoundRoute(boundRouter, method, path, createBoundHandler(runtime, actor, handler));
-  };
-
-  const addBoundRoute = <TActor extends ActorDescriptor>(
-    boundRouter: BoundHttpRouter<TTopology, TActor>,
-    method: HttpMethod,
-    path: string,
-    handler: HttpHandler<TTopology>
-  ): BoundHttpRouter<TTopology, TActor> => {
-    routes.push({ method, matcher: compileRoutePath(path), handler });
-    return boundRouter;
-  };
-
   const router: HttpRouter<TTopology> = {
     get: routeMethod('GET'),
     post: routeMethod('POST'),
@@ -321,16 +303,21 @@ export function serveHttp<TTopology extends Topology<TopologyInput>>(
     patch: routeMethod('PATCH'),
     delete: routeMethod('DELETE'),
     for(actor) {
-      const boundRouter = {} as BoundHttpRouter<TTopology, typeof actor>;
-      Object.assign(boundRouter, {
-        get: boundRouteMethod(boundRouter, actor, 'GET'),
-        post: boundRouteMethod(boundRouter, actor, 'POST'),
-        put: boundRouteMethod(boundRouter, actor, 'PUT'),
-        patch: boundRouteMethod(boundRouter, actor, 'PATCH'),
-        delete: boundRouteMethod(boundRouter, actor, 'DELETE'),
+      const bind = (method: HttpMethod) => {
+        return (path: string, handler: BoundHttpHandler<TTopology, typeof actor>) => {
+          addRoute(method, path, createBoundHandler(runtime, actor, handler));
+          return boundRouter;
+        };
+      };
+      const boundRouter: BoundHttpRouter<TTopology, typeof actor> = {
+        get: bind('GET'),
+        post: bind('POST'),
+        put: bind('PUT'),
+        patch: bind('PATCH'),
+        delete: bind('DELETE'),
         for: router.for,
         listen: router.listen,
-      });
+      };
       return boundRouter;
     },
     async listen(options: HttpListenOptions = {}) {

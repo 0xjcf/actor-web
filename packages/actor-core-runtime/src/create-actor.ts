@@ -1,3 +1,4 @@
+import { internalBehavior } from './internal-behavior.js';
 /**
  * @module actor-core/runtime/create-actor
  * @description Unified actor creation API with type-safe event emission
@@ -23,7 +24,7 @@ import { registerMachineWithBehavior } from './machine-registry.js';
 import type { DomainEvent, MessagePlan } from './message-plan.js';
 import { OTPMessagePlanProcessor } from './otp-message-plan-processor.js';
 import { analyzeMessage, processSmartDefaults } from './otp-types.js';
-import type { ActorSnapshot, JsonValue } from './types.js';
+import type { JsonValue } from './types.js';
 
 const otpMessagePlanProcessor = new OTPMessagePlanProcessor();
 
@@ -59,7 +60,7 @@ export type OTPContextHandler<TMessage, TContext> = (params: {
  */
 export type XStateMachineHandler<TMessage> = (params: {
   readonly message: TMessage;
-  readonly actor: ActorInstance;
+  readonly context: unknown;
 }) =>
   | {
       emit?: TMessage | TMessage[];
@@ -146,14 +147,12 @@ export type PureMessageHandlerWithContext<
   TContext = Record<string, unknown>,
 > = (params: {
   readonly message: TMessage;
-  readonly actor: ActorInstance;
-  readonly dependencies: ActorDependencies;
   readonly context: TContext; // ✅ Required: context-based state
 }) => MessagePlan<TDomainEvent> | Promise<MessagePlan<TDomainEvent>> | void | Promise<void>;
 
 /**
  * Message handler for pure actors with machine-based state
- * ✅ TYPE SAFETY: No context parameter - use machine.getSnapshot().context
+ * Machine context is supplied by the runtime.
  */
 export type PureMessageHandlerWithMachine<
   TMessage,
@@ -161,9 +160,7 @@ export type PureMessageHandlerWithMachine<
   TDomainEvent = DomainEvent,
 > = (params: {
   readonly message: TMessage;
-  readonly actor: ActorInstance;
-  readonly dependencies: ActorDependencies;
-  // ✅ No context: use actor.getSnapshot().context instead
+  readonly context: unknown;
 }) => MessagePlan<TDomainEvent> | Promise<MessagePlan<TDomainEvent>> | void | Promise<void>;
 
 /**
@@ -187,15 +184,13 @@ export interface PureActorBehaviorConfigWithContext<
   readonly initialContext?: TContext;
   readonly onMessage: PureMessageHandlerWithContext<TMessage, TEmitted, TDomainEvent, TContext>;
 
-  readonly onStart?: (params: {
-    readonly actor: ActorInstance;
-    readonly dependencies: ActorDependencies;
-  }) => MessagePlan<TDomainEvent> | Promise<MessagePlan<TDomainEvent>> | void | Promise<void>;
+  readonly onStart?: () =>
+    | MessagePlan<TDomainEvent>
+    | Promise<MessagePlan<TDomainEvent>>
+    | void
+    | Promise<void>;
 
-  readonly onStop?: (params: {
-    readonly actor: ActorInstance;
-    readonly dependencies: ActorDependencies;
-  }) => Promise<void> | void;
+  readonly onStop?: () => Promise<void> | void;
 
   readonly supervisionStrategy?: SupervisionStrategy;
 }
@@ -219,15 +214,13 @@ export interface PureActorBehaviorConfigWithMachine<
   readonly machine: AnyStateMachine;
   readonly onMessage: PureMessageHandlerWithMachine<TMessage, TEmitted, TDomainEvent>;
 
-  readonly onStart?: (params: {
-    readonly actor: ActorInstance;
-    readonly dependencies: ActorDependencies;
-  }) => MessagePlan<TDomainEvent> | Promise<MessagePlan<TDomainEvent>> | void | Promise<void>;
+  readonly onStart?: () =>
+    | MessagePlan<TDomainEvent>
+    | Promise<MessagePlan<TDomainEvent>>
+    | void
+    | Promise<void>;
 
-  readonly onStop?: (params: {
-    readonly actor: ActorInstance;
-    readonly dependencies: ActorDependencies;
-  }) => Promise<void> | void;
+  readonly onStop?: () => Promise<void> | void;
 
   readonly supervisionStrategy?: SupervisionStrategy;
 }
@@ -319,14 +312,8 @@ export class ContextBehaviorBuilder<
   constructor(
     private readonly context: TContext,
     private readonly messageHandler?: OTPMessageHandler<TMessage, TContext, TResponse, TEmitted>,
-    private readonly startHandler?: (params: {
-      readonly actor: ActorInstance;
-      readonly dependencies: ActorDependencies;
-    }) => void | Promise<void>,
-    private readonly stopHandler?: (params: {
-      readonly actor: ActorInstance;
-      readonly dependencies: ActorDependencies;
-    }) => void | Promise<void>
+    private readonly startHandler?: () => void | Promise<void>,
+    private readonly stopHandler?: () => void | Promise<void>
   ) {}
 
   /**
@@ -335,8 +322,7 @@ export class ContextBehaviorBuilder<
    *
    * @example Smart Defaults Usage
    * ```typescript
-   * .onMessage(({ message, actor, dependencies }) => {
-   *   const context = actor.getSnapshot().context; // ✅ Now properly typed as TContext
+   * .onMessage(({ message, context }) => {
    *
    *   switch (message.type) {
    *     case 'INCREMENT':
@@ -364,10 +350,7 @@ export class ContextBehaviorBuilder<
    * Define the actor startup handler
    */
   onStart(
-    handler: (params: {
-      readonly actor: ActorInstance;
-      readonly dependencies: ActorDependencies;
-    }) => void | Promise<void>
+    handler: () => void | Promise<void>
   ): ContextBehaviorBuilder<TMessage, TEmitted, TContext, TResponse> {
     if (!this.messageHandler) {
       throw new Error('onStart can only be called after onMessage');
@@ -379,10 +362,7 @@ export class ContextBehaviorBuilder<
    * Define the actor shutdown handler
    */
   onStop(
-    handler: (params: {
-      readonly actor: ActorInstance;
-      readonly dependencies: ActorDependencies;
-    }) => void | Promise<void>
+    handler: () => void | Promise<void>
   ): ContextBehaviorBuilder<TMessage, TEmitted, TContext, TResponse> {
     if (!this.messageHandler) {
       throw new Error('onStop can only be called after onMessage');
@@ -404,55 +384,10 @@ export class ContextBehaviorBuilder<
       throw new Error('onMessage must be called before building the behavior');
     }
 
-    // Create a runtime adapter that converts OTPMessageHandler to RuntimeMessageHandler
-    const runtimeHandler = async (params: {
-      readonly message: TMessage;
-      readonly actor: ActorInstance;
-      readonly dependencies: import('./actor-system.js').ActorDependencies;
-    }) => {
-      // Get the current context from the actor and cast it to the proper type
-      // This is safe because we control the context type through the builder
-      const snapshot = params.actor.getSnapshot();
-
-      // Create a typed actor wrapper that provides the properly typed context
-      const typedActor: ActorInstance & { getSnapshot(): ActorSnapshot<TContext> } = {
-        ...params.actor,
-        getSnapshot: (): ActorSnapshot<TContext> => ({
-          ...snapshot,
-          context: snapshot.context as TContext,
-        }),
-      };
-
-      // Call the OTPMessageHandler with the properly typed actor parameter
-      // The OTPMessageHandler signature expects actor: ActorInstance & { getSnapshot(): ActorSnapshot<TContext> }
-      // which matches our typedActor type exactly
-      if (!this.messageHandler) {
-        return undefined;
-      }
-
-      const result = await this.messageHandler({
-        message: params.message,
-        actor: typedActor, // This should now preserve TContext type
-        dependencies: params.dependencies,
-      });
-
-      // Convert OTPMessageHandler result to RuntimeMessageHandler result
-      // OTPMessageHandler can return ActorHandlerResult, MessagePlan, void, or Promise variants
-      // RuntimeMessageHandler expects the same types, so we can return as-is
-      return result as
-        | import('./otp-types.js').ActorHandlerResult<TContext, unknown>
-        | import('./message-plan.js').MessagePlan<TEmitted>
-        | undefined;
-    };
-
     // Use the OTP-style behavior creation
     const behavior = createActorBehaviorFromConfig<TMessage, TEmitted, TContext, TEmitted>({
       context: this.context,
-      onMessage: runtimeHandler as import('./otp-types.js').RuntimeMessageHandler<
-        TMessage,
-        TEmitted,
-        TContext
-      >,
+      onMessage: this.messageHandler,
       onStart: this.startHandler,
       onStop: this.stopHandler,
     });
@@ -482,17 +417,9 @@ export class MachineBehaviorBuilder<TMessage = ActorMessage, TEmitted = ActorMes
   onMessage(
     handler: OTPMessageHandler<TMessage, unknown, unknown>
   ): ActorBehavior<TMessage, TEmitted> {
-    // Machine handlers already work with unknown context, so we can use them directly
-    // But we still need to convert to RuntimeMessageHandler
-    const runtimeHandler: import('./otp-types.js').RuntimeMessageHandler<
-      TMessage,
-      TEmitted,
-      unknown
-    > = handler;
-
     return createActorBehaviorFromConfig<TMessage, TEmitted, unknown, TEmitted>({
       machine: this.machine,
-      onMessage: runtimeHandler,
+      onMessage: handler,
     });
   }
 }
@@ -532,16 +459,9 @@ export class TemplateBehaviorBuilder<TMessage = ActorMessage, TEmitted = ActorMe
   onMessage(
     handler: OTPMessageHandler<TMessage, unknown, unknown, TEmitted>
   ): ActorBehavior<TMessage, TEmitted> {
-    // Convert to RuntimeMessageHandler
-    const runtimeHandler: import('./otp-types.js').RuntimeMessageHandler<
-      TMessage,
-      TEmitted,
-      unknown
-    > = handler;
-
     return createActorBehaviorFromConfig<TMessage, TEmitted, unknown, TEmitted>({
       template: this.template,
-      onMessage: runtimeHandler,
+      onMessage: handler,
     });
   }
 }
@@ -562,75 +482,10 @@ export class TemplateContextBehaviorBuilder<
   onMessage(
     handler: OTPMessageHandler<TMessage, TContext, TContext, TEmitted>
   ): ActorBehavior<TMessage, TEmitted> {
-    // Create a runtime adapter that converts typed handler to runtime handler
-    const runtimeHandler = async (params: {
-      readonly message: TMessage;
-      readonly actor: ActorInstance;
-      readonly dependencies: import('./actor-system.js').ActorDependencies;
-    }) => {
-      // Create a typed actor wrapper for the handler
-      const typedActor: ActorInstance & { getSnapshot(): ActorSnapshot<TContext> } = {
-        ...params.actor,
-        getSnapshot: () => {
-          const snapshot = params.actor.getSnapshot();
-          // At runtime, we know the context is TContext
-          // This is safe because we control the context through the builder
-          return {
-            ...snapshot,
-            context: snapshot.context as TContext,
-          };
-        },
-      };
-
-      // Call the typed handler with the typed actor
-      const result = await handler({
-        message: params.message,
-        actor: typedActor,
-        dependencies: params.dependencies,
-      });
-
-      // Handle the result based on its type
-      if (result === undefined || result === null) {
-        return undefined;
-      }
-
-      // Check if it's an ActorHandlerResult
-      if (
-        typeof result === 'object' &&
-        ('context' in result || 'reply' in result || 'behavior' in result || 'emit' in result)
-      ) {
-        // Convert typed ActorHandlerResult to runtime ActorHandlerResult
-        const handlerResult = result as import('./otp-types.js').ActorHandlerResult<
-          TContext,
-          TContext
-        >;
-        return {
-          context: handlerResult.context,
-          reply: handlerResult.reply,
-          behavior: handlerResult.behavior,
-          emit: handlerResult.emit,
-        } as import('./otp-types.js').ActorHandlerResult<unknown, unknown>;
-      }
-
-      // Otherwise it's a MessagePlan
-      return result as import('./message-plan.js').MessagePlan<TEmitted>;
-    };
-
-    // Type the handler to satisfy RuntimeMessageHandler requirements
-    const typedRuntimeHandler: import('./otp-types.js').RuntimeMessageHandler<
-      TMessage,
-      TEmitted,
-      TContext
-    > = runtimeHandler as import('./otp-types.js').RuntimeMessageHandler<
-      TMessage,
-      TEmitted,
-      TContext
-    >;
-
     return createActorBehaviorFromConfig<TMessage, TEmitted, TContext, TEmitted>({
       template: this.template,
       context: this.context,
-      onMessage: typedRuntimeHandler,
+      onMessage: handler,
     });
   }
 }
@@ -647,17 +502,10 @@ export class TemplateMachineBehaviorBuilder<TMessage = ActorMessage, TEmitted = 
   onMessage(
     handler: OTPMessageHandler<TMessage, unknown, unknown, TEmitted>
   ): ActorBehavior<TMessage, TEmitted> {
-    // Convert to RuntimeMessageHandler
-    const runtimeHandler: import('./otp-types.js').RuntimeMessageHandler<
-      TMessage,
-      TEmitted,
-      unknown
-    > = handler;
-
     return createActorBehaviorFromConfig<TMessage, TEmitted, unknown, TEmitted>({
       template: this.template,
       machine: this.machine,
-      onMessage: runtimeHandler,
+      onMessage: handler,
     });
   }
 }
@@ -682,15 +530,9 @@ function createActorBehaviorFromConfig<
   context?: TContext;
   machine?: AnyStateMachine;
   template?: UniversalTemplate;
-  onMessage: import('./otp-types.js').RuntimeMessageHandler<TMessage, TDomainEvent, TContext>;
-  onStart?: (params: {
-    readonly actor: ActorInstance;
-    readonly dependencies: ActorDependencies;
-  }) => void | Promise<void>;
-  onStop?: (params: {
-    readonly actor: ActorInstance;
-    readonly dependencies: ActorDependencies;
-  }) => void | Promise<void>;
+  onMessage: OTPMessageHandler<TMessage, TContext, unknown, TDomainEvent>;
+  onStart?: () => void | Promise<void>;
+  onStop?: () => void | Promise<void>;
 }): ActorBehavior<TMessage, TEmitted> {
   const hasContext = config.context !== undefined;
   const hasMachine = config.machine !== undefined;
@@ -723,9 +565,8 @@ function createActorBehaviorFromConfig<
 
       // Execute OTP message handler
       const result = await config.onMessage({
-        message: params.message as TMessage,
-        actor: params.actor,
-        dependencies: params.dependencies,
+        message: params.message,
+        context: params.actor.getSnapshot().context as TContext,
       });
 
       log.debug('🔍 OTP DEBUG: Message handler result', {
@@ -842,16 +683,12 @@ function createActorBehaviorFromConfig<
     }
   };
 
-  const behavior: ActorBehavior<TMessage, TEmitted> = {
-    // Add context if provided
+  const behavior = internalBehavior<TMessage, TEmitted>({
     context: config.context as JsonValue | undefined,
-    // Convert OTP message handler to standard ActorBehavior onMessage. Runtime
-    // dependency plumbing is intentionally hidden from the public behavior type.
-    onMessage: onMessage as unknown as ActorBehavior<TMessage, TEmitted>['onMessage'],
-    // Pass through lifecycle handlers
-    onStart: config.onStart as unknown as ActorBehavior<TMessage, TEmitted>['onStart'],
-    onStop: config.onStop as unknown as ActorBehavior<TMessage, TEmitted>['onStop'],
-  };
+    onMessage,
+    onStart: config.onStart && (() => config.onStart?.()),
+    onStop: config.onStop && (() => config.onStop?.()),
+  });
 
   // Template integration (NEW - TASK 2.1.2)
   if (hasTemplate && config.template) {
@@ -890,54 +727,8 @@ function createActorBehaviorFromConfig<
 }
 
 // ============================================================================
-// UNIFIED BEHAVIOR API - Pure Actors Only
+// Type inference helpers
 // ============================================================================
-
-/**
- * Create an actor behavior following pure actor model principles (Pure Actors Only)
- *
- * This function converts various input configurations into the unified ActorBehavior interface
- * that follows pure actor principles: no context state, message-only communication via
- * machine and dependencies, and MessagePlan returns.
- *
- * For components with fan-out support, use createComponent() instead
- *
- * @param config - Actor configuration (XState, ActorBehavior, or PureActorBehaviorConfig)
- * @returns Unified ActorBehavior interface
- *
- * @example
- * ```typescript
- * // Pure actor behavior config
- * const behavior = defineBehavior({
- *   onMessage: async ({ message, machine, dependencies }) => {
- *     // Process message using machine state and dependencies
- *     const currentState = machine.getSnapshot();
- *
- *     if (message.type === 'INCREMENT') {
- *       // Send event to machine for state transition
- *       machine.send({ type: 'INCREMENT', value: message?.value });
- *
- *       // Return domain event for fan-out
- *       return { type: 'COUNTER_INCREMENTED', newValue: currentState.context.count + 1 };
- *     }
- *
- *     return undefined; // No action
- *   }
- * });
- *
- * // XState machine config
- * const xstateBehavior = defineBehavior({
- *   machine: counterMachine,
- *   input: { count: 0 }
- * });
- * ```
- */
-// CoordinatorMachineBuilder was removed - use unified-actor-builder.ts instead
-
-/**
- * Enhanced type utilities for research-based type inference system
- * Implements patterns from docs/research/context-type-inference.md
- */
 
 /**
  * Extract context type from behavior builders (Research Pattern #3)

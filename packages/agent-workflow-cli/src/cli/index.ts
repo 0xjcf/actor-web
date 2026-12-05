@@ -16,8 +16,7 @@
 import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { Logger } from '@actor-web/runtime';
-import { createNodeFileSystemAgentSessionCheckpointStore } from '@actor-web/runtime/node';
+import { createNodeFileSystemAgentSessionCheckpointStore, Logger } from '@actor-web/runtime/node';
 import chalk from 'chalk';
 import { program } from 'commander';
 import { loadModuleExport } from '../host/load-module.js';

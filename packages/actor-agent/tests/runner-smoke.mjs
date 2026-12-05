@@ -1,4 +1,5 @@
-import { createAgent, createAgentRunner } from '@actor-web/agent/runner';
+import { createAgent } from '@actor-web/agent';
+import { createAgentRunner } from '@actor-web/agent/runner';
 
 export async function smoke(
   createRunner = createAgentRunner,
@@ -15,7 +16,7 @@ export async function smoke(
   const options = {
     spec,
     grants: ['read'],
-    tools: [
+    toolHandlers: [
       {
         name: 'read',
         validateInput(input) {
@@ -62,19 +63,21 @@ export async function smoke(
   };
   const signal = new AbortController().signal;
   if (observeSettlement) {
-    const runner = createRunner(options);
-    const { validateOutput, waitForSettlement, readEvidence } = runner.start(
-      { ...spec, task: { id: 'fixture' }, signal },
-      { assignmentId: 'smoke-assignment', revision: 0 }
-    );
+    const { toolHandlers, ...runnerOptions } = options;
+    const task = { id: 'fixture' };
+    const evidence = { assignmentId: 'smoke-assignment', revision: 0 };
+    const rawRunner = observeSettlement === 'runner';
+    const handle = rawRunner
+      ? createRunner({ ...runnerOptions, tools: toolHandlers }).start({ task, signal }, evidence)
+      : makeAgent(options).start(task, { signal, evidence });
     const [{ text }, settlement] = await Promise.all([
-      validateOutput(spec.parse),
-      waitForSettlement(2_000),
+      rawRunner ? handle.validateOutput(spec.parse) : handle.validateOutput(),
+      handle.waitForSettlement(2_000),
     ]);
     return {
       text,
       status: settlement.status,
-      evidence: readEvidence()?.trace.receipts.map(({ event }) => event.type),
+      evidence: handle.readEvidence()?.trace.receipts.map(({ event }) => event.type),
     };
   }
   const agent = makeAgent(options);

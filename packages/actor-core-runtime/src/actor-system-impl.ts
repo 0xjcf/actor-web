@@ -45,12 +45,18 @@ import { createMachine } from 'xstate';
 // ✅ CONTEXT ISOLATION: Actor context manager for identity boundaries
 import * as ActorContextManager from './actor-context-manager.js';
 import type { ActorInstance } from './actor-instance.js';
-import type { ActorEventSubscriptionOptions, ActorRef } from './actor-ref.js';
+import type {
+  ActorEventSubscriptionOptions,
+  ActorRef,
+  SpawnedActorRef,
+  TypedActorAddress,
+} from './actor-ref.js';
 import type {
   ActorAddress,
   ActorBehavior,
   ActorDependencies,
   ActorDirectory,
+  ActorIdentity,
   ActorMessage,
   ActorPID,
   ActorStats,
@@ -61,6 +67,7 @@ import type {
   ClusterState,
   DirectoryReadinessFact,
   MessageTransport,
+  SpawnBehavior,
   SpawnOptions,
 } from './actor-system.js';
 import { isLocalAddress, parseActorPath } from './actor-system.js';
@@ -71,9 +78,14 @@ import { createAskTimeout } from './ask-pattern-safeguards.js';
 // ✅ UNIFIED API DESIGN Phase 2.1: Auto-publishing system for event subscriptions
 import { AutoPublishingRegistry } from './auto-publishing.js';
 import { ContextActor } from './context-actor.js';
-import { type CorrelationManager, createCorrelationManager } from './correlation-manager.js';
+import {
+  type CorrelationManager,
+  createCorrelationManager,
+  explicitHandlerReply,
+} from './correlation-manager.js';
 import { DistributedActorDirectory } from './distributed-actor-directory.js';
-import type { FluentBehaviorBuilder } from './fluent-behavior-builder.js';
+// ✅ PURE ACTOR MODEL: Import pure behavior handler and OTP message plan processor
+import { resolveRuntimeDispatch } from './internal-behavior.js';
 import { Logger } from './logger.js';
 import { MachineActor } from './machine-actor.js';
 import { getMachineFromBehavior } from './machine-registry.js';
@@ -91,7 +103,6 @@ import {
   createProjectionTransportStatus,
   type ProjectionTransportStatus,
 } from './projection-transport.js';
-// ✅ PURE ACTOR MODEL: Import pure behavior handler and OTP message plan processor
 import { type PureActorBehavior, PureActorBehaviorHandler } from './pure-behavior-handler.js';
 // ✅ PURE ACTOR MODEL: Import XState-based timeout management
 import { PureXStateTimeoutManager } from './pure-xstate-utilities.js';
@@ -110,9 +121,10 @@ import {
   type RuntimeSnapshotProjection,
 } from './runtime-transport-protocol.js';
 import { StatelessActor } from './stateless-actor.js';
-import type { ContextOf, MessageOf } from './type-helpers.js';
+import { safeDispatchListener } from './transport/transport-channel.js';
 import type { ActorSnapshot, JsonValue, Message } from './types.js';
-import { createActorAddress, generateCorrelationId, parse } from './utils/factories.js';
+import { asError } from './utils/as-error.js';
+import { createActorAddress, parse } from './utils/factories.js';
 
 function cloneMessageContext(context: MessageContext): MessageContext {
   return {
@@ -160,6 +172,8 @@ interface SystemEventMessage extends ActorMessage {
   systemTimestamp: number;
   systemData: unknown;
 }
+
+type SystemEventListener = (event: { type: string; [key: string]: unknown }) => void;
 
 interface ActorFailedMessage extends ActorMessage {
   type: 'ACTOR_FAILED';
@@ -524,21 +538,12 @@ function createSystemInstancePrefix(nodeAddress: string): string {
 /**
  * Normalize a behavior to the PureActorBehavior format for internal use
  */
-function normalizeBehavior<TMessage, TEmitted>(
-  behavior: ActorBehavior<TMessage, TEmitted>
+function normalizeBehavior(
+  behavior: ActorBehavior<ActorMessage, ActorMessage>
 ): PureActorBehavior<ActorMessage, ActorMessage> & { context?: unknown } {
-  // Convert to pure actor behavior format with proper type handling
   return {
     context: behavior.context,
-    onMessage: behavior.onMessage as unknown as PureActorBehavior<
-      ActorMessage,
-      ActorMessage
-    >['onMessage'],
-    onStart: behavior.onStart as unknown as PureActorBehavior<
-      ActorMessage,
-      ActorMessage
-    >['onStart'],
-    onStop: behavior.onStop as unknown as PureActorBehavior<ActorMessage, ActorMessage>['onStop'],
+    ...resolveRuntimeDispatch(behavior),
   };
 }
 
@@ -548,6 +553,7 @@ function normalizeBehavior<TMessage, TEmitted>(
 export class ActorSystemImpl implements ActorSystem {
   private actors = new Map<string, PureActorBehavior<ActorMessage, ActorMessage>>();
   private actorInstances = new Map<string, ActorInstance>();
+  private readonly stoppingActorAddresses = new Set<ActorAddress>();
   private actorBehaviorHandlers = new Map<string, PureActorBehaviorHandler>();
   private actorSnapshots = new Map<string, ActorSnapshot<unknown>>();
   private actorMailboxes = new Map<string, BoundedMailbox>();
@@ -632,6 +638,7 @@ export class ActorSystemImpl implements ActorSystem {
   private messageContexts = new WeakMap<ActorMessage, MessageContext>();
   // Process-local provenance, never inferred from message fields or an open browser frame.
   private readonly nestedDeliveries = new WeakMap<ActorMessage, NestedDelivery>();
+  private readonly lifecycleNotifications = new WeakSet<ActorMessage>();
 
   // Removed callback maps - using pure actor model message passing instead
   private clusterEventCallbacks = new Map<
@@ -639,11 +646,7 @@ export class ActorSystemImpl implements ActorSystem {
     (event: { type: 'node-up' | 'node-down' | 'leader-changed'; node: string }) => void
   >();
 
-  // System event callbacks for subscribeToSystemEvents
-  private systemEventCallbacks = new Map<
-    string,
-    (event: { type: string; [key: string]: unknown }) => void
-  >();
+  private readonly systemEventObservers = new Set<{ listener: SystemEventListener }>();
 
   // Dead letter queue
   private deadLetterQueue: DeadLetterQueue;
@@ -771,7 +774,9 @@ export class ActorSystemImpl implements ActorSystem {
 
     log.debug('Spawning system event actor');
     // Spawn system event actor (updated to use defineBehavior)
-    const systemEventBehavior = createSystemEventActor();
+    const systemEventBehavior = createSystemEventActor(100, (event) =>
+      this.notifySystemEventObservers(event)
+    );
     const systemEventActor = await this.spawn(systemEventBehavior, {
       id: 'system-event-actor',
     });
@@ -808,11 +813,11 @@ export class ActorSystemImpl implements ActorSystem {
   /**
    * Stop a specific actor (with PID parameter)
    */
-  async stop(pid: ActorPID): Promise<void>;
+  async stop(pid: ActorIdentity): Promise<void>;
   /**
    * Implementation that handles both overloads
    */
-  async stop(pid?: ActorPID): Promise<void> {
+  async stop(pid?: ActorIdentity): Promise<void> {
     if (pid === undefined) {
       // No parameter - stop the entire system
       return this.stopSystem();
@@ -861,6 +866,7 @@ export class ActorSystemImpl implements ActorSystem {
 
     // ✅ PURE ACTOR MODEL: Use XState timeout manager for shutdown timeout
     const shutdownTimeout = this.config.shutdownTimeout ?? 30000;
+    const shutdownDeadline = Date.now() + shutdownTimeout;
 
     try {
       await Promise.race([
@@ -875,15 +881,24 @@ export class ActorSystemImpl implements ActorSystem {
       log.error('Error during shutdown', { error });
     }
 
-    // Emit the final event while the system event actor is still alive, then
-    // stop it last — after this point no actor remains to emit about.
-    await this.emitSystemEvent({ eventType: 'stopped', timestamp: Date.now() });
+    // A queued send could be dropped when we retire its mailbox. With observers
+    // present, wait for the final turn to run within the remaining shutdown budget.
+    const acknowledgmentTimeout =
+      this.systemEventObservers.size > 0
+        ? Math.max(1, Math.min(this.getDefaultAskTimeout(), shutdownDeadline - Date.now()))
+        : undefined;
+    await this.emitSystemEvent(
+      { eventType: 'stopped', timestamp: Date.now() },
+      acknowledgmentTimeout
+    ).catch((error) => log.warn('Failed to deliver terminal system event', { error }));
     if (systemEventPath) {
       const systemEventActor = await this.lookup(systemEventPath);
       if (systemEventActor) {
         await this.stopActor(systemEventActor);
       }
     }
+    this.systemEventActorAddress = undefined;
+    this.systemEventObservers.clear();
 
     // Stop the system timeout manager
     this.systemTimeoutManager.destroy();
@@ -908,10 +923,50 @@ export class ActorSystemImpl implements ActorSystem {
    * `actorStopped` event is emitted per stop — callers must not emit their
    * own; they pass the reason here instead.
    */
-  private async stopActor(pid: ActorPID, reason?: string, error?: string): Promise<void> {
-    // Access the address from the PID interface
+  private async stopActor(pid: ActorIdentity, reason?: string, error?: string): Promise<void> {
     const address = pid.address;
+    const actorInstance = this.actorInstances.get(address);
+    if (!actorInstance || this.stoppingActorAddresses.has(address)) {
+      return;
+    }
+    this.stoppingActorAddresses.add(address);
+    let stopped: boolean;
+    try {
+      stopped = await this.stopActorIncarnation(address, actorInstance, reason);
+    } finally {
+      this.stoppingActorAddresses.delete(address);
+    }
+    if (stopped) {
+      await this.emitSystemEvent({
+        eventType: 'actorStopped',
+        timestamp: Date.now(),
+        data: {
+          address,
+          ...(reason !== undefined ? { reason } : {}),
+          ...(error !== undefined ? { error } : {}),
+        },
+      });
+    }
+  }
+
+  private async stopActorIncarnation(
+    address: ActorAddress,
+    actorInstance: ActorInstance,
+    reason?: string
+  ): Promise<boolean> {
     const path = address;
+    const mailbox = this.actorMailboxes.get(path);
+    const behavior = this.actors.get(path);
+
+    // Stop dispatch before any asynchronous stop hooks or notifications.
+    this.actorProcessingLoops.delete(path);
+    this.actorProcessingActive.delete(path);
+    if (mailbox) {
+      for (let message = mailbox.dequeue(); message; message = mailbox.dequeue()) {
+        this.deadLetterStoppedDelivery(address, message);
+      }
+      mailbox.stop();
+    }
 
     // Emit stopping event
     await this.emitSystemEvent({
@@ -921,7 +976,6 @@ export class ActorSystemImpl implements ActorSystem {
     });
 
     // Call onStop if behavior has it
-    const behavior = this.actors.get(path);
     if (behavior?.onStop) {
       try {
         // Create default machine and dependencies for onStop
@@ -942,7 +996,7 @@ export class ActorSystemImpl implements ActorSystem {
         machineActorInstance.start();
 
         // Create ActorRef for self reference
-        const selfRef = new ActorPIDImpl(address, this) as unknown as ActorRef<unknown>;
+        const selfRef = new ActorPIDImpl(address, this);
 
         const dependencies: ActorDependencies = {
           actorId: path,
@@ -975,27 +1029,17 @@ export class ActorSystemImpl implements ActorSystem {
       }
     }
 
-    // Stop the message processing loop
-    this.actorProcessingLoops.delete(path);
-    this.actorProcessingActive.delete(path);
-
-    // Clean up mailbox
-    const mailbox = this.actorMailboxes.get(path);
-    if (mailbox) {
-      mailbox.stop();
-      this.actorMailboxes.delete(path);
+    if (this.actorInstances.get(path) !== actorInstance) {
+      actorInstance.stop();
+      return false;
     }
+
+    this.actorMailboxes.delete(path);
 
     // ✅ PURE ACTOR MODEL: Clean up actor instance and behavior handler
-    const actorInstance = this.actorInstances.get(path);
-    const lastKnownSnapshot =
-      this.actorSnapshots.get(path) ??
-      actorInstance?.getSnapshot() ??
-      this.createFallbackSnapshot();
-    if (actorInstance) {
-      actorInstance.stop();
-      this.actorInstances.delete(path);
-    }
+    const lastKnownSnapshot = this.actorSnapshots.get(path) ?? actorInstance.getSnapshot();
+    actorInstance.stop();
+    this.actorInstances.delete(path);
     const stoppedSnapshot = this.createFallbackSnapshot('stopped', lastKnownSnapshot);
     this.actorSnapshots.set(path, stoppedSnapshot);
     this.notifySnapshotSubscribers(path, stoppedSnapshot);
@@ -1031,16 +1075,7 @@ export class ActorSystemImpl implements ActorSystem {
       path,
       totalActors: this.getLocalActorCount(),
     });
-
-    await this.emitSystemEvent({
-      eventType: 'actorStopped',
-      timestamp: Date.now(),
-      data: {
-        address,
-        ...(reason !== undefined ? { reason } : {}),
-        ...(error !== undefined ? { error } : {}),
-      },
-    });
+    return true;
   }
 
   /**
@@ -1054,54 +1089,42 @@ export class ActorSystemImpl implements ActorSystem {
    * Spawn a new actor with proper type inference
    * Clean approach: single generic overload that extracts types
    */
-  async spawn<B extends FluentBehaviorBuilder<ActorMessage, unknown, unknown, unknown>>(
-    builder: B,
-    options?: SpawnOptions
-  ): Promise<ActorRef<ContextOf<B>, MessageOf<B>>>;
-
-  async spawn<TMsg extends ActorMessage, TEmitted, TCtx>(
-    behavior: ActorBehavior<TMsg, TEmitted> & { context?: TCtx },
-    options?: SpawnOptions
-  ): Promise<ActorRef<TCtx, TMsg>>;
-
-  async spawn(
+  async spawn<
+    TMessage extends ActorMessage = ActorMessage,
+    TEmitted = ActorMessage,
+    TContext = unknown,
+    TTools extends ActorToolRegistry = never,
+    TReplies extends object = object,
+  >(
     behaviorOrBuilder:
-      | FluentBehaviorBuilder<ActorMessage, unknown, unknown, unknown>
-      | ActorBehavior,
+      | SpawnBehavior<TMessage, TEmitted, TContext, TTools, TReplies>
+      | { build(): SpawnBehavior<TMessage, TEmitted, TContext, TTools, TReplies> },
     options?: SpawnOptions
-  ): Promise<ActorRef<unknown, ActorMessage>> {
+  ): Promise<SpawnedActorRef<TContext, TMessage, TReplies>> {
     if (!this.running) {
       throw new Error('Actor system is not running');
     }
 
-    // Handle FluentBehaviorBuilder or direct ActorBehavior
-    let actualBehavior: ActorBehavior;
-
-    if ('build' in behaviorOrBuilder && typeof behaviorOrBuilder.build === 'function') {
-      // It's a FluentBehaviorBuilder - build it
-      const spec = behaviorOrBuilder.build();
-      actualBehavior = {
-        context: spec.initialContext as JsonValue | undefined,
-        onMessage: (spec.handler || (() => {})) as unknown as ActorBehavior['onMessage'],
-        onStart: spec.startHandler,
-        onStop: spec.stopHandler,
-      };
-    } else {
-      // It's already an ActorBehavior
-      actualBehavior = behaviorOrBuilder as ActorBehavior;
-    }
-
     const id = options?.id || this.generateActorId();
-
-    // Check max actors limit
-    if (this.config.maxActors && this.getLocalActorCount() >= this.config.maxActors) {
-      throw new Error(`Maximum actor limit reached: ${this.config.maxActors}`);
-    }
 
     // The guardian id is reserved in mint(), so the system's own root-supervisor
     // bootstrap uses the deliberate GUARDIAN_ADDRESS sentinel rather than minting.
     const address =
       id === 'guardian' ? GUARDIAN_ADDRESS : createActorAddress(id, this.config.nodeAddress);
+    if (this.stoppingActorAddresses.has(address)) {
+      throw new Error(
+        `Actor ${address} is still stopping; wait for stop to finish before respawning`
+      );
+    }
+    if (this.config.maxActors && this.getLocalActorCount() >= this.config.maxActors) {
+      throw new Error(`Maximum actor limit reached: ${this.config.maxActors}`);
+    }
+
+    // Keep the built behavior's identity: machine registrations are keyed on it.
+    const behavior = 'build' in behaviorOrBuilder ? behaviorOrBuilder.build() : behaviorOrBuilder;
+    // Runtime mailboxes and the restart registry store heterogeneous actors.
+    const actualBehavior = behavior as unknown as ActorBehavior<unknown, unknown>;
+
     // Opaque path key reused for the per-actor registries below (behavior
     // unchanged: this is the same string the old inline mint produced).
     const path = address;
@@ -1134,17 +1157,15 @@ export class ActorSystemImpl implements ActorSystem {
     }
 
     // Store the behavior with type-safe normalization
-    const normalizedBehavior = normalizeBehavior(actualBehavior as ActorBehavior<unknown, unknown>);
+    const normalizedBehavior = normalizeBehavior(actualBehavior as ActorBehavior);
     this.actors.set(path, normalizedBehavior);
     // Keep the original reference so a supervised restart can respawn from it
     // (machine registrations key on this object's identity, which
     // normalizeBehavior does not preserve).
-    this.actorOriginalBehaviors.set(path, actualBehavior as ActorBehavior<unknown, unknown>);
+    this.actorOriginalBehaviors.set(path, actualBehavior);
 
     // ✅ PURE ACTOR MODEL: Create appropriate actor type based on behavior
-    const existingMachine = getMachineFromBehavior(
-      actualBehavior as ActorBehavior<unknown, unknown>
-    );
+    const existingMachine = getMachineFromBehavior(actualBehavior);
     let actorInstance: ActorInstance;
 
     if (existingMachine) {
@@ -1158,7 +1179,7 @@ export class ActorSystemImpl implements ActorSystem {
         system: this,
       };
       actorInstance = new MachineActor(id, existingMachine, dependencies);
-    } else if (normalizedBehavior.context && Object.keys(normalizedBehavior.context).length > 0) {
+    } else if (behavior.context !== undefined) {
       log.debug('Creating context-based actor', {
         actorId: id,
         initialContext: normalizedBehavior.context,
@@ -1175,12 +1196,7 @@ export class ActorSystemImpl implements ActorSystem {
       actorInstance = new StatelessActor(id);
     }
 
-    // Start the actor instance
-    actorInstance.start();
-
-    // Store in polymorphic map
-    this.actorInstances.set(path, actorInstance);
-    this.actorSnapshots.set(path, actorInstance.getSnapshot());
+    // Machine actors can emit synchronously when they start.
     this.actorProjectionState.set(path, {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -1188,6 +1204,15 @@ export class ActorSystemImpl implements ActorSystem {
       lastEventType: null,
       sequence: 0,
     });
+    this.autoPublishingRegistry.analyzeActorBehavior(
+      path,
+      normalizedBehavior as ActorBehavior<ActorMessage, unknown>
+    );
+    actorInstance.start();
+
+    // Store in polymorphic map
+    this.actorInstances.set(path, actorInstance);
+    this.actorSnapshots.set(path, actorInstance.getSnapshot());
 
     // ✅ PURE ACTOR MODEL: Create and store behavior handler for this actor
     const behaviorHandler = new PureActorBehaviorHandler(this.messagePlanProcessor);
@@ -1213,12 +1238,6 @@ export class ActorSystemImpl implements ActorSystem {
       startTime: Date.now(),
     });
 
-    // ✅ UNIFIED API DESIGN Phase 2.1: Analyze behavior for auto-publishing
-    this.autoPublishingRegistry.analyzeActorBehavior(
-      path,
-      normalizedBehavior as ActorBehavior<ActorMessage, unknown>
-    );
-
     // Create mailbox for the actor
     const mailbox = createMailbox.dropping(1000);
     this.actorMailboxes.set(path, mailbox);
@@ -1227,7 +1246,7 @@ export class ActorSystemImpl implements ActorSystem {
     this.actorStarted.set(path, false);
 
     // Start message processing loop for this actor
-    this.startMessageProcessingLoop(address, normalizedBehavior);
+    this.startMessageProcessingLoop(address, { mailbox, actorInstance });
 
     log.debug('Actor spawned', {
       id,
@@ -1252,20 +1271,23 @@ export class ActorSystemImpl implements ActorSystem {
         _timestamp: Date.now(),
         _version: '1.0.0',
       };
-      await this.enqueueMessage(this.guardianActorAddress, spawnChildMessage);
+      await this.enqueueLifecycleNotification(this.guardianActorAddress, spawnChildMessage);
     }
 
     // Create typed ActorRef using ActorPIDImpl which properly sends messages through the system
     // This ensures messages go through the mailbox system instead of instance.send()
-    return new ActorPIDImpl(address, this) as unknown as ActorRef<unknown, ActorMessage>;
+    const typedAddress = address as TypedActorAddress<TContext, TMessage, TReplies>;
+    return new ActorPIDImpl<TContext, typeof typedAddress>(typedAddress, this);
   }
 
   /**
    * Lookup an actor by path
    */
-  async lookup<TContext = unknown, TMessage extends ActorMessage = ActorMessage>(
-    path: string
-  ): Promise<ActorRef<TContext, TMessage> | undefined> {
+  async lookup<TContext, TMessage extends ActorMessage, TReplies extends object>(
+    path: TypedActorAddress<TContext, TMessage, TReplies>
+  ): Promise<SpawnedActorRef<TContext, TMessage, TReplies> | undefined>;
+  async lookup(path: string): Promise<ActorRef | undefined>;
+  async lookup(path: string): Promise<ActorRef | undefined> {
     const address = parseActorPath(path);
     if (!address) {
       return undefined;
@@ -1285,7 +1307,7 @@ export class ActorSystemImpl implements ActorSystem {
       await this.primeRemoteProjectionWatcher(address);
     }
 
-    return new ActorPIDImpl(address, this) as unknown as ActorRef<TContext, TMessage>;
+    return new ActorPIDImpl(address, this);
   }
 
   /**
@@ -1405,7 +1427,10 @@ export class ActorSystemImpl implements ActorSystem {
   /**
    * Emit a system event to all subscribers
    */
-  private async emitSystemEvent(event: SystemEventPayload): Promise<void> {
+  private async emitSystemEvent(
+    event: SystemEventPayload,
+    acknowledgmentTimeout?: number
+  ): Promise<void> {
     if (!this.systemEventActorAddress) {
       log.debug('Skipping system event emission before system event actor initialization', {
         eventType: event.eventType,
@@ -1413,9 +1438,13 @@ export class ActorSystemImpl implements ActorSystem {
       return;
     }
 
-    // Once the system event actor's mailbox is gone (its own teardown, or a
-    // direct stop), emitting would only produce dead letters — skip quietly.
-    if (!this.actorMailboxes.has(this.systemEventActorAddress)) {
+    // The system event actor cannot broadcast its own teardown notifications.
+    const actorInstance = this.actorInstances.get(this.systemEventActorAddress);
+    if (
+      !actorInstance ||
+      !this.isCurrentActor(this.systemEventActorAddress, actorInstance) ||
+      !this.actorMailboxes.has(this.systemEventActorAddress)
+    ) {
       log.debug('Skipping system event emission after system event actor shutdown', {
         eventType: event.eventType,
       });
@@ -1431,79 +1460,37 @@ export class ActorSystemImpl implements ActorSystem {
       _version: '1.0.0',
     };
 
-    await this.enqueueMessage(this.systemEventActorAddress, message);
+    if (acknowledgmentTimeout === undefined) {
+      await this.enqueueLifecycleNotification(this.systemEventActorAddress, message);
+    } else {
+      await this.askLocalActor(this.systemEventActorAddress, message, acknowledgmentTimeout);
+    }
   }
 
   /**
    * Subscribe to system events
    */
-  subscribeToSystemEvents(
-    listener: (event: { type: string; [key: string]: unknown }) => void
-  ): () => void {
-    // In pure actor model, we should create an actor to receive events
-    // For now, we'll directly subscribe to the system event actor
+  subscribeToSystemEvents(listener: SystemEventListener): () => void {
     if (!this.systemEventActorAddress) {
       log.warn('System event actor not initialized');
       return () => {};
     }
 
-    log.debug(
-      '🔍 SUBSCRIBE TO SYSTEM EVENTS: systemEventActorAddress:',
-      this.systemEventActorAddress
-    );
-
-    // Create a unique callback path for this listener
-    const callbackPath = `actor://${this.config.nodeAddress}/callback/${generateCorrelationId()}`;
-
-    // Store the callback in a map so we can invoke it when we receive notifications
-    if (!this.systemEventCallbacks) {
-      this.systemEventCallbacks = new Map<
-        string,
-        (event: { type: string; [key: string]: unknown }) => void
-      >();
-    }
-    this.systemEventCallbacks.set(callbackPath, listener);
-
-    // Send SUBSCRIBE_TO_SYSTEM_EVENTS message to the system event actor
-    const subscribeMessage = {
-      type: 'SUBSCRIBE_TO_SYSTEM_EVENTS',
-      subscriberPath: callbackPath,
-      // Don't filter events - we want all system events
-    };
-
-    log.debug('🔍 SUBSCRIBE TO SYSTEM EVENTS: Sending subscription message', {
-      subscriberPath: callbackPath,
-      systemEventActor: this.systemEventActorAddress,
-    });
-
-    // Send the subscription message
-    this.enqueueMessage(this.systemEventActorAddress, subscribeMessage).catch((err) => {
-      log.error('Failed to subscribe to system events', { error: err });
-    });
-
-    log.debug('🔍 SUBSCRIBE TO SYSTEM EVENTS: Subscription registered synchronously', {
-      callbackPath,
-    });
-
-    // Return unsubscribe function
+    const observer = { listener };
+    this.systemEventObservers.add(observer);
     return () => {
-      // Send unsubscribe message if system event actor is still available
-      if (this.systemEventActorAddress) {
-        const unsubscribeMessage = {
-          type: 'UNSUBSCRIBE_FROM_SYSTEM_EVENTS',
-          subscriberPath: callbackPath,
-        };
-
-        this.enqueueMessage(this.systemEventActorAddress, unsubscribeMessage).catch((err) => {
-          log.error('Failed to unsubscribe from system events', { error: err });
-        });
-      }
-
-      // Remove callback
-      if (this.systemEventCallbacks) {
-        this.systemEventCallbacks.delete(callbackPath);
-      }
+      this.systemEventObservers.delete(observer);
     };
+  }
+
+  private notifySystemEventObservers(event: SystemEventPayload): void {
+    for (const observer of Array.from(this.systemEventObservers)) {
+      // An earlier callback may have unsubscribed this observer during delivery.
+      if (!this.systemEventObservers.has(observer)) continue;
+      safeDispatchListener(observer.listener, { ...event, type: event.eventType }, (error) => {
+        log.error('System event observer failed', { eventType: event.eventType, error });
+      });
+    }
   }
 
   /**
@@ -1705,11 +1692,19 @@ export class ActorSystemImpl implements ActorSystem {
     await this.enqueueMessageInternal(address, message, undefined, nested);
   }
 
+  private enqueueLifecycleNotification(
+    address: ActorAddress,
+    message: ActorMessage
+  ): Promise<void> {
+    return this.enqueueMessageInternal(address, message, undefined, undefined, true);
+  }
+
   private async enqueueMessageInternal(
     address: ActorAddress,
     message: ActorMessage,
     routeToken?: unknown,
-    nested?: NestedDelivery
+    nested?: NestedDelivery,
+    lifecycleNotification = false
   ): Promise<void> {
     log.debug('enqueueMessage called', {
       actorPath: address,
@@ -1777,59 +1772,6 @@ export class ActorSystemImpl implements ActorSystem {
     // Update context for the processed message
     this.messageContexts.set(processedMessage, context);
 
-    // Check if this is a callback path (for system event subscriptions)
-    if (address.includes('/callback/')) {
-      log.debug('🔍 ENQUEUE MESSAGE DEBUG: Callback path detected', {
-        callbackPath: address,
-        messageType: processedMessage.type,
-      });
-
-      // Handle callback-based delivery
-      if (processedMessage.type === 'SYSTEM_EVENT_NOTIFICATION' && this.systemEventCallbacks) {
-        const callback = this.systemEventCallbacks.get(address);
-        if (callback) {
-          log.debug('🔍 ENQUEUE MESSAGE DEBUG: Invoking callback', {
-            callbackPath: address,
-            eventType:
-              'eventType' in processedMessage ? processedMessage.eventType : processedMessage.type,
-          });
-
-          const eventData: {
-            type: string;
-            eventType?: string;
-            timestamp: number;
-            [key: string]: unknown;
-          } = {
-            type:
-              'eventType' in processedMessage
-                ? String(processedMessage.eventType)
-                : processedMessage.type,
-            eventType:
-              'eventType' in processedMessage
-                ? String(processedMessage.eventType)
-                : processedMessage.type,
-            timestamp:
-              'timestamp' in processedMessage
-                ? Number(processedMessage.timestamp)
-                : processedMessage._timestamp || Date.now(),
-          };
-
-          if ('data' in processedMessage && processedMessage.data !== undefined) {
-            eventData.data = processedMessage.data;
-          }
-
-          // Invoke callback
-          callback(eventData);
-          return; // Message delivered via callback
-        }
-      }
-
-      // Callback not found - add to dead letter queue
-      log.warn('Callback not found for path', { path: address });
-      this.deadLetterQueue.add(processedMessage, address, 'Callback not found', 1);
-      return;
-    }
-
     // A `local`-node address (e.g. the guardian sentinel actor://local/guardian)
     // is node-private: it denotes "the local node" wherever it is evaluated, so it
     // must always route locally and must never consult the directory location.
@@ -1883,6 +1825,7 @@ export class ActorSystemImpl implements ActorSystem {
 
     // Local actor - enqueue to mailbox
     const mailbox = this.actorMailboxes.get(address);
+    const actorInstance = this.actorInstances.get(address);
     log.debug('Local actor mailbox lookup', {
       actorPath: address,
       hasMailbox: !!mailbox,
@@ -1890,7 +1833,7 @@ export class ActorSystemImpl implements ActorSystem {
       allMailboxKeys: Array.from(this.actorMailboxes.keys()),
     });
 
-    if (!mailbox) {
+    if (!mailbox || !actorInstance) {
       log.debug('Mailbox not found', {
         actorPath: address,
       });
@@ -1898,14 +1841,20 @@ export class ActorSystemImpl implements ActorSystem {
       this.deadLetterQueue.add(processedMessage, address, 'Mailbox not found for actor', 1);
       return;
     }
+    if (nested || lifecycleNotification) {
+      // An interceptor or a sender may reuse the same object for another delivery.
+      processedMessage = { ...processedMessage };
+      this.messageContexts.set(processedMessage, context);
+      if (nested) this.nestedDeliveries.set(processedMessage, nested);
+      if (lifecycleNotification) this.lifecycleNotifications.add(processedMessage);
+    }
+    const incarnation = { mailbox, actorInstance };
+    if (!this.isCurrentMailbox(address, incarnation)) {
+      this.deadLetterStoppedDelivery(address, processedMessage);
+      return;
+    }
 
     try {
-      if (nested) {
-        // An interceptor or a sender may reuse the same object for another delivery.
-        processedMessage = { ...processedMessage };
-        this.messageContexts.set(processedMessage, context);
-        this.nestedDeliveries.set(processedMessage, nested);
-      }
       const enqueued = mailbox.enqueue(processedMessage);
       if (!enqueued && typeof enqueued === 'boolean') {
         log.warn('Message dropped due to full mailbox', {
@@ -1938,43 +1887,27 @@ export class ActorSystemImpl implements ActorSystem {
         });
 
         if (hasLoop && !isProcessing) {
-          // The loop exists but is idle, wake it up
-          const behavior = this.actors.get(address);
-          log.debug('🔍 MAILBOX DEBUG: Waking up idle processing loop', {
-            actorPath: address,
-            hasBehavior: !!behavior,
-          });
-
-          if (behavior) {
-            // Double-check to prevent race conditions
-            if (
-              this.actorProcessingLoops.get(address) &&
-              !this.actorProcessingActive.get(address)
-            ) {
-              this.actorProcessingActive.set(address, true);
-              // Yield to the next macrotask to break out of the current processing turn
-              scheduleMacrotask(() => this.processActorMessages(address, behavior));
-            }
-          }
+          this.actorProcessingActive.set(address, true);
+          // Yield to the next macrotask to break out of the current processing turn
+          scheduleMacrotask(() => this.processActorMessages(address, incarnation));
         }
 
         // In test mode, process message immediately
         if (this.testMode) {
-          const behavior = this.actors.get(address);
-          if (behavior && !mailbox.isEmpty()) {
+          if (!mailbox.isEmpty()) {
             // Process one message synchronously
             const message = mailbox.dequeue();
             if (message) {
               try {
-                await this.deliverMessageLocal(address, message);
+                await this.deliverMessageLocal(address, incarnation, message);
               } catch (error) {
                 log.error('Error processing message in test mode', {
                   actor: address,
                   messageType: message.type,
-                  error: error instanceof Error ? error.message : 'Unknown error',
+                  error: asError(error)?.message ?? 'Unknown error',
                 });
                 // Apply supervision strategy
-                await this.applySupervisionStrategy(address, error);
+                await this.applySupervisionStrategy(address, incarnation, error);
               }
             }
           }
@@ -2001,7 +1934,7 @@ export class ActorSystemImpl implements ActorSystem {
    */
   private startMessageProcessingLoop(
     address: ActorAddress,
-    behavior: PureActorBehavior<ActorMessage, ActorMessage>
+    incarnation: ActorMailboxIncarnation
   ): void {
     // Mark this actor as having an active processing loop
     this.actorProcessingLoops.set(address, true);
@@ -2009,7 +1942,7 @@ export class ActorSystemImpl implements ActorSystem {
     this.actorProcessingActive.set(address, true);
 
     // Start processing on the next macrotask so browser workers can run this path too
-    scheduleMacrotask(() => this.processActorMessages(address, behavior));
+    scheduleMacrotask(() => this.processActorMessages(address, incarnation));
   }
 
   /**
@@ -2017,8 +1950,13 @@ export class ActorSystemImpl implements ActorSystem {
    */
   private async processActorMessages(
     address: ActorAddress,
-    behavior: PureActorBehavior<ActorMessage, ActorMessage>
+    incarnation: ActorMailboxIncarnation
   ): Promise<void> {
+    // A delayed macrotask may still refer to an actor that stopped or was replaced.
+    if (!this.isCurrentMailbox(address, incarnation) || !this.actorProcessingLoops.get(address)) {
+      return;
+    }
+    const { mailbox } = incarnation;
     const startTime = Date.now();
     const processId = Math.random().toString(36).substring(7);
 
@@ -2031,19 +1969,6 @@ export class ActorSystemImpl implements ActorSystem {
       isProcessingActive: this.actorProcessingActive.get(address),
       hasProcessingLoop: this.actorProcessingLoops.get(address),
     });
-
-    const mailbox = this.actorMailboxes.get(address);
-    if (!mailbox || !this.actorProcessingLoops.get(address)) {
-      log.debug('Early exit - no mailbox or loop disabled', {
-        actorPath: address,
-        processId,
-        hasMailbox: !!mailbox,
-        hasProcessingLoop: !!this.actorProcessingLoops.get(address),
-        exitTime: Date.now() - startTime,
-      });
-      this.actorProcessingActive.set(address, false);
-      return;
-    }
 
     // Mark as actively processing
     this.actorProcessingActive.set(address, true);
@@ -2061,6 +1986,7 @@ export class ActorSystemImpl implements ActorSystem {
 
     while (
       !mailbox.isEmpty() &&
+      this.isCurrentMailbox(address, incarnation) &&
       this.actorProcessingLoops.get(address) &&
       processed < maxMessages
     ) {
@@ -2077,21 +2003,26 @@ export class ActorSystemImpl implements ActorSystem {
 
       if (message) {
         try {
-          await this.deliverMessageLocal(address, message);
+          await this.deliverMessageLocal(address, incarnation, message);
           processed++;
         } catch (error) {
           log.error('Error processing message', {
             actor: address,
             processId,
             messageType: message.type,
-            error: error instanceof Error ? error.message : 'Unknown error',
+            error: asError(error)?.message ?? 'Unknown error',
             processed,
           });
 
           // Apply supervision strategy
-          await this.applySupervisionStrategy(address, error);
+          await this.applySupervisionStrategy(address, incarnation, error);
         }
       }
+    }
+
+    // Do not write a replacement actor's active flag or schedule its processing.
+    if (!this.isCurrentMailbox(address, incarnation)) {
+      return;
     }
 
     // Safety check for infinite loop protection
@@ -2107,7 +2038,7 @@ export class ActorSystemImpl implements ActorSystem {
           hasMoreMessages,
           shouldContinue,
         });
-        scheduleMacrotask(() => this.processActorMessages(address, behavior));
+        scheduleMacrotask(() => this.processActorMessages(address, incarnation));
         return;
       }
 
@@ -2145,7 +2076,7 @@ export class ActorSystemImpl implements ActorSystem {
       });
       // More messages available, continue processing
       // Yield before the next processing round to avoid monopolizing the event loop
-      scheduleMacrotask(() => this.processActorMessages(address, behavior));
+      scheduleMacrotask(() => this.processActorMessages(address, incarnation));
     } else {
       log.debug('Processing complete, marking idle', {
         actorPath: address,
@@ -2226,6 +2157,10 @@ export class ActorSystemImpl implements ActorSystem {
       ]);
       cancelTimeout(); // Cancel timeout if we got a response
       log.debug('🔍 ASK: Got response:', response);
+
+      if (response && typeof response === 'object' && explicitHandlerReply in response) {
+        return response[explicitHandlerReply] as T;
+      }
 
       // The correlation manager returns the ActorMessage
       // For flat message structure, extract the response data from the message
@@ -2619,10 +2554,37 @@ export class ActorSystemImpl implements ActorSystem {
     void this.forwardTopologyEventToRemoteSubscribers(address, eventMessage);
   }
 
+  private isCurrentActor(address: ActorAddress, actorInstance: ActorInstance): boolean {
+    return (
+      this.actorInstances.get(address) === actorInstance &&
+      !this.stoppingActorAddresses.has(address)
+    );
+  }
+
+  private isCurrentMailbox(address: ActorAddress, incarnation: ActorMailboxIncarnation): boolean {
+    return (
+      this.actorMailboxes.get(address) === incarnation.mailbox &&
+      this.isCurrentActor(address, incarnation.actorInstance)
+    );
+  }
+
+  private deadLetterStoppedDelivery(address: ActorAddress, message: ActorMessage): void {
+    // Runtime-originated lifecycle bookkeeping becomes irrelevant when its
+    // entire system retires. Application mail must still be counted.
+    if (!this.running && this.lifecycleNotifications.has(message)) {
+      return;
+    }
+    this.deadLetterQueue.add(message, address, 'Actor stopped before delivery', 1);
+  }
+
   /**
    * Deliver message to local actor
    */
-  private async deliverMessageLocal(address: ActorAddress, message: ActorMessage): Promise<void> {
+  private async deliverMessageLocal(
+    address: ActorAddress,
+    incarnation: ActorMailboxIncarnation,
+    message: ActorMessage
+  ): Promise<void> {
     log.debug('🔍 DELIVER LOCAL DEBUG: deliverMessageLocal called', {
       actorPath: address,
       messageType: message.type,
@@ -2633,6 +2595,11 @@ export class ActorSystemImpl implements ActorSystem {
       messageType: message.type,
     });
 
+    if (!this.isCurrentMailbox(address, incarnation)) {
+      this.deadLetterStoppedDelivery(address, message);
+      return;
+    }
+
     const behavior = this.actors.get(address);
     if (!behavior) {
       log.debug('🔍 DELIVER LOCAL DEBUG: Behavior not found', {
@@ -2642,23 +2609,20 @@ export class ActorSystemImpl implements ActorSystem {
     }
 
     // ✅ PURE ACTOR MODEL: Get stored actor instance and behavior handler
-    const actorInstance = this.actorInstances.get(address);
     const behaviorHandler = this.actorBehaviorHandlers.get(address);
 
     log.debug('🔍 DELIVER LOCAL DEBUG: Actor components lookup', {
       actorPath: address,
       hasBehavior: !!behavior,
-      hasActorInstance: !!actorInstance,
       hasBehaviorHandler: !!behaviorHandler,
     });
 
-    if (!actorInstance || !behaviorHandler) {
+    if (!behaviorHandler) {
       log.debug('🔍 DELIVER LOCAL DEBUG: Missing components', {
         actorPath: address,
-        actorInstance: !!actorInstance,
         behaviorHandler: !!behaviorHandler,
       });
-      throw new Error(`Actor instance or behavior handler not found: ${address}`);
+      throw new Error(`Actor behavior handler not found: ${address}`);
     }
 
     // ✅ CONTEXT ISOLATION: Establish actor identity boundary
@@ -2671,15 +2635,8 @@ export class ActorSystemImpl implements ActorSystem {
     const nested = this.nestedDeliveries.get(message);
     const completion = ActorContextManager.safeRunAsync(
       actorContext,
-      async () => {
-        return this.processMessageWithContext(
-          address,
-          message,
-          behavior,
-          actorInstance,
-          behaviorHandler
-        );
-      },
+      () =>
+        this.processMessageWithContext(address, message, behavior, incarnation, behaviorHandler),
       address,
       nested?.parentTurn
     );
@@ -2694,9 +2651,19 @@ export class ActorSystemImpl implements ActorSystem {
     address: ActorAddress,
     message: ActorMessage,
     behavior: PureActorBehavior<ActorMessage, ActorMessage> & { context?: unknown },
-    actorInstance: ActorInstance,
+    incarnation: ActorMailboxIncarnation,
     behaviorHandler: PureActorBehaviorHandler
   ): Promise<void> {
+    const { actorInstance, mailbox } = incarnation;
+    const isCurrent = () => this.isCurrentMailbox(address, incarnation);
+    const discardIfStopped = (): boolean => {
+      if (isCurrent()) return false;
+      this.deadLetterStoppedDelivery(address, message);
+      return true;
+    };
+    // Fallback storage may queue this entire turn behind an unrelated caller.
+    if (discardIfStopped()) return;
+
     // Get message context
     let context = cloneMessageContext(
       this.messageContexts.get(message) ||
@@ -2705,10 +2672,7 @@ export class ActorSystemImpl implements ActorSystem {
         })
     );
     context.metadata.set('actorPath', address);
-    const mailbox = this.actorMailboxes.get(address);
-    if (mailbox) {
-      context.metadata.set('queueDepth', mailbox.size());
-    }
+    context.metadata.set('queueDepth', mailbox.size());
 
     // Execute global beforeReceive interceptors
     let processedMessage = message;
@@ -2719,6 +2683,8 @@ export class ActorSystemImpl implements ActorSystem {
         'receive',
         context
       );
+
+      if (discardIfStopped()) return;
 
       if (!result.continue || !result.message) {
         log.debug('Message filtered by global interceptor in receive', {
@@ -2753,6 +2719,8 @@ export class ActorSystemImpl implements ActorSystem {
         context
       );
 
+      if (discardIfStopped()) return;
+
       if (!result.continue || !result.message) {
         log.debug('Message filtered by actor interceptor in receive', {
           messageType: processedMessage.type,
@@ -2766,6 +2734,7 @@ export class ActorSystemImpl implements ActorSystem {
     }
 
     const stats = this.actorStats.get(address);
+    let enteredHandler = false;
 
     try {
       // ✅ PURE ACTOR MODEL: Use createActorDependencies method for consistent dependency creation
@@ -2787,6 +2756,8 @@ export class ActorSystemImpl implements ActorSystem {
           actorInstance,
           dependencies
         );
+
+        if (discardIfStopped()) return;
 
         log.debug('🔍 PROCESS MESSAGE DEBUG: onStart completed', {
           actorPath: address,
@@ -2811,12 +2782,16 @@ export class ActorSystemImpl implements ActorSystem {
         hasBehaviorHandler: !!behaviorHandler,
       });
 
+      enteredHandler = true;
       await behaviorHandler.handleMessage(
         behavior as PureActorBehavior<ActorMessage, ActorMessage>,
         processedMessage,
         actorInstance,
         dependencies
       );
+
+      // An already executing handler may finish, but it no longer owns this address.
+      if (!isCurrent()) return;
 
       const previousSnapshot = this.cloneSnapshot(
         this.actorSnapshots.get(address) ?? actorInstance.getSnapshot()
@@ -2830,7 +2805,9 @@ export class ActorSystemImpl implements ActorSystem {
       const snapshotChanged = !this.snapshotsAreEquivalent(previousSnapshot, latestSnapshot);
       if (snapshotChanged) {
         this.notifySnapshotSubscribers(address, latestSnapshot);
+        if (!isCurrent()) return;
         await this.publishRemoteSnapshotProjection(address, latestSnapshot, previousSnapshot);
+        if (!isCurrent()) return;
       }
 
       log.debug('🔍 PROCESS MESSAGE DEBUG: behaviorHandler.handleMessage completed', {
@@ -2858,6 +2835,7 @@ export class ActorSystemImpl implements ActorSystem {
 
       // Notify message subscribers
       this.notifyMessageSubscribers(address, processedMessage);
+      if (!isCurrent()) return;
 
       // Execute afterProcess interceptors
       if (this.globalInterceptors.size > 0) {
@@ -2869,25 +2847,29 @@ export class ActorSystemImpl implements ActorSystem {
         );
       }
 
-      if (actorChain && actorChain.size > 0) {
+      if (isCurrent() && actorChain && actorChain.size > 0) {
         await actorChain.executeAfterProcess(processedMessage, null, address, context);
       }
     } catch (error) {
+      if (!enteredHandler && discardIfStopped()) return;
+
+      const fault = asError(error);
       log.debug('🔍 PROCESS MESSAGE DEBUG: Error in processMessageWithContext', {
         actorPath: address,
         messageType: processedMessage.type,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        stack: error instanceof Error ? error.stack : undefined,
+        error: fault?.message ?? 'Unknown error',
+        stack: fault?.stack,
         hasCorrelationId: !!processedMessage._correlationId,
         correlationId: processedMessage._correlationId,
       });
 
       // If this is an ask pattern request (has correlation ID), reject the promise
       if (processedMessage._correlationId) {
-        const err =
-          error instanceof Error ? error : new Error('Unknown error in message processing');
+        const err = fault ?? new Error('Unknown error in message processing');
         this.correlationManager.handleError(processedMessage._correlationId, err);
       }
+
+      if (!isCurrent()) return;
 
       // Handle actor processing errors
       if (stats) {
@@ -2903,11 +2885,11 @@ export class ActorSystemImpl implements ActorSystem {
       log.error('Error processing message', {
         actor: address,
         messageType: message.type,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: fault?.message ?? 'Unknown error',
       });
 
       // Execute onError interceptors
-      const errorObj = error instanceof Error ? error : new Error(String(error));
+      const errorObj = fault ?? new Error(String(error));
       await this.executeErrorInterceptors(errorObj, processedMessage, address, context, actorChain);
 
       throw error;
@@ -3606,6 +3588,28 @@ export class ActorSystemImpl implements ActorSystem {
     }
   }
 
+  private sendRemoteProjectionSubscription(
+    address: ActorAddress,
+    type: '__runtime.remote.snapshot.subscribe' | '__runtime.remote.event.subscribe'
+  ): void {
+    const destination = this.getAddressNode(address);
+    void this.sendTransportMessage(destination, {
+      type,
+      address,
+      _timestamp: Date.now(),
+      _version: '1.0.0',
+    }).catch((error) => {
+      // Keep the local subscription intent for reconnect. A failed background
+      // write may belong to a connection that has already been replaced.
+      log.warn('Remote projection subscription send failed', {
+        address,
+        destination,
+        type,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
+
   private subscribeToRemoteActorSnapshots(
     address: ActorAddress,
     listener: (snapshot: ActorSnapshot<unknown>) => void
@@ -3615,12 +3619,7 @@ export class ActorSystemImpl implements ActorSystem {
 
     if (!watcher.snapshotSubscribed) {
       watcher.snapshotSubscribed = true;
-      void this.sendTransportMessage(this.getAddressNode(address), {
-        type: '__runtime.remote.snapshot.subscribe',
-        address,
-        _timestamp: Date.now(),
-        _version: '1.0.0',
-      });
+      this.sendRemoteProjectionSubscription(address, '__runtime.remote.snapshot.subscribe');
     }
 
     return () => {
@@ -3651,12 +3650,7 @@ export class ActorSystemImpl implements ActorSystem {
 
     if (!watcher.eventSubscribed) {
       watcher.eventSubscribed = true;
-      void this.sendTransportMessage(this.getAddressNode(address), {
-        type: '__runtime.remote.event.subscribe',
-        address,
-        _timestamp: Date.now(),
-        _version: '1.0.0',
-      });
+      this.sendRemoteProjectionSubscription(address, '__runtime.remote.event.subscribe');
     }
 
     return () => {
@@ -3697,8 +3691,13 @@ export class ActorSystemImpl implements ActorSystem {
     const responsePromise = this.correlationManager.registerRequest<TResponse>(requestId, timeout);
 
     try {
-      await this.sendTransportMessage(destination, message);
-      return await responsePromise;
+      // Either leg can reject first, including a response timeout while the
+      // transport write is still queued. Observe both from the start.
+      const [, response] = await Promise.all([
+        this.sendTransportMessage(destination, message),
+        responsePromise,
+      ]);
+      return response;
     } catch (error) {
       this.correlationManager.handleError(
         requestId,
@@ -4453,7 +4452,15 @@ export class ActorSystemImpl implements ActorSystem {
    * per-actor policy (with system defaults as fallback); this method
    * executes it.
    */
-  private async applySupervisionStrategy(address: ActorAddress, error: unknown): Promise<void> {
+  private async applySupervisionStrategy(
+    address: ActorAddress,
+    incarnation: ActorMailboxIncarnation,
+    error: unknown
+  ): Promise<void> {
+    if (!this.isCurrentMailbox(address, incarnation)) {
+      return;
+    }
+
     const groupKey = this.actorSupervisorGroupKeys.get(address);
     if (groupKey && this.restartingGroups.has(groupKey)) {
       log.warn('Ignoring failure surfaced while its supervisor group action is in flight', {
@@ -4476,7 +4483,7 @@ export class ActorSystemImpl implements ActorSystem {
       lastRestartTimeMs: this.actorLastRestartTime.get(address) || 0,
       nowMs: Date.now(),
     });
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = asError(error)?.message ?? String(error);
 
     log.warn('Actor failed, applying supervision decision', {
       path: address,
@@ -4518,6 +4525,7 @@ export class ActorSystemImpl implements ActorSystem {
       await this.restartSupervisorGroup(
         group,
         address,
+        incarnation,
         treeDecision.stopOrder,
         treeDecision.respawnOrder
       );
@@ -4529,7 +4537,7 @@ export class ActorSystemImpl implements ActorSystem {
         address,
         treeDecision.stopOrder,
         treeDecision.reason,
-        error
+        errorMessage
       );
       return;
     }
@@ -4544,7 +4552,7 @@ export class ActorSystemImpl implements ActorSystem {
           restartAttempt: decision.restartCount + 1,
           maxRestarts: decision.maxRestarts,
         });
-        await this.restartActorWithLimits(address, behavior);
+        await this.restartActorWithLimits(address, incarnation, behavior);
         return;
       }
       case 'stop-permanent': {
@@ -4608,6 +4616,7 @@ export class ActorSystemImpl implements ActorSystem {
    */
   private async restartActorWithLimits(
     address: ActorAddress,
+    incarnation: ActorMailboxIncarnation,
     behavior: PureActorBehavior
   ): Promise<void> {
     const now = Date.now();
@@ -4632,10 +4641,16 @@ export class ActorSystemImpl implements ActorSystem {
 
     // Wait before restarting to prevent rapid cycling
     await new Promise((resolve) => setTimeout(resolve, backoffDelay));
+    if (!this.isCurrentMailbox(address, incarnation)) {
+      return;
+    }
 
     try {
       // Stop the current actor
       await this.stopActor(new ActorPIDImpl(address, this), 'supervisor-restart');
+      if (this.actorInstances.has(address)) {
+        return;
+      }
 
       // Respawn with the same (original) behavior, ID, and supervision policy
       await this.spawn(respawnBehavior as unknown as ActorBehavior<ActorMessage, unknown>, {
@@ -4698,6 +4713,7 @@ export class ActorSystemImpl implements ActorSystem {
   private async restartSupervisorGroup(
     group: SupervisorGroupConfig,
     failedAddress: ActorAddress,
+    failedIncarnation: ActorMailboxIncarnation,
     stopOrder: readonly string[],
     respawnOrder: readonly string[]
   ): Promise<void> {
@@ -4710,6 +4726,7 @@ export class ActorSystemImpl implements ActorSystem {
         string,
         {
           address: ActorAddress;
+          actorInstance: ActorInstance;
           behavior: ActorBehavior<unknown, unknown>;
           policy: ActorSupervisionPolicy | undefined;
         }
@@ -4718,7 +4735,8 @@ export class ActorSystemImpl implements ActorSystem {
         try {
           const memberAddress = parseActorPath(path);
           const memberBehavior = this.actorOriginalBehaviors.get(path);
-          if (!memberBehavior) {
+          const actorInstance = this.actorInstances.get(path);
+          if (!memberBehavior || !actorInstance) {
             log.warn('Skipping supervisor group member without an original behavior', {
               path,
               group: group.key,
@@ -4727,6 +4745,7 @@ export class ActorSystemImpl implements ActorSystem {
           }
           captured.set(path, {
             address: memberAddress,
+            actorInstance,
             behavior: memberBehavior,
             policy: this.actorSupervisionPolicies.get(path),
           });
@@ -4757,15 +4776,19 @@ export class ActorSystemImpl implements ActorSystem {
       });
 
       await new Promise((resolve) => setTimeout(resolve, backoffDelay));
+      if (!this.isCurrentMailbox(failedAddress, failedIncarnation)) {
+        return;
+      }
 
       for (const path of stopOrder) {
-        if (!captured.has(path)) {
+        const member = captured.get(path);
+        if (!member) {
           continue;
         }
         // A member stopped during the backoff window (manual stop, per-actor
         // policy, racing teardown) already got its single terminal
         // actorStopped — do not stop it again, and do not resurrect it.
-        if (!this.actors.has(path)) {
+        if (!this.isCurrentActor(member.address, member.actorInstance)) {
           log.warn('Skipping member stopped during the group restart backoff', {
             path,
             group: group.key,
@@ -4797,6 +4820,10 @@ export class ActorSystemImpl implements ActorSystem {
       for (const path of respawnOrder) {
         const member = captured.get(path);
         if (!member) {
+          continue;
+        }
+        if (this.actorInstances.has(member.address)) {
+          captured.delete(path);
           continue;
         }
         try {
@@ -4852,12 +4879,10 @@ export class ActorSystemImpl implements ActorSystem {
     failedAddress: ActorAddress,
     stopOrder: readonly string[],
     reason: 'max-restarts-exceeded' | 'supervisor-escalated',
-    error: unknown
+    errorMessage: string
   ): Promise<void> {
     this.restartingGroups.add(group.key);
     try {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-
       log.error('Supervisor group giving up: stopping all children', {
         group: group.key,
         strategy: group.strategy,
@@ -4965,14 +4990,12 @@ export class ActorSystemImpl implements ActorSystem {
       : ActorContextManager.getCurrentContext();
     // Create ActorRef for self reference
     const address = parseActorPath(actorId);
-    const selfRef = address
-      ? (new ActorPIDImpl(address, this) as unknown as ActorRef<unknown>)
-      : undefined;
+    const selfRef = new ActorPIDImpl(address, this);
 
     return {
       actorId,
       actor: actorInstance,
-      self: selfRef || ({} as ActorRef<unknown>), // Provide empty object as fallback
+      self: selfRef,
       emit: (event: unknown) => {
         log.debug('🔍 EMIT FUNCTION DEBUG: emit() called', {
           actorId,
@@ -4984,9 +5007,9 @@ export class ActorSystemImpl implements ActorSystem {
         });
 
         const address = parseActorPath(actorId);
-        if (address) {
+        if (address && this.isCurrentActor(address, actorInstance)) {
           this.publishActorEvent(address, event);
-        } else {
+        } else if (!address) {
           log.debug('🔍 EMIT FUNCTION DEBUG: Failed to parse actor path', {
             actorId,
           });
@@ -5036,7 +5059,7 @@ export class ActorSystemImpl implements ActorSystem {
           if (actorRef instanceof ActorPIDImpl) {
             return actorRef.askFromActor<T>(askMessage, askTimeout, parentTurn);
           }
-          return actorRef.ask<T>(askMessage, askTimeout);
+          return actorRef.ask(askMessage, askTimeout) as Promise<T>;
         }
         throw new Error('Unable to resolve actor for dependency ask.');
       },
@@ -5065,7 +5088,7 @@ export class ActorSystemImpl implements ActorSystem {
    * This is the primary subscription API that matches the interface
    */
   async subscribe<TEventType extends string = string>(
-    publisher: ActorRef,
+    publisher: ActorIdentity,
     options: ActorSubscribeOptions<TEventType>
   ): Promise<() => Promise<void>> {
     const publisherId = publisher.address;
@@ -5155,18 +5178,6 @@ export class ActorSystemImpl implements ActorSystem {
     };
   }
 
-  /**
-   * Spawn an event collector actor for testing purposes
-   */
-  async spawnEventCollector(options: { id: string; autoStart?: boolean }): Promise<ActorRef> {
-    // Import EventCollectorActor behavior
-    const { createEventCollectorBehavior } = await import('./testing/event-collector.js');
-
-    const behavior = createEventCollectorBehavior();
-
-    return this.spawn(behavior, { id: options.id });
-  }
-
   // ============================================================================
   // TEST SYNCHRONIZATION UTILITIES
   // ============================================================================
@@ -5195,7 +5206,7 @@ export class ActorSystemImpl implements ActorSystem {
   }
 
   /**
-   * Flush all pending messages until system is idle
+   * Drain local mailbox queues; not a barrier for work already in progress.
    */
   async flush(options?: { timeout?: number; maxRounds?: number }): Promise<void> {
     const timeout = options?.timeout ?? 5000;
@@ -5258,43 +5269,56 @@ export class ActorSystemImpl implements ActorSystem {
    * Process one message from each actor's mailbox (round-robin)
    */
   private async processOneRoundOfMessages(): Promise<void> {
-    const addresses: ActorAddress[] = [];
+    const targets: Array<readonly [ActorAddress, ActorMailboxIncarnation]> = [];
 
     // Process one message from each actor
     for (const [path, mailbox] of this.actorMailboxes.entries()) {
       if (mailbox.size() > 0) {
         // Get the actor address
         const address = parseActorPath(path);
-        if (address) {
-          addresses.push(address);
+        const actorInstance = this.actorInstances.get(address);
+        if (actorInstance) {
+          const incarnation = { mailbox, actorInstance };
+          if (this.isCurrentMailbox(address, incarnation)) {
+            targets.push([address, incarnation]);
+          }
         }
       }
     }
 
     if (ActorContextManager.supportsOverlappingTopLevelAsyncRuns()) {
       // Wait for all messages in this round to be processed
-      await Promise.all(addresses.map((address) => this.processNextMessage(address)));
+      await Promise.all(
+        targets.map(([address, incarnation]) => this.processNextMessage(address, incarnation))
+      );
       return;
     }
 
-    for (const address of addresses) {
-      await this.processNextMessage(address);
+    for (const [address, incarnation] of targets) {
+      await this.processNextMessage(address, incarnation);
     }
   }
 
   /**
    * Process the next message for a specific actor
    */
-  private async processNextMessage(address: ActorAddress): Promise<void> {
-    const mailbox = this.actorMailboxes.get(address);
-    if (!mailbox) return;
+  private async processNextMessage(
+    address: ActorAddress,
+    incarnation: ActorMailboxIncarnation
+  ): Promise<void> {
+    if (!this.isCurrentMailbox(address, incarnation)) return;
 
-    const message = await mailbox.dequeue();
+    const message = incarnation.mailbox.dequeue();
     if (!message) return;
 
     // Process the message
-    await this.deliverMessageLocal(address, message);
+    await this.deliverMessageLocal(address, incarnation, message);
   }
+}
+
+interface ActorMailboxIncarnation {
+  readonly mailbox: BoundedMailbox;
+  readonly actorInstance: ActorInstance;
 }
 
 interface NestedDelivery {
@@ -5302,10 +5326,14 @@ interface NestedDelivery {
   completion?: Promise<void>;
 }
 
-/** Internal implementation of ActorPID. */
-class ActorPIDImpl implements ActorRef {
+/**
+ * Internal implementation of ActorPID
+ */
+class ActorPIDImpl<TContext = unknown, TAddress extends ActorAddress = ActorAddress>
+  implements ActorPID
+{
   constructor(
-    public readonly address: ActorAddress,
+    public readonly address: TAddress,
     private readonly system: ActorSystemImpl
   ) {}
 
@@ -5353,10 +5381,7 @@ class ActorPIDImpl implements ActorRef {
     return this.system.askActor<T>(this.address, message, timeout, parentTurn);
   }
 
-  async ask<TResponse = JsonValue>(
-    message: { type: string; [key: string]: unknown },
-    timeout?: number
-  ): Promise<TResponse> {
+  async ask<TResponse = JsonValue>(message: ActorMessage, timeout?: number): Promise<TResponse> {
     const askTimeout = timeout ?? this.system.getDefaultAskTimeout();
     return this.system.askActor<TResponse>(this.address, message, askTimeout);
   }
@@ -5391,13 +5416,15 @@ class ActorPIDImpl implements ActorRef {
     return this.system.subscribeToActorEvents(this.address, listener, options);
   }
 
-  subscribeSnapshot(listener: (snapshot: ActorSnapshot<unknown>) => void): () => void {
-    return this.system.subscribeToActorSnapshots(this.address, listener);
+  subscribeSnapshot(listener: (snapshot: ActorSnapshot<TContext>) => void): () => void {
+    return this.system.subscribeToActorSnapshots(this.address, (snapshot) =>
+      listener(snapshot as ActorSnapshot<TContext>)
+    );
   }
 
   // ActorRef additional methods
-  getSnapshot(): ActorSnapshot<unknown> {
-    return this.system.getActorSnapshotInternal(this.address);
+  getSnapshot(): ActorSnapshot<TContext> {
+    return this.system.getActorSnapshotInternal(this.address) as ActorSnapshot<TContext>;
   }
 
   getTransportStatus(): ProjectionTransportStatus {

@@ -11,6 +11,7 @@ import {
   evaluateActorToolDeliveryAckTimeout,
 } from '../actor-tool-delivery.js';
 import * as browserEntry from '../browser.js';
+import * as ownerEntry from '../execution-entry.js';
 import * as rootEntry from '../index.js';
 import * as nodeEntry from '../node.js';
 
@@ -313,9 +314,9 @@ describe('actor tool delivery semantics', () => {
     });
   });
 
-  it('exports delivery helpers from universal runtime entrypoints', () => {
-    expect(rootEntry.createActorToolDeliveryActivationId).toBeTypeOf('function');
-    expect(browserEntry.createActorToolDeliveryActivationId).toBeTypeOf('function');
-    expect(nodeEntry.createActorToolDeliveryActivationId).toBeTypeOf('function');
+  it('exports the supported helpers only from their owning entry', () => {
+    expect(ownerEntry.createActorToolDeliveryActivationId).toBeTypeOf('function');
+    for (const entry of [rootEntry, browserEntry, nodeEntry])
+      expect(entry).not.toHaveProperty('createActorToolDeliveryActivationId');
   });
 });

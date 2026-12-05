@@ -8,17 +8,9 @@
  */
 
 import type { AnyStateMachine } from 'xstate';
-import type { ActorInstance } from './actor-instance.js';
 import type { ActorRef } from './actor-ref.js';
-import type {
-  ActorBehavior,
-  ActorDependencies,
-  ActorMessage,
-  ActorSystem,
-  JsonValue,
-} from './actor-system.js';
+import type { ActorBehavior, ActorSystem, JsonValue } from './actor-system.js';
 import { createActorSystem } from './actor-system-impl.js';
-import { createActorToolbox } from './actor-tools.js';
 import {
   type ComponentActorConfig,
   type ComponentDependencies,
@@ -367,55 +359,13 @@ export function createComponent(config: CreateComponentConfig): ComponentClass {
             return baseMessage;
           })();
 
-          // Create an ActorInstance adapter for the XState machine
-          const actorInstanceAdapter: ActorInstance = {
-            id: machine.id || 'component-actor',
-            send: (message) => machine.send(message),
-            getSnapshot: () => {
-              const snapshot = machine.getSnapshot();
-              // Convert XState snapshot to our ActorSnapshot format
-              return {
-                context: snapshot.context,
-                value: snapshot.value,
-                status: 'running' as const,
-                matches: () => false,
-                can: () => false,
-                hasTag: () => false,
-                toJSON: () => ({ context: snapshot.context, value: snapshot.value }),
-              };
-            },
-            start: () => {}, // XState actors are already started
-            stop: async () => machine.stop(),
-            ask: async <T>(_message: ActorMessage, _timeout?: number): Promise<T> => {
-              throw new Error(`Ask pattern not yet implemented for component actor ${machine.id}`);
-            },
-            getType: () => 'machine' as const,
-            status: 'running' as const, // Components are running when processing messages
-          };
-
-          // Create simplified ActorDependencies for the pure actor behavior
-          const actorDependencies: ActorDependencies = {
-            actorId: machine.id || 'component-actor',
-            actor: actorInstanceAdapter,
-            self: {} as ActorRef<unknown>, // Component manages its own reference
-            emit: () => {}, // Components manage their own emission
-            send: async () => {}, // Components handle sends through their own system
-            ask: async <T>(): Promise<T> => ({}) as T, // Components handle asks through their own system
-            tools: createActorToolbox(undefined, {
-              actorId: machine.id || 'component-actor',
-              nodeAddress: 'component',
-            }),
-            logger: Logger.namespace('COMPONENT'),
-          };
-
           // Call the pure actor behavior's onMessage (fire and forget)
           // The behavior will handle its own MessagePlan processing
           if (config.behavior?.onMessage) {
             try {
               await config.behavior.onMessage({
                 message: actorMessage,
-                actor: actorInstanceAdapter,
-                tools: actorDependencies.tools,
+                context: machine.getSnapshot().context,
               });
             } catch (error) {
               // Log any errors from the pure actor behavior but don't break component flow
@@ -526,9 +476,11 @@ export function createComponent(config: CreateComponentConfig): ComponentClass {
         const actorSystem = await this.getActorSystem();
 
         // Spawn component actor
-        this._actorPID = await actorSystem.spawn(componentBehavior, {
+        const component = await actorSystem.spawn(componentBehavior, {
           id: `${machineId}-${this._componentInstanceId}`,
         });
+        // The legacy DOM bridge also forwards arbitrary host events to its machine.
+        this._actorPID = component as unknown as ActorRef;
 
         log.info('Component actor spawned', {
           machineId,

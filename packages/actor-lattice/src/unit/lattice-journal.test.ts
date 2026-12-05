@@ -7,7 +7,7 @@ import {
   reduceLatticeMessage,
   replayLatticeState,
 } from '../lattice-actor.js';
-import type { ArtifactRecord, LatticeMessage, RegisteredDependency } from '../protocol.js';
+import type { ArtifactRecord, RegisteredDependency } from '../protocol.js';
 import { lattice } from '../topology.js';
 
 describe('lattice journal seam', () => {
@@ -195,6 +195,16 @@ describe('lattice journal seam', () => {
       acknowledgedAt: 110,
     });
 
+    const registerAgain = {
+      type: 'REGISTER_DEPENDENCY' as const,
+      dependency,
+      registeredAt: 120,
+    };
+    const unchanged = reduceLatticeMessage(acknowledged.state, registerAgain);
+    expect(unchanged.state).toBe(acknowledged.state);
+    expect(unchanged.emit).toEqual([]);
+    expect(unchanged.journalEvents).toEqual([]);
+
     await journal.append(
       'workspace',
       [...registered.journalEvents, ...published.journalEvents, ...acknowledged.journalEvents],
@@ -207,6 +217,13 @@ describe('lattice journal seam', () => {
     expect(replayed.activations[0]?.status).toBe('acknowledged');
     expect(replayed.activations[0]?.acknowledgedAt).toBe(110);
     expect(replayed.journalVersion).toBe(3);
+    expect(reduceLatticeMessage(replayed, registerAgain).state).toBe(replayed);
+    // Older releases appended identical registrations. Consume their stream version,
+    // but do not turn acknowledged work back into an outstanding activation.
+    await journal.append('workspace', registered.journalEvents, replayed.journalVersion);
+    const legacy = await replayLatticeState('workspace', journal);
+    expect(legacy.journalVersion).toBe(4);
+    expect(legacy.activations).toEqual(replayed.activations);
   });
 
   it('hydrates a topology-created lattice actor from its journal before handling messages', async () => {
@@ -221,10 +238,7 @@ describe('lattice journal seam', () => {
     const runtime = await startRuntime(topology);
 
     try {
-      const workspace = runtime.requireActor('workspace') as unknown as {
-        ask<TReply>(message: LatticeMessage): Promise<TReply>;
-      };
-      const artifacts = await workspace.ask<readonly ArtifactRecord[]>({
+      const artifacts = await runtime.actors.workspace.ask({
         type: 'QUERY_ARTIFACTS',
         query: { history: true },
       });
@@ -257,11 +271,7 @@ describe('lattice journal seam', () => {
 
     const firstRuntime = await startRuntime(topology);
     await expect(
-      (
-        firstRuntime.requireActor('workspace') as unknown as {
-          ask<TReply>(message: LatticeMessage): Promise<TReply>;
-        }
-      ).ask({
+      firstRuntime.actors.workspace.ask({
         type: 'QUERY_ARTIFACTS',
         query: { history: true },
       })
@@ -271,11 +281,7 @@ describe('lattice journal seam', () => {
     const secondRuntime = await startRuntime(topology);
 
     try {
-      const artifacts = await (
-        secondRuntime.requireActor('workspace') as unknown as {
-          ask<TReply>(message: LatticeMessage): Promise<TReply>;
-        }
-      ).ask<readonly ArtifactRecord[]>({
+      const artifacts = await secondRuntime.actors.workspace.ask({
         type: 'QUERY_ARTIFACTS',
         query: { history: true },
       });

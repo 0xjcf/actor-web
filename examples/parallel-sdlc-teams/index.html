@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Parallel SDLC Teams · Actor-Web</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="../styles.css" />
     <link rel="stylesheet" href="./dashboard.css" />
   </head>
@@ -21,6 +22,14 @@
       </header>
 
       <section class="panel demo-controls" aria-label="Workflow controls">
+        <label>Scenario
+          <select id="scenario">
+            <option value="offline">Label changes · offline</option>
+            <option value="storefront">Storefront release review · local model</option>
+            <option value="partial">Storefront release review · double-click evidence only</option>
+          </select>
+        </label>
+        <p id="scenario-note">Offline fixture: Review is scripted.</p>
         <div class="toolbar">
           <button id="publish-definitions" type="button">1. Publish definitions</button>
           <button id="allocate-teams" type="button" disabled>2. Allocate teams</button>

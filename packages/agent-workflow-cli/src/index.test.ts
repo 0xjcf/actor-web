@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadCommandAdmissionConfig, validateDistributedCliOptions } from './cli/index.js';
-import { getCLIInfo, getPackageInfo } from './index';
+import { getCLIInfo } from './index';
+import { getPackageInfo } from './package-info.js';
 
-describe('@actor-web/cli stub', () => {
+describe('@actor-web/cli', () => {
   it('reports package metadata', async () => {
     const info = await getPackageInfo();
     expect(info.name).toBe('@actor-web/cli');

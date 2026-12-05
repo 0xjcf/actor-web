@@ -1,4 +1,4 @@
-import { startRuntime } from '@actor-web/runtime/browser';
+import { startRuntime } from '@actor-web/runtime';
 import { fasOrchestration } from './fas-orchestration-topology';
 import { createFasTaskLoop } from './fas-task-loop';
 import { createDeterministicFasTools } from './fas-tool-adapters';
@@ -14,10 +14,10 @@ export async function startFasBrowserRuntime() {
       coordinator,
       worker,
       agents: {
-        planner: runtime.requireActor('plannerAgent'),
-        implementer: runtime.requireActor('implementerAgent'),
-        verifier: runtime.requireActor('verifierAgent'),
-        reviewer: runtime.requireActor('reviewerAgent'),
+        planner: runtime.actors.plannerAgent,
+        implementer: runtime.actors.implementerAgent,
+        verifier: runtime.actors.verifierAgent,
+        reviewer: runtime.actors.reviewerAgent,
       },
       createTaskBoardSource: () => runtime.actors.taskBoard.source(),
       stop: () => runtime.stop(),

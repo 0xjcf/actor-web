@@ -5,6 +5,10 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: /^@actor-web\/lattice$/,
+        replacement: fileURLToPath(new URL('src/index.ts', import.meta.url)),
+      },
+      {
         find: /^@actor-web\/runtime\/event-sourcing$/,
         replacement: fileURLToPath(
           new URL('../actor-core-runtime/src/event-sourcing-entry.ts', import.meta.url)
@@ -25,7 +29,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
-    include: ['src/**/*.{test,spec}.{js,ts}'],
+    include: ['src/**/*.{test,spec}.{js,ts}', 'examples/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

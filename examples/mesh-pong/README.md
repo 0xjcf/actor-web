@@ -53,22 +53,13 @@ same provider shape that is covered by in-repo tests:
 - Browser-side telemetry plus the benchmark summary reducer in `ui/main.ts` for
   deterministic reductions of observed latency, throughput, timeout, and gameplay-effect facts.
 
-Start a local MLX server on the endpoint the example already supports:
-
-```bash
-python -m mlx_lm.server \
-  --model mlx-community/Llama-3.2-3B-Instruct-4bit \
-  --host 127.0.0.1 \
-  --port 8080
-```
+Start and warm [oMLX with Splash and Inkling 2 Mini](../../README.md#storefront-release-review).
+Allow the gallery origin (`http://127.0.0.1:4173`) in the local server’s CORS settings.
 
 Start the example with the same single-endpoint configuration:
 
 ```bash
-VITE_MESH_PONG_MLX_ENABLED=true \
-VITE_MESH_PONG_MLX_ENDPOINT=http://127.0.0.1:8080/v1 \
-VITE_MESH_PONG_MLX_MODEL=mlx-community/Llama-3.2-3B-Instruct-4bit \
-pnpm examples:dev:local
+VITE_MESH_PONG_MLX_ENABLED=true pnpm examples:dev:local
 ```
 
 Open the local examples app, switch to Mesh Pong, and use either:
@@ -76,6 +67,14 @@ Open the local examples app, switch to Mesh Pong, and use either:
 - One-player: one human side plus one `reflex`, `planner`, or `hybrid` side.
 - Planner-vs-Planner: both sides set to `planner` to observe shared-endpoint contention.
 - Hybrid-vs-Hybrid: both sides set to `hybrid` to keep deterministic reflex active while both planner lanes contend for the shared endpoint.
+
+<!-- Browser seat selection, Room admission, and MatchCoordinator handoff in ui/main.ts, pong-room-contract.ts, and pong-contract.ts. -->
+
+For the one-player browser match, select **1 player**, **Left human**, and
+**Right planner**. Claim **Left**, mark yourself ready, and select **Start**
+when the table shows **1 / 1 ready**. Leave Right open: the Room adds the planner
+at start without a second human or tab. If another human already claimed Right,
+the room will not replace them.
 
 Supported browser-storable overrides remain the non-secret provider keys, with
 `localStorage` taking precedence over Vite env vars for those values:
@@ -91,8 +90,12 @@ point the browser example at that local OpenAI-compatible boundary.
 Defaults:
 
 - enabled: `false`
-- endpoint: `http://127.0.0.1:8080/v1`
-- model: `mlx-community/Llama-3.2-3B-Instruct-4bit`
+- endpoint: `http://127.0.0.1:8000/v1`
+- model: `Inkling-2-Mini-4bit`
+
+The shared `ACTOR_WEB_LOCAL_BASE_URL` and `ACTOR_WEB_LOCAL_MODEL` settings
+override these defaults. Mesh-specific Vite settings and then browser storage
+take precedence. Clear old saved overrides to use the shared profile.
 
 ## Benchmark summary
 
@@ -114,9 +117,11 @@ Evidence boundary:
 - Deterministic in-repo evidence covers the summary reducer, browser shell
   wiring, one-player telemetry, planner-vs-planner telemetry, timeout classification,
   and fake-provider behavior without a live MLX server.
-- Manual local benchmark evidence should be collected by running the
-  single-endpoint procedure above with the current default model and endpoint.
-  This sandbox did not run a live MLX benchmark.
+- In a one-player Chromium smoke with oMLX 0.8.4, Splash 1.7.4, and
+  `Inkling-2-Mini-4bit`, the host started at `1 / 1 ready`. The right planner
+  sent one real chat request and hit `LLM_TIMEOUT` after 1,502 ms (1,500 ms
+  tool deadline). No response or strategy was accepted. This verifies dispatch
+  and timeout reporting, not planner gameplay or sustained throughput.
 - The model/server strategy for the example remains single-endpoint until live
   evidence shows that a dual-server setup improves local play.
 
@@ -180,7 +185,7 @@ guard for the topology-independence guarantee from spike
 ## The invariant — define once
 
 ```ts
-import { LLM_TOOL_NAME } from '@actor-web/agent';
+import { LLM_TOOL_NAME } from '@actor-web/agent/loop';
 import { actor, defineTopology, node, tool } from '@actor-web/runtime/topology';
 import { createPlayerSessionBehavior, matchCoordinatorBehavior } from './pong-behaviors';
 import { createPlayerSessionActorId, PONG_NODE_ADDRESSES } from './pong-contract';
@@ -382,8 +387,9 @@ Acceptance:
 
 ## Local MLX prerequisites
 
-To use a real local model, register an Actor-Web `llm` tool/provider at runtime
-that fronts your MLX host or server. The Mesh Pong controller actors expect a
+The opt-in browser-owned controller modes register the Actor-Web `llm` tool for
+the configured loopback provider. A WebSocket helper owns its own controller
+tools; browser settings do not grant them. The Mesh Pong controller actors expect a
 single planner-strategy JSON reply:
 
 ```json

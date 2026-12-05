@@ -21,19 +21,21 @@ Actor-Web owns:
 
 - runtime actor placement and runtime-to-runtime transport,
 - gateway projection/control transport,
-- `/runtime/status` transport diagnostics,
+- transport and peer status accessors,
 - direct WebSocket peer auth hooks,
 - bounded replay/resubscribe behavior for gateway consumers,
-- runtime transport telemetry export.
+- runtime transport telemetry hooks and optional exporters.
 
+The logistics deployment defines `/runtime/status` through `serveHttp(...)` and
+wires optional telemetry sinks. It owns that HTTP route and its schema.
 Ignite and browser/PWA hosts consume:
 
 - gateway snapshots, events, and explicit opt-in command surfaces,
 - `/runtime/status` as an operator-facing read-model feed.
 
-Ignite remains a projection/read-model consumer only. It does not join runtime
-membership and it does not own actor state, transport membership, or replay
-storage policy.
+Ignite does not join runtime membership or own actor state, transport
+membership, or replay storage policy. It can send commands through an exposed
+gateway source without becoming a runtime peer.
 
 ## Deployment Lanes
 
@@ -42,7 +44,7 @@ Use the correct lane for the question you are answering:
 | Lane | Purpose | Commands |
 | --- | --- | --- |
 | Demo Compose | Local container proof only | `docker compose -f docker-compose.logistics.yml up --build`, `pnpm examples:logistics:docker:verify` |
-| Stage 3 proof | Deterministic multi-process/multi-machine seam proof | `pnpm exec vitest run --config examples/vitest.config.ts examples/ignite-headless-host/logistics-multiprocess.test.ts examples/ignite-headless-host/logistics-runtime-status.test.ts` |
+| Stage 3 proof | Separate local processes over loopback; no physical multi-host test | `pnpm exec vitest run --config examples/vitest.config.ts examples/ignite-headless-host/logistics-multiprocess.test.ts examples/ignite-headless-host/logistics-runtime-status.test.ts` |
 | Production runtime | Real deployment responsibility | Use `serveNode(...)` for Node runtime owners such as server/worker/provider peers, reserve `startNode(...)` for browser or worker-runtime locations, use `serveHttp(...)` for explicit HTTP ingress, and keep auth/TLS/secrets plus rollout/rollback in deployment-owned procedures |
 
 Do not use Docker Compose as proof of production readiness. It validates the
@@ -53,14 +55,17 @@ strategy remain deployment responsibilities.
 ## Exact Runtime Surfaces
 
 These are the current repository-owned surfaces the logistics roadmap depends
-on:
+on. Import the Node runner, HTTP adapter, gateway hub, and JSONL sink from
+`@actor-web/runtime/node`; import worker startup and gateway client factories
+from `@actor-web/runtime/browser`. Telemetry exporters and status contracts
+belong to `@actor-web/runtime/transport`.
 
 - `serveNode(...)`: starts a Node runtime owner, optional gateway, and
   optional transport listener.
 - `startNode(...)`: starts a browser-safe or worker-runtime peer that
   owns actors and connects outward to transport peers.
 - `serveHttp(...)`: application ingress adapter for explicit REST
-  routes such as `/runtime/status`.
+  routes. The logistics server uses it to register `/runtime/status`.
 - `createReadModelClient(...)` and
   `createGatewayReadModelSource(...)`: default client/gateway read-model
   consumers, not runtime peers.
@@ -68,9 +73,13 @@ on:
   when a browser or thin host intentionally owns control for an exposed actor.
 - `getTransportStatus()` and `getPeerStatus(nodeAddress)`: runtime-native peer
   health/status accessors.
+- `createRuntimeGatewayHub({ replayStorage, ... })`: lower-level gateway
+  configuration for an application-supplied durable replay provider. The
+  `serveNode(...)` gateway uses bounded in-memory replay and does not expose
+  `replayStorage`.
 - `createRuntimeTransportTelemetryExporter(...)` with
-  `createRuntimeTransportTelemetryJsonlFileSink(...)`: file-backed transport
-  telemetry export.
+  `createRuntimeTransportTelemetryJsonlFileSink(...)`: optional file-backed
+  export, wired by the application through `transport.telemetry`.
 
 See [../API.md](../API.md) for the API contracts and
 [../actor-web-multi-process-deployment-demo-design.md](../actor-web-multi-process-deployment-demo-design.md)
@@ -78,7 +87,10 @@ for the current demo and Stage 3 proof boundary.
 
 ## Production Deployment Shape
 
-The supported production shape for this runbook is:
+The checks below use the logistics deployment shape. The `ACTOR_WEB_*`
+environment variables in this runbook are read by the logistics process
+launchers, not the runtime package. Other applications set the equivalent
+runtime options through their own configuration.
 
 1. Actor-owning Node runtime started with `serveNode(...)`.
 2. Node worker/provider runtime peers started with `serveNode(...)`
@@ -134,8 +146,9 @@ revision, then validate with Actor-Web surfaces:
 1. Roll back the affected runtime process or runtime peer group.
 2. Re-check `/runtime/status` for peer reconnection and freshness.
 3. Confirm gateway clients resubscribe and recover to a live snapshot.
-4. Inspect JSONL telemetry around the rollback window for auth rejects,
-   disconnects, replay/resubscribe, and queue-pressure signals.
+4. Inspect transport telemetry around the rollback window for auth rejects,
+   disconnects, and queue pressure. Check gateway client diagnostics separately
+   for replay and resubscribe.
 5. Keep the previous telemetry files and status snapshots as the incident
    boundary record.
 
@@ -175,8 +188,9 @@ Rotation expectations:
 
 ## Runtime Status Diagnosis
 
-`/runtime/status` is the primary operator surface for the current direct
-transport path. Use it before inspecting internals.
+In the logistics server, `/runtime/status` is the operator endpoint for the
+direct transport path. In another app, use the equivalent diagnostics you
+expose from `getTransportStatus()` and `getPeerStatus(nodeAddress)`.
 
 Start with:
 
@@ -212,8 +226,9 @@ this surface.
 
 ## Telemetry Inspection
 
-Enable JSONL export with `ACTOR_WEB_TELEMETRY_JSONL` on each runtime you need
-to observe. Typical logistics proof paths are:
+In the logistics launchers, set `ACTOR_WEB_TELEMETRY_JSONL` for each process you
+want to observe. The launchers do not create a JSONL sink when it is unset.
+Typical logistics proof paths are:
 
 - `.actor-web/telemetry/server-transport.jsonl`
 - `.actor-web/telemetry/worker-transport.jsonl`
@@ -282,7 +297,8 @@ This applies to gateway consumers, not runtime peer membership.
 
 ### Backpressure incident triage
 
-1. Check `ACTOR_WEB_TRANSPORT_OUTBOUND_QUEUE_LIMIT` for the deployed value.
+1. Check the configured `transport.outboundQueueLimit` (set through
+   `ACTOR_WEB_TRANSPORT_OUTBOUND_QUEUE_LIMIT` in logistics).
 2. Inspect queue depth and backpressure-drop counters in `/runtime/status`.
 3. Review telemetry around the same timestamps for sustained outbound pressure.
 4. Reduce producer pressure, add capacity, or change deployment topology before
@@ -306,8 +322,8 @@ orchestration:
 - `pnpm examples:logistics:docker:verify`
   - Docker demo verification, including worker restart recovery
 - `pnpm exec vitest run --config examples/vitest.config.ts examples/ignite-headless-host/logistics-multiprocess.test.ts examples/ignite-headless-host/logistics-runtime-status.test.ts`
-  - Stage 3 deterministic proof for auth, reconnect, telemetry, replay status,
-    rejected peers, duplicate counters, and backpressure counters
+  - Stage 3 local-process proof for auth, reconnect, transport telemetry,
+    gateway replay, rejected peers, and status counter reporting
 
 Production responsibilities that remain outside these commands:
 
@@ -326,5 +342,5 @@ These are intentionally documented but not changed in this task:
 - no cloud-provider-specific deployment adapters or guides,
 - no broker-backed transport runbooks before broker transport exists,
 - no runtime semantic changes for replay, delivery guarantees, or backpressure,
-- no new diagnostic APIs because `/runtime/status` and telemetry already cover
-  the required runbook signals for the direct transport path.
+- no new diagnostic APIs; the logistics status route and configured telemetry
+  cover the runbook signals for the direct transport path.

@@ -2,6 +2,10 @@
 
 <!-- markdownlint-disable MD025 MD033 -->
 
+**Historical transcript, not project instructions.** FAS commands and runtime
+plans are preserved as part of the discussion. For current practice, see
+[repository guidance](../AGENTS.md).
+
 I’m thinking about adding an LLM in a VPS. I feel like this would be a good approach to building software with AI assisted development
 
 You’re not wrong—but you’re also not thinking big enough yet.

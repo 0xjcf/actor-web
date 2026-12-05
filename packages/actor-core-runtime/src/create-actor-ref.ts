@@ -3,7 +3,7 @@
  * @description Unified ActorRef implementation with proper XState event bridging
  */
 
-import type { Actor, AnyStateMachine } from 'xstate';
+import type { Actor, AnyStateMachine, ContextFrom, EventFrom } from 'xstate';
 import { createActor } from 'xstate';
 // Import the new components
 import { ActorEventBus } from './actor-event-bus.js';
@@ -383,13 +383,13 @@ class XStateActorRef<TContext = unknown, TMessage extends ActorMessage = ActorMe
 
     const machine = behavior as AnyStateMachine;
 
-    const childRef = createActorRef<TChildContext, TChildMessage>(machine, {
+    const childRef = new XStateActorRef<TChildContext, TChildMessage>(machine, {
       ...options,
       id: childId,
       parent: this,
     });
 
-    this.children.set(childId, childRef as ActorRef<unknown, ActorMessage>);
+    this.children.set(childId, childRef);
     this.logger.debug('Spawned child actor', { childId, parentId: this.id });
 
     return childRef;
@@ -582,9 +582,9 @@ class XStateActorRef<TContext = unknown, TMessage extends ActorMessage = ActorMe
 /**
  * Create a new ActorRef instance using the unified implementation
  */
-export function createActorRef<TContext = unknown, TMessage extends ActorMessage = ActorMessage>(
-  machine: AnyStateMachine,
+export function createActorRef<TMachine extends AnyStateMachine>(
+  machine: TMachine,
   options?: ActorRefOptions
-): ActorRef<TContext, TMessage> {
-  return new XStateActorRef<TContext, TMessage>(machine, options);
+): ActorRef<ContextFrom<TMachine>, EventFrom<TMachine>> {
+  return new XStateActorRef<ContextFrom<TMachine>, EventFrom<TMachine>>(machine, options);
 }

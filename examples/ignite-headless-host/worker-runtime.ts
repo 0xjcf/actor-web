@@ -1,11 +1,10 @@
 /// <reference lib="webworker" />
 
+import { type StartedNode, startNode } from '@actor-web/runtime/browser';
 import {
   createMessagePortTransport,
   type MessagePortTransport,
-  type StartedNode,
-  startNode,
-} from '@actor-web/runtime/browser';
+} from '@actor-web/runtime/transport';
 import { logistics } from './logistics-topology';
 import {
   isServiceWorkerTransportEnvelope,

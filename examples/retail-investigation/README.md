@@ -13,6 +13,7 @@ pnpm --filter @actor-web/runtime build
 pnpm --filter @actor-web/agent build
 pnpm examples:investigation
 pnpm examples:investigation:evaluate
+pnpm --filter @actor-web/example-retail-investigation eval:replay
 ```
 
 The first demo uses `bulk-order` and `adaptive`: the scripted provider requests sales, sees a 100 → 300 unit spike, requests orders, and finds one 200-unit order. It stops without checking weather. The fixed checklist reads all six sources for the same case.
@@ -32,6 +33,25 @@ For machine output, `--json` prints one single-run JSON summary to stdout. `--co
 `--output` optionally writes a full report with observations and structured runner traces at the end; it refuses to overwrite an existing path. Model/provider failures are reported, not retried or dropped.
 
 Archived `evals/*-live.json` reports retain the bytes written by the runner; the repository formatter does not rewrite them.
+
+## Use local generation
+
+<!-- Local CLI mode and controls from demo.ts; local scripts from package.json and ../../package.json. -->
+
+For an already running loopback OpenAI-compatible server, export
+`ACTOR_WEB_LOCAL_BASE_URL` (for example, `http://127.0.0.1:8000/v1`) and
+`ACTOR_WEB_LOCAL_MODEL`, then run:
+
+```sh
+pnpm examples:investigation:local --case bulk-order --strategy fixed
+pnpm examples:investigation:evaluate:local --trace-terminal --output /tmp/investigation-local.json
+```
+
+`--local` uses Chat Completions without a cloud key, redirects, or provider
+fallback. It cannot be combined with `--live` or hosted Responses options.
+Case, strategy, read and call budgets, comparison modes, and tracing controls
+are unchanged. Strategies that offer reads to the model require tool calling
+support; `fixed` does not.
 
 ## Tools and mock cases
 
@@ -65,7 +85,7 @@ All six cases use the same model-visible scope (`P005`, `S001`, February 1–3, 
 - **`rules`:** the application selects follow-up reads using explicit rules, then requests one no-tools assessment.
 - **`adaptive`:** the provider selects one read per turn or returns an assessment. Each read takes only a `reason` (1–240 characters after trimming). The host binds the assigned product, store, and full date range, including for comparison sales. Extra parameters such as `scope`, `productId`, or `startDate` are rejected before the data port runs. Returned records are still checked against the assignment. The receipt includes the records, calculated spike, and remaining budget.
 
-All three strategies share the data port, scope checks, sales calculation, read budget (default six), assessment schema, and citation checks. `createInvestigator({ provider, data }).start(scope, { strategy, maxReads, signal })` returns a result promise and detached observation/trace readers. Each assignment has its own ledger. Reads have a one-second deadline; cancellation or timeout prevents late acceptance, but does not prove an external adapter stopped. The model session has a 120-second deadline and 30-second provider timeout. No writes or remediation tools are granted.
+All three strategies share the data port, scope checks, sales calculation, read budget (default six), assessment schema, and citation checks. `createInvestigator({ provider, data }).start(scope, { strategy, maxReads, signal })` returns a result promise and detached observation/trace readers. Each assignment has its own ledger. An authorized read consumes budget before it runs, but only an on-time, validated packet becomes an observation for citation checks. The adapter receives a copy of the scope and a read-specific abort signal. The host checks the one-second deadline before dispatch and before accepting a result, even if the timeout callback has not run. Timeout or cancellation does not prove that the adapter stopped. The model session has a 120-second deadline and 30-second provider timeout. No writes or remediation tools are granted.
 
 The application returns `facts.spike` separately from `assessment`. `supported` means evidence supports a hypothesis or data issue, **not** that an underlying demand cause was established. `confounded` identifies competing explanations; `insufficient-evidence` permits abstention. Citation checks reject references to unobserved or unavailable sources. An `availability-recovery` finding must cite inventory showing a prior stockout and spike-day replenishment. A `weather-association` finding must cite available `read_weather` evidence showing positive precipitation **on the spike date, strictly greater than 3 × that record’s daily reference**. This is the example’s existing unusual-rain rule, not a general test for weather effects. A campaign targeting weather-alert subscribers is not a measurement. These checks constrain labels, not every claim in the prose.
 
@@ -236,3 +256,37 @@ The [offline regression](weather-evidence.test.ts) feeds the original final JSON
 | Heavy rainfall (50 mm; reference 2 mm) | 4/4 accepted | 4/4 accepted unchanged |
 
 Run `pnpm exec vitest run --config examples/vitest.config.ts examples/retail-investigation/weather-evidence.test.ts` from the workspace root. Rejection does not repair an answer, and this replay does not measure whether the revised prompt improves generation. [Prompt assembly](prompts.ts) now supplies the same evidence rule to every strategy; [the host](investigation.ts) supplies the per-run objective, scope, observations or reconciliation, grants, and structured output check. The worked example remains opt-in.
+
+## Held-out evaluation and replay
+
+<!-- Held-out corpus revision, labels, and packets from held-out/v1/corpus.ts. Score axes, denominator, and cost rule from held-out/rubric.ts. Replay command from package.json#scripts.eval:replay. -->
+
+The training fixtures in [evaluation.ts](evaluation.ts) are not held-out evidence. Revision `1` of `retail-investigation-held-out` is a separate five-case corpus (`P118` / `S014`, 10–12 June 2025). [prompts.ts](prompts.ts), [policy.ts](policy.ts), and [scripted-provider.ts](scripted-provider.ts) do not import it. Labels live only in the corpus.
+
+| Case | Label | Records |
+| --- | --- | --- |
+| `shelf-tag` | supported / promotion | Price drop and a weekend campaign; rainfall below the reference rule |
+| `cloudburst` | supported / weather-association | Spike-day rain above 3× the daily reference; stable price; no campaign |
+| `tag-and-rain` | confounded / promotion and weather-association | Both cues on the spike day |
+| `closed-ledger` | insufficient-evidence | Sales only; other sources unavailable |
+| `quiet-week` | insufficient-evidence | Sources available, and none support a finding |
+
+The rubric scores three rates over **every** attempt. Rejects and abstentions stay in the denominator. Abstention is task success only when the label is `insufficient-evidence`.
+
+| Axis | What a pass means |
+| --- | --- |
+| Contract validity | Accepted assessment matches the output contract and citation checks, and observations are the corpus packets |
+| Claim support | Every finding kind is entailed by the observed records. Empty findings pass this axis. Prose is not scored |
+| Task success | Status and finding kinds match the held-out label |
+
+Each attempt records model, prompt revision, calls, usage (null if unreported), and latency. Latency and call totals include rejects. Cost per successful task is reported only when every attempt has usage and integral USD-per-million pricing is supplied. The numerator includes usage from rejects and abstentions; the divisor is successful tasks only. Otherwise the scorecard says cost is unavailable and why.
+
+The checked-in [capture](held-out/v1/capture.json) is recorded output, not a live or scripted run. On that file the gate is 8 attempts, 2 rejects, 2 abstentions, contract 6/8, claim support 5/8, task success 4/8, and no cost. Those three rates disagree on purpose: a partial confounded answer can be a valid supported claim and still miss the task, and an unsupported order-concentration label can pass the contract.
+
+Replay does not call a provider. From the workspace root, after dependencies are installed:
+
+```sh
+pnpm --filter @actor-web/example-retail-investigation eval:replay
+```
+
+That command is the offline CI gate. It fails if the scorecard drifts from [held-out/v1/expected-scorecard.json](held-out/v1/expected-scorecard.json). To score another capture of the same corpus without treating it as the gate, pass `--capture path/to/capture.json`. Add `--input-usd-per-million` and `--output-usd-per-million` only when both prices are known integers. A scripted score, this replay, or a small local-versus-hosted pilot is not broad model-quality evidence.

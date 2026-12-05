@@ -1,12 +1,12 @@
-import type {
-  ActorAgentLlmProvider,
-  AgentRunTraceSnapshot,
-  AgentTraceEvent,
-  AgentTraceModel,
-  AgentTraceProfile,
+import {
+  type ActorAgentLlmProvider,
+  AgentRunnerError,
+  type AgentRunTraceSnapshot,
+  type AgentTraceEvent,
+  type AgentTraceModel,
+  type AgentTraceProfile,
+  createAgent,
 } from '@actor-web/agent';
-import { createAgent as bindAgent } from '@actor-web/agent/portable';
-import { AgentRunnerError, createAgentRunner } from '@actor-web/agent/runner';
 import { structured } from '@actor-web/agent/zod';
 import {
   Advisory,
@@ -20,8 +20,10 @@ import {
   TaskInput,
 } from './evidence.js';
 import { sales, weather } from './fixtures.js';
+import { readWithDeadline } from './read-with-deadline.js';
 
 export const methodRevision = 'retail-analyst-v5-edge';
+const readTimeoutMs = 1000;
 export type AnalystResult = { facts: Evidence; advisory: Advisory };
 export type Observation = { name: string; input: unknown; output: unknown };
 
@@ -32,7 +34,8 @@ export interface AnalystDataPorts {
 }
 
 function checkAbort(signal: AbortSignal): void {
-  if (signal.aborted) throw new AgentRunnerError('RUN_ABORTED', 'The assignment was aborted.');
+  if (signal.aborted)
+    throw new AgentRunnerError('RUN_ABORTED', 'The assignment was aborted.', signal.reason);
 }
 
 export const fixtureDataPorts: AnalystDataPorts = {
@@ -50,7 +53,17 @@ export const fixtureDataPorts: AnalystDataPorts = {
   },
 };
 
-const output = structured(Advisory, { check: checkAdvisory });
+const output = structured(Advisory, {
+  validator: { id: 'retail-advisory', revision: '5' },
+  check: checkAdvisory,
+});
+const briefSystemPrompt = [
+  'Return a JSON advisory about the supplied synthetic sales spike.',
+  'Give zero or one hypothesis. Write at most one short sentence describing a possible association, not a cause.',
+  'The evidence array must contain unique reference ID strings copied verbatim from availableReferences, never objects or raw observations.',
+  'Do not invent product, store, customer, or precipitation details.',
+  'If no useful hypothesis is supported, return {"hypotheses":[],"causation":"not-established"}.',
+].join('\n');
 const spec = {
   purpose: 'retail-evidence-explanation' as const,
   systemPrompt: [
@@ -69,9 +82,12 @@ const spec = {
 
 export type AnalystOptions = {
   provider: ActorAgentLlmProvider;
+  providerTimeoutMs?: number;
+  briefAdvisory?: boolean;
   data?: AnalystDataPorts;
   traceProfile?: AgentTraceProfile;
   onTrace?: (event: AgentTraceEvent) => void | Promise<void>;
+  onFacts?: (facts: Evidence) => void;
   model?: AgentTraceModel;
 };
 
@@ -80,48 +96,15 @@ function requireFact<T>(result: FactResult<T>): T {
   return result.value;
 }
 
-/** A timed or cancelled read may still settle later; it cannot advance this workflow. */
-async function readPort(
-  read: (signal: AbortSignal) => Promise<FactResult<unknown>>,
-  signal: AbortSignal
-): Promise<unknown> {
-  checkAbort(signal);
-  const control = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort = () => {};
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      control.abort(signal.reason);
-      reject(new AgentRunnerError('RUN_ABORTED', 'The assignment was aborted.'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => {
-      control.abort();
-      reject(new AgentRunnerError('DATA_TIMEOUT', 'The data read timed out.'));
-    }, 1000);
-  });
-  try {
-    const result = await Promise.race([
-      Promise.resolve().then(() => {
-        checkAbort(control.signal);
-        return read(control.signal);
-      }),
-      interrupted,
-    ]);
-    checkAbort(signal);
-    return requireFact(result);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    signal.removeEventListener('abort', onAbort);
-  }
-}
-
 /** Application-owned ordering; the LLM is a one-shot advisory I/O adapter. */
 export function createAnalyst({
   provider,
+  providerTimeoutMs = 30_000,
+  briefAdvisory = false,
   data = fixtureDataPorts,
   traceProfile = 'evaluation',
   onTrace,
+  onFacts,
   model = {
     provider: 'custom',
     model: 'unspecified',
@@ -142,10 +125,11 @@ export function createAnalyst({
       const result = (async () => {
         checkAbort(signal);
         const assignment = TaskInput.parse(task);
-        const rows = await readPort(
-          (signal) => data.readSales(assignment.productId, signal),
-          signal
+        const salesResult = await readWithDeadline(signal, readTimeoutMs, (readSignal) =>
+          data.readSales(assignment.productId, readSignal)
         );
+        checkAbort(signal);
+        const rows = requireFact(salesResult);
         const increase = requireFact(prepareSales(assignment.productId, rows));
         observations.push(
           {
@@ -155,25 +139,29 @@ export function createAnalyst({
           },
           { name: 'find_largest_sales_increase', input: {}, output: { ...increase } }
         );
-        const record = await readPort((signal) => data.readWeather(increase.date, signal), signal);
+        const weatherResult = await readWithDeadline(signal, readTimeoutMs, (readSignal) =>
+          data.readWeather(increase.date, readSignal)
+        );
+        checkAbort(signal);
+        const record = requireFact(weatherResult);
         const facts = requireFact(prepareEvidence(assignment, increase, record));
         observations.push({
           name: 'call_weather_api',
           input: { date: increase.date },
           output: structuredClone(record),
         });
-        signal.throwIfAborted();
-        const runner = createAgentRunner<Evidence, typeof spec.purpose>({
-          spec,
+        onFacts?.(structuredClone(facts));
+        checkAbort(signal);
+        const agent = createAgent({
+          spec: briefAdvisory ? { ...spec, systemPrompt: briefSystemPrompt } : spec,
           provider,
           grants: [],
-          tools: [],
           encodeTask: (facts) =>
             JSON.stringify({ facts, availableReferences: evidenceReferences(facts) }),
           limits: {
-            runTimeoutMs: 35_000,
-            askTimeoutMs: 32_000,
-            providerTimeoutMs: 30_000,
+            runTimeoutMs: providerTimeoutMs + 5000,
+            askTimeoutMs: providerTimeoutMs + 2000,
+            providerTimeoutMs,
             toolTimeoutMs: 1000,
             maxModelTurns: 1,
             maxToolAttempts: 0,
@@ -185,7 +173,7 @@ export function createAnalyst({
               ? { profile: 'off' }
               : {
                   profile: traceProfile,
-                  methodRevision,
+                  methodRevision: briefAdvisory ? `${methodRevision}-brief` : methodRevision,
                   model,
                   createRunId: () => runId,
                   case: {
@@ -196,27 +184,17 @@ export function createAnalyst({
                   onEvent: onTrace,
                 },
         });
-        const agent = bindAgent(runner, spec);
-        const handle = runner.start(
-          {
-            purpose: agent.purpose,
-            systemPrompt: agent.systemPrompt,
-            tools: agent.tools,
-            task: facts,
-            signal,
-          },
-          { assignmentId: runId, revision: 5 }
-        );
-        readTrace = handle.readTrace;
-        const advisory = await handle.validateOutput((raw) => output.parse(raw, facts), {
-          id: 'retail-advisory',
-          revision: '5',
+        const handle = agent.start(facts, {
+          signal,
+          evidence: { assignmentId: runId, revision: 5 },
         });
-        signal.throwIfAborted();
+        readTrace = handle.readTrace;
+        const advisory = await handle.validateOutput();
+        checkAbort(signal);
         const snapshot = readTrace();
         return {
           analysis: { facts, advisory } satisfies AnalystResult,
-          observations,
+          observations: structuredClone(observations),
           hostReads: 2,
           calculations: 1,
           trace: snapshot?.events ?? [],

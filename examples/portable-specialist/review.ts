@@ -1,10 +1,10 @@
-import type { ActorAgentLlmProvider } from '@actor-web/agent';
-import { createAgent } from '@actor-web/agent/portable';
 import {
+  type ActorAgentLlmProvider,
   type AgentRunEvidenceBinding,
   AgentRunnerError,
-  createAgentRunner,
-} from '@actor-web/agent/runner';
+  type AgentTraceConfiguration,
+  createAgent,
+} from '@actor-web/agent';
 import { structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 
@@ -17,7 +17,11 @@ type ReviewOptions = {
   readonly provider: ActorAgentLlmProvider;
   readonly signal?: AbortSignal;
   readonly onTool?: (name: 'read_source' | 'list_sources') => void;
+  readonly trace?: AgentTraceConfiguration;
 };
+
+type Citation = { readonly path: string; readonly excerpt: string };
+type ReadReceipt = { readonly path: string; readonly source: string };
 
 const readSourceInput = z.strictObject({ path: z.string().min(1) });
 const readSource = {
@@ -30,24 +34,40 @@ const readSource = {
     additionalProperties: false,
   },
 };
+const citation = z.strictObject({ path: z.string(), excerpt: z.string().trim().min(1) });
 
-const spec = {
-  purpose: 'review' as const,
-  systemPrompt: 'Review the supplied sources and cite the relevant excerpt.',
-  tools: [readSource],
-  output: structured(z.strictObject({ path: z.string(), excerpt: z.string().trim().min(1) }), {
-    check: (finding, task: Assignment) =>
-      task.files.some(
+/** Observations `read_source` returned in one run. Not the assigned inventory. */
+function createReadReceiptLedger() {
+  const receipts: ReadReceipt[] = [];
+  return {
+    record(path: string, source: string) {
+      receipts.push({ path, source });
+    },
+    matches(finding: Citation) {
+      return receipts.some(
         ({ path, source }) => path === finding.path && source.includes(finding.excerpt)
-      )
-        ? undefined
-        : 'The citation is not in the assigned inventory.',
-  }),
-};
+      );
+    },
+  };
+}
+
+function reviewSpec(ledger: ReturnType<typeof createReadReceiptLedger>) {
+  return {
+    purpose: 'review' as const,
+    systemPrompt: 'Read an assigned source, then cite an excerpt that call returned.',
+    tools: [readSource],
+    output: structured(citation, {
+      check: (finding) =>
+        ledger.matches(finding)
+          ? undefined
+          : 'The citation does not match a read_source result from this run.',
+    }),
+  };
+}
 
 function prepareReview(
   assignment: Assignment,
-  { provider, signal = new AbortController().signal, onTool }: ReviewOptions
+  { provider, signal = new AbortController().signal, onTool, trace }: ReviewOptions
 ) {
   signal.throwIfAborted();
   const snapshot = {
@@ -58,12 +78,15 @@ function prepareReview(
   if (sources.size !== snapshot.files.length) {
     throw new AgentRunnerError('INVALID_ASSIGNMENT', 'Assigned paths must be unique.');
   }
+  const ledger = createReadReceiptLedger();
+  const spec = reviewSpec(ledger);
 
-  const runner = createAgentRunner<Assignment, 'review'>({
+  const agent = createAgent({
     spec,
     provider,
+    ...(trace === undefined ? {} : { trace }),
     grants: [readSource.name],
-    tools: [
+    toolHandlers: [
       {
         name: readSource.name,
         validateInput(input) {
@@ -79,7 +102,11 @@ function prepareReview(
         execute(path) {
           if (typeof path !== 'string') throw new Error('Expected a validated source path.');
           onTool?.('read_source');
-          return sources.get(path);
+          signal.throwIfAborted();
+          const source = sources.get(path);
+          // Record only the value this call returns, not a later inventory lookup.
+          if (typeof source === 'string') ledger.record(path, source);
+          return source;
         },
       },
       // This registered probe is never granted or advertised to the provider.
@@ -92,7 +119,7 @@ function prepareReview(
         },
       },
     ],
-    encodeTask: (task) =>
+    encodeTask: (task: Assignment) =>
       JSON.stringify({ request: task.request, paths: task.files.map(({ path }) => path) }),
     limits: {
       providerTimeoutMs: 500,
@@ -105,7 +132,7 @@ function prepareReview(
       maxPayloadBytes: 64 * 1024,
     },
   });
-  return { runner, agent: createAgent(runner, spec), snapshot, signal };
+  return { agent, snapshot, signal };
 }
 
 export async function runSourceReview(
@@ -124,20 +151,19 @@ export function startSourceReview(
   options: ReviewOptions,
   binding: AgentRunEvidenceBinding
 ) {
-  const {
-    runner,
-    agent: { purpose, systemPrompt, tools },
-    snapshot,
-    signal,
-  } = prepareReview(assignment, options);
-  const handle = runner.start({ purpose, systemPrompt, tools, task: snapshot, signal }, binding);
-  const result = handle
-    .validateOutput((raw) => spec.output.parse(raw, snapshot))
-    .then((finding) => {
-      signal.throwIfAborted();
-      return finding;
-    });
+  const { agent, snapshot, signal } = prepareReview(assignment, options);
+  const handle = agent.start(snapshot, { signal, evidence: binding });
+  // Same per-run ledger as agent.run: spec.output parses against read receipts only.
+  const result = handle.validateOutput().then((finding) => {
+    signal.throwIfAborted();
+    return finding;
+  });
   // A host may collect evidence before consuming a rejected citation.
   void result.catch(() => {});
-  return { result, readEvidence: handle.readEvidence, waitForSettlement: handle.waitForSettlement };
+  return {
+    result,
+    readEvidence: handle.readEvidence,
+    readTrace: handle.readTrace,
+    waitForSettlement: handle.waitForSettlement,
+  };
 }

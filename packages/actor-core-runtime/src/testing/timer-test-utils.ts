@@ -98,12 +98,7 @@ export async function setupTimerActor(system: ActorSystem): Promise<TimerActorRe
       log.debug('✅ ADVANCE_TIME message sent');
     },
 
-    getScheduled: async () => {
-      const getMsg = {
-        type: 'GET_SCHEDULED',
-      };
-      return await timerActor.ask(getMsg);
-    },
+    getScheduled: () => timerActor.ask({ type: 'GET_SCHEDULED' }),
   };
 
   return timerRef;

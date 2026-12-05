@@ -1,4 +1,4 @@
-import type { PongSide } from '../../pong-contract';
+import { normalizePongControllerType, type PongSide } from '../../pong-contract';
 import type { MeshPongWorkflowProjection } from '../../workflow/mesh-pong-workflow-core';
 
 function renderSeat(
@@ -12,9 +12,12 @@ function renderSeat(
   const heading = root.ownerDocument.createElement('h3');
   heading.textContent = `${side === 'left' ? 'Left' : 'Right'} seat`;
   const details = root.ownerDocument.createElement('p');
+  const plannedController = normalizePongControllerType(projection.plannedControllers[side]);
   details.textContent = member
     ? `${member.sessionId} · ${member.controller} · ${member.connected ? 'connected' : 'disconnected'} · ${member.ready ? 'ready' : 'not ready'}`
-    : 'Open';
+    : plannedController === 'human'
+      ? 'Open'
+      : `${plannedController} · added when the match starts`;
   seat.append(heading, details);
   root.append(seat);
 }
@@ -35,7 +38,11 @@ export function renderTableScreen(root: HTMLElement, projection: MeshPongWorkflo
   authority.textContent = projection.isHost
     ? projection.canStart
       ? 'You can start the match.'
-      : 'You host this table. Both seats must be ready.'
+      : projection.startBlocker === 'invalid-mode'
+        ? 'Select one controller marked human per player.'
+        : projection.startBlocker === 'seat-taken'
+          ? `The ${projection.blockedSide} seat is claimed and cannot be given to automation.`
+          : 'You host this table. Each selected human seat must be claimed and ready.'
     : `Host: ${projection.hostSessionId ?? 'pending'}`;
   root.append(authority);
   if (projection.rejection) {

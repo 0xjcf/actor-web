@@ -1,5 +1,37 @@
 # @actor-web/runtime
 
+## 0.5.0
+
+### Minor Changes
+
+- Actor refs, typed addresses, and command-capable sources infer `ask` replies from the actor's protocol. Declare replies with `ActorRequest` or infer them from keyed `on` handlers. Replace caller-supplied `ask<Reply>(message)` type arguments with `ask(message)`; untyped protocols now return `unknown`.
+
+  Breaking handler change: `defineBehavior` message handlers receive `{ message, context }`, not an actor instance or an outbound `ask` callback. For I/O, opt in with `.withTools<TRegistry>()` or a tool-enabled topology factory; the host still provides and grants the tools. Host-side `ref.ask` and handler `{ reply }` are unchanged. Rename preview `.onMessages(table)` calls to `.on(table)`.
+
+  If you author an `ActorBehavior` object directly, its message callback has the same plain arguments and its lifecycle hooks take no arguments. Drive machine-backed behaviors through a spawned ref. For a typed toolbox, let `execute(name, input)` infer the result rather than passing result and input type arguments.
+
+- b9f60d2: Breaking public API reduction for the 0.x packages. Import core actor factories
+  from `@actor-web/runtime` (including in browsers) and topology declarations
+  from `@actor-web/runtime/topology`. Use `/transport` for routing and transport
+  adapters, `/execution` for admission, receipts and checkpoints, `/source` for
+  ref-backed sources, `/browser` for gateway clients, and `/node` for server hosts.
+  Concrete actor classes, registry internals, and test fixtures are no longer
+  exported. Replace `system.spawnEventCollector()` with `collectActorEvents`
+  from `@actor-web/testing` on an actor read model.
+
+  Use `createAgent` from `@actor-web/agent`, `createAgentRunner` from `/runner`,
+  `bindAgentSpec` from `/portable`, and `createAgentLoopBehavior` and
+  `createLlmToolRegistry` from `/loop`. The CLI no longer exports its loader,
+  parser or package metadata internals; Lattice no longer exports metadata symbols
+  or its serialization helper. See the **Migrating existing imports** section of
+  the API reference for replacements. No wire protocol changes are required.
+
+### Patch Changes
+
+- Require patched `ws` (8.23.1 or later in 8.x) and `uuid` (11.1.1 or later in 11.x).
+- a51244e: Use `runtime.actors.<key>` for local application messages and sources. Fixed actors have `send` and `ask`; actor families select a concrete actor with `.instance(params)`. The top-level `runtime.<key>` shorthand, `.actor()` full-ref alias, and `requireActor(key)` / `getActor(key)` methods on local runtimes and node hosts are deprecated but remain compatible. Node adapters that need a fixed actor's full ref use `node.actors.<key>.require()` (or `.get()` for optional access). Topology actor keys no longer overwrite runtime members such as `actors` and `stop`.
+- f06ba57: Prevent queued messages and late mailbox processing from affecting stopped or replacement actors.
+
 ## 0.4.0
 
 ### Minor Changes

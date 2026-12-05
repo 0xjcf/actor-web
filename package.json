@@ -6,6 +6,8 @@
   "scripts": {
     "build": "pnpm --filter @actor-web/runtime build && pnpm --filter @actor-web/testing build && pnpm --filter @actor-web/agent build && pnpm --filter @actor-web/lattice build && pnpm --filter @actor-web/labs-mesh build && pnpm --filter @actor-web/cli build",
     "build:watch": "pnpm --filter @actor-web/runtime build:watch",
+    "api:check": "node scripts/inventory-public-api.mjs --check",
+    "test:public-api": "node --test scripts/public-api-baseline.test.mjs scripts/application-api.test.mjs",
     "dev": "vitest --watch",
     "test": "pnpm test:dom && pnpm test:runtime && pnpm test:lattice && pnpm test:labs-mesh && pnpm test:examples",
     "test:dom": "vitest run --passWithNoTests",
@@ -19,7 +21,7 @@
     "lint": "biome check . && pnpm lint:md",
     "lint:md": "markdownlint-cli2 --config .markdownlint.jsonc \"AGENTS.md\" \"CLAUDE.md\"",
     "lint:md:all": "markdownlint-cli2 --config .markdownlint.jsonc \"*.md\" \".github/**/*.md\" \"docs/**/*.md\" \"examples/**/*.md\" \"packages/**/*.md\" \"tests/**/*.md\" \"#**/node_modules/**\" \"#**/dist/**\" \"#.pnpm-store/**\"",
-    "architecture:check": "node scripts/check-architecture-boundaries.mjs",
+    "architecture:check": "node --test scripts/check-local-runtime-actor-access.test.mjs && node scripts/check-architecture-boundaries.mjs",
     "format": "biome format . --write && pnpm format:md",
     "format:md": "markdownlint-cli2 --fix --config .markdownlint.jsonc \"AGENTS.md\" \"CLAUDE.md\"",
     "format:md:all": "markdownlint-cli2 --fix --config .markdownlint.jsonc \"*.md\" \".github/**/*.md\" \"docs/**/*.md\" \"examples/**/*.md\" \"packages/**/*.md\" \"tests/**/*.md\" \"#**/node_modules/**\" \"#**/dist/**\" \"#.pnpm-store/**\"",
@@ -34,6 +36,7 @@
     "format:all": "biome check . --write --organize-imports-enabled=true --formatter-enabled=true && pnpm format:md",
     "deps:check": "pnpm list tinypool && pnpm why tinypool",
     "deps:clean": "pnpm store prune && rm -rf node_modules pnpm-lock.yaml && pnpm install",
+    "examples": "pnpm examples:dev:local",
     "examples:dev": "vite examples --config examples/vite.config.ts",
     "examples:dev:local": "vite examples --config examples/vite.config.ts --host 127.0.0.1 --port 4173",
     "examples:queue-board": "node scripts/dev-queue-board.mjs",
@@ -71,8 +74,22 @@
     "release:beta": "node scripts/release.mjs --channel beta",
     "examples:analyst": "pnpm --filter @actor-web/example-retail-analyst demo",
     "examples:analyst:live": "pnpm --filter @actor-web/example-retail-analyst live",
+    "examples:analyst:local": "pnpm --filter @actor-web/example-retail-analyst local",
+    "examples:analyst:evaluate:local": "pnpm --filter @actor-web/example-retail-analyst evaluate:local",
     "examples:investigation": "pnpm --filter @actor-web/example-retail-investigation demo",
-    "examples:investigation:evaluate": "pnpm --filter @actor-web/example-retail-investigation evaluate"
+    "examples:investigation:local": "pnpm --filter @actor-web/example-retail-investigation local",
+    "examples:investigation:evaluate": "pnpm --filter @actor-web/example-retail-investigation evaluate",
+    "examples:investigation:evaluate:local": "pnpm --filter @actor-web/example-retail-investigation evaluate:local",
+    "examples:investigation:replay": "pnpm --filter @actor-web/example-retail-investigation eval:replay",
+    "examples:gated-chain": "pnpm --filter @actor-web/example-portable-specialist demo:gate",
+    "examples:gated-chain:live": "pnpm --filter @actor-web/example-portable-specialist demo:gate:live",
+    "examples:gated-chain:local": "pnpm --filter @actor-web/example-portable-specialist demo:gate:local",
+    "examples:policy-retrieval": "pnpm --filter @actor-web/example-policy-retrieval demo",
+    "examples:policy-retrieval:live": "pnpm --filter @actor-web/example-policy-retrieval live",
+    "examples:policy-retrieval:local": "pnpm --filter @actor-web/example-policy-retrieval local",
+    "examples:policy-retrieval-lab": "pnpm --filter @actor-web/example-policy-retrieval-lab evaluate",
+    "examples:support-capstone": "pnpm --filter @actor-web/example-support-capstone demo",
+    "examples:support-capstone:faults": "pnpm --filter @actor-web/example-support-capstone faults"
   },
   "keywords": [
     "actor-model",
@@ -99,23 +116,24 @@
   "devDependencies": {
     "@biomejs/biome": "^2.1.2",
     "@changesets/cli": "^2.29.8",
-    "@ignite-element/renderer": "3.0.0-beta.8",
+    "@ignite-element/jsx-plugin": "3.0.0-beta.19",
+    "@ignite-element/renderer": "3.0.0-beta.19",
     "@types/node": "^20.0.0",
     "@types/ws": "^8.18.1",
     "@vitest/coverage-v8": "^2.1.4",
     "@xstate/graph": "^3.0.4",
     "happy-dom": "^20.8.8",
-    "ignite-element": "3.0.0-beta.8",
+    "ignite-element": "3.0.0-beta.19",
     "markdownlint-cli2": "^0.22.1",
     "tsup": "^8.3.5",
     "typescript": "^5.6.3",
     "vite": "^5.4.10",
     "vitest": "^2.1.4",
-    "ws": "^8.18.3",
+    "ws": "^8.23.1",
     "xstate": "5.30.0"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "pnpm": {
     "overrides": {

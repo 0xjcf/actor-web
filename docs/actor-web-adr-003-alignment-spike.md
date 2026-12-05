@@ -2,11 +2,11 @@
 
 ## Status
 
-Prompt/intake material. This is not the completed Actor-Web ADR-003 alignment
-decision.
+**Historical prompt, not an active task.** The instructions below record how
+the former FAS integration review was requested. For current project rules,
+see [repository guidance](../AGENTS.md).
 
-Current spike result:
-`docs/spikes/actor-web-adr-003-fas-integration-review.md`
+[Recorded spike result](./spikes/actor-web-adr-003-fas-integration-review.md).
 
 You are working in the `actor-web` repository. Run a read-first spike/review to determine how actor-web should align with the ADR-003 six-layer architecture and how it could integrate with FAS without importing FAS assumptions as facts.
 

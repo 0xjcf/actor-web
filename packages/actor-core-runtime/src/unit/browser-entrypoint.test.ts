@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { type ActorAddress, Address, parse } from '../browser.js';
+import { type ActorAddress, Address, parse } from '../index.js';
 
 const IMPORT_PATTERN = /(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]/g;
 
@@ -45,14 +45,14 @@ async function collectImportGraph(entrypoint: string): Promise<Map<string, strin
 }
 
 describe('browser entrypoint import graph', () => {
-  it('exposes the same branded address format without using the root entrypoint', () => {
+  it('exposes the branded address format from the universal root', () => {
     const address: ActorAddress = Address.from({ id: 'routing', node: 'worker' });
     expect(address).toBe('actor://worker/routing');
     expect(parse(address)).toEqual({ id: 'routing', kind: 'actor', node: 'worker' });
   });
 
-  it('does not reach node crypto shims', async () => {
-    const entrypoint = fileURLToPath(new URL('../browser.ts', import.meta.url));
+  it.each(['index', 'browser'])('%s does not reach node crypto shims', async (name) => {
+    const entrypoint = fileURLToPath(new URL(`../${name}.ts`, import.meta.url));
     const graph = await collectImportGraph(entrypoint);
 
     const cryptoEdges = Array.from(graph.entries()).flatMap(([file, imports]) =>

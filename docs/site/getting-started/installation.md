@@ -7,35 +7,59 @@ sidebar:
 
 # Installation
 
+## Choose your path
+
+| Who owns the work? | Start here |
+| --- | --- |
+| **The application topology** (default) declares the actors and where they run. | Start a topology [from npm](/getting-started/topology-and-runtime#from-npm) or [from the checkout](/getting-started/topology-and-runtime#start-actors-from-a-topology). |
+| **An existing host** starts a system and spawns actors as needed. | Start a system and keep the spawned ref: [npm quick start](/getting-started/your-first-actor#from-npm) or [checkout example](/getting-started/topology-and-runtime#start-actors-directly-with-system-spawn). |
+| **An agent host** runs one bounded assignment with explicit tool grants. | Optional, **checkout only**: [run a hosted agent](/guides/hosted-agent) with `createAgent` and `agent.run()`. |
+
+The first two paths use the same actor behaviors. A gateway client consumes
+a topology, `serveNode` deploys one node, and a custom runner changes an
+agent's execution backend. None is a separate application model.
+
+In a checkout, the default path needs just `defineBehavior` and `startRuntime`
+from the runtime, and `actor`, `defineTopology`, and `node` from `/topology`.
+See [primary application imports](/api/#primary-application-imports) before
+adding supervision, tools, or a model provider.
+
+## Install from npm
+
+Start with the published runtime. The npm examples in Getting Started are
+pinned to `0.3.0`.
+
 ```bash
-pnpm add @actor-web/runtime
+pnpm add @actor-web/runtime@0.3.0
 # optional: state-machine test helpers
-pnpm add -D @actor-web/testing
+pnpm add -D @actor-web/testing@0.3.0
 ```
 
-Actor-Web targets modern browsers and Node. Messages and events must be
-JSON-serializable, since they may cross a worker or network boundary.
+Follow [Your first actor — From npm](/getting-started/your-first-actor#from-npm)
+and [Topology & local runtime — From npm](/getting-started/topology-and-runtime#from-npm).
+The published runtime uses `.onMessage(handler)` and `defineActorWebTopology`.
+It does not have the checkout's `.on({ ... })` command table or `defineTopology`
+export.
 
-## Entry points
+## Build from a checkout
 
-Import from the narrowest entry point that fits — browser bundles should not pull
-in Node built-ins:
+To try the newer APIs and repository examples, run these commands from the
+Actor-Web repository root:
 
-| Import | Use for |
-| --- | --- |
-| `@actor-web/runtime` | Core: `defineBehavior`, messages, local runtime. |
-| `@actor-web/runtime/topology` | `defineTopology` and the DSL. |
-| `@actor-web/runtime/browser` | Browser-safe sources & clients. |
-| `@actor-web/runtime/node` | `serveNode`, HTTP ingress — server only. |
-| `@actor-web/testing` | XState machine analysis helpers. |
+```bash
+pnpm install
+pnpm build
+```
 
-See the [API entry-point map](/api/) for what each exports.
+Follow the sections labeled **From a checkout** in Getting Started. The
+Concepts, Guides, and API Reference show the checkout API unless noted
+otherwise. Use the [API entry-point map](/api/) to choose imports and check
+release availability.
 
-The short names in these docs are from this checkout. With the published
-`@actor-web/runtime@0.3.0`, the topology factory is `defineActorWebTopology`.
+## Runtime requirements
 
-## Next
-
-- [Your first actor](/getting-started/your-first-actor) — build a counter.
-- [Topology & local runtime](/getting-started/topology-and-runtime) — wire it up
-  and run it.
+The published runtime supports Node.js 18+ and modern browsers. The repository
+workspace requires Node.js 22+. In the checkout, import core factories from
+`@actor-web/runtime` on every platform. Use `/browser` for gateway clients or
+to start a browser/worker node, and keep `/node` out of browser bundles. Keep
+messages and events JSON-serializable across worker or network boundaries.

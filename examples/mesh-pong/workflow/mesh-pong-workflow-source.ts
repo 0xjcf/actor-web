@@ -1,12 +1,14 @@
-import type { ActorMessage, ActorRef } from '@actor-web/runtime';
-import { ask } from '@actor-web/runtime/browser';
+import type { ActorRef } from '@actor-web/runtime';
+import { ask } from '@actor-web/runtime';
 import type { ActorWebSource } from 'ignite-element/actor-web';
 import { igniteCore } from 'ignite-element/actor-web';
-import type {
-  PongControllerType,
-  PongMatchCommand,
-  PongMatchState,
-  PongSide,
+import {
+  isPongMatchMode,
+  type PongControllerType,
+  type PongMatchCommand,
+  type PongMatchMode,
+  type PongMatchState,
+  type PongSide,
 } from '../pong-contract';
 import type {
   PongRoomCommand,
@@ -34,7 +36,7 @@ type WorkflowCommandInput =
   | { readonly type: 'RELEASE_SEAT' }
   | { readonly type: 'SET_CONTROLLER'; readonly controller: PongControllerType }
   | { readonly type: 'SET_READY'; readonly ready: boolean }
-  | { readonly type: 'BEGIN_MATCH' }
+  | { readonly type: 'BEGIN_MATCH'; readonly mode?: PongMatchMode }
   | { readonly type: 'PROJECT_CONNECTION'; readonly state: MeshPongConnectionState }
   | { readonly type: 'REFRESH' };
 
@@ -96,7 +98,9 @@ function canSendWorkflowCommand(context: MeshPongWorkflowState, event: unknown):
     case 'SET_READY':
       return openMember && (!('ready' in event) || event.ready === false || member.side !== null);
     case 'BEGIN_MATCH':
-      return projectMeshPongWorkflow(context).canStart;
+      return 'mode' in event && event.mode !== undefined
+        ? isPongMatchMode(event.mode) && projectMeshPongWorkflow(context, event.mode).canStart
+        : projectMeshPongWorkflow(context).canStart;
     default:
       return false;
   }
@@ -155,7 +159,12 @@ function roomCommand(
     case 'SET_READY':
       return { type: 'SET_READY', requestSessionId, expectedRevision, ready: input.ready };
     case 'BEGIN_MATCH':
-      return { type: 'BEGIN_MATCH', requestSessionId, expectedRevision };
+      return {
+        type: 'BEGIN_MATCH',
+        requestSessionId,
+        expectedRevision,
+        ...(input.mode === undefined ? {} : { mode: input.mode }),
+      };
   }
 }
 
@@ -187,7 +196,7 @@ export function createMeshPongWorkflowSource(
   };
   const refresh = async (): Promise<MeshPongWorkflowState> => {
     const [roomResult, match] = await Promise.all([
-      options.actors.room.ask<PongRoomResult>({ type: 'GET_ROOM' }),
+      options.actors.room.ask({ type: 'GET_ROOM' }),
       ask(options.actors.matchCoordinator, { type: 'GET_MATCH' }),
     ]);
     if (roomResult.ok) applyRoom(roomResult.room);
@@ -196,9 +205,7 @@ export function createMeshPongWorkflowSource(
     return context;
   };
 
-  const roomRef = options.actors.room as ActorRef<PongRoomState, PongRoomCommand> & {
-    subscribeEvent?: (listener: (event: ActorMessage) => void) => () => void;
-  };
+  const roomRef = options.actors.room;
   if (roomRef.subscribeSnapshot) {
     stops.push(
       roomRef.subscribeSnapshot((snapshot) => {
@@ -254,10 +261,10 @@ export function createMeshPongWorkflowSource(
       }
       if (message.type === 'REFRESH') return refresh();
 
-      const currentRoom = await options.actors.room.ask<PongRoomResult>({ type: 'GET_ROOM' });
+      const currentRoom = await options.actors.room.ask({ type: 'GET_ROOM' });
       if (!currentRoom.ok) return currentRoom;
-      const result = await options.actors.room.ask<PongRoomResult>(
-        roomCommand(message, options.sessionId, currentRoom.room.revision) as never
+      const result = await options.actors.room.ask(
+        roomCommand(message, options.sessionId, currentRoom.room.revision)
       );
       if (result.ok) applyRoom(result.room);
       context = reduceMeshPongWorkflow(context, {
@@ -281,29 +288,22 @@ export function createMeshPongWorkflowSource(
 export function createMeshPongWorkflowRuntime(source: MeshPongWorkflowSource) {
   return igniteCore({
     source,
-    cleanup: false,
-    view: ({ context }): MeshPongWorkflowProjection => projectMeshPongWorkflow(context),
-    commands: ({ actor, command }) => ({
-      createRoom: command((input: { readonly code: string }) =>
-        actor.send({ type: 'CREATE_ROOM', ...input })
-      ),
-      joinRoom: command(() => actor.send({ type: 'JOIN_ROOM' })),
-      claimSeat: command(
-        (input: { readonly side: PongSide; readonly controller?: PongControllerType }) =>
-          actor.send({ type: 'CLAIM_SEAT', ...input })
-      ),
-      releaseSeat: command(() => actor.send({ type: 'RELEASE_SEAT' })),
-      setController: command((input: { readonly controller: PongControllerType }) =>
-        actor.send({ type: 'SET_CONTROLLER', ...input })
-      ),
-      setReady: command((input: { readonly ready: boolean }) =>
-        actor.send({ type: 'SET_READY', ...input })
-      ),
-      beginMatch: command(() => actor.send({ type: 'BEGIN_MATCH' })),
-      projectConnection: command((input: { readonly state: MeshPongConnectionState }) =>
-        actor.send({ type: 'PROJECT_CONNECTION', ...input })
-      ),
-      refresh: command(() => actor.send({ type: 'REFRESH' })),
+    states: ({ context }): MeshPongWorkflowProjection => projectMeshPongWorkflow(context),
+    commands: ({ source: actor }) => ({
+      createRoom: (input: { readonly code: string }) =>
+        actor.send({ type: 'CREATE_ROOM', ...input }),
+      joinRoom: () => actor.send({ type: 'JOIN_ROOM' }),
+      claimSeat: (input: { readonly side: PongSide; readonly controller?: PongControllerType }) =>
+        actor.send({ type: 'CLAIM_SEAT', ...input }),
+      releaseSeat: () => actor.send({ type: 'RELEASE_SEAT' }),
+      setController: (input: { readonly controller: PongControllerType }) =>
+        actor.send({ type: 'SET_CONTROLLER', ...input }),
+      setReady: (input: { readonly ready: boolean }) => actor.send({ type: 'SET_READY', ...input }),
+      beginMatch: (mode?: PongMatchMode) =>
+        actor.send({ type: 'BEGIN_MATCH', ...(mode === undefined ? {} : { mode }) }),
+      projectConnection: (input: { readonly state: MeshPongConnectionState }) =>
+        actor.send({ type: 'PROJECT_CONNECTION', ...input }),
+      refresh: () => actor.send({ type: 'REFRESH' }),
     }),
   });
 }

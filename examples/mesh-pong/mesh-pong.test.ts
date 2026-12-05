@@ -1,15 +1,22 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  type ActorAgentLlmProvider,
-  type ActorAgentLlmRequest,
-  type ActorAgentLlmResult,
-  createActorAgentTools,
+import type {
+  ActorAgentLlmProvider,
+  ActorAgentLlmRequest,
+  ActorAgentLlmResult,
 } from '@actor-web/agent';
-import { type ActorMessage, type ActorRef, ask, createActorSource } from '@actor-web/runtime';
-import type { ActorToolExecutionContext, BroadcastChannelLike } from '@actor-web/runtime/browser';
-import { createActorToolbox } from '@actor-web/runtime/browser';
+import { createLlmToolRegistry } from '@actor-web/agent/loop';
+import type { ActorToolExecutionContext } from '@actor-web/runtime';
+import {
+  type ActorMessage,
+  type ActorRef,
+  ask,
+  createActorToolbox,
+  type TypedActorAddress,
+} from '@actor-web/runtime';
+import { createActorSource } from '@actor-web/runtime/source';
+import type { BroadcastChannelLike } from '@actor-web/runtime/transport';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   createBrowserMlxLlmProvider,
@@ -237,21 +244,6 @@ interface MeshPongControllerRefs {
   readonly right: ActorRef<PongControllerActorState, ControllerCommand>;
 }
 
-interface MeshPongLookupNode {
-  readonly system: {
-    lookup(address: string): Promise<unknown>;
-    flush(): Promise<void>;
-  };
-  requireActor(key: string): unknown;
-  readonly actors: {
-    readonly playerSession: {
-      instance(
-        params: PongPlayerSessionParams
-      ): Promise<ActorRef<PongPlayerSessionState, PlayerSessionCommand>>;
-    };
-  };
-}
-
 afterEach(async () => {
   await Promise.allSettled(startedRuntimes.splice(0).map((runtime) => runtime.stop()));
 });
@@ -271,38 +263,28 @@ async function flush(runtime: StartedMeshPongRuntime): Promise<void> {
     return;
   }
 
-  const localRuntime = runtime as StartedMeshPongRuntime & {
-    readonly nodes: Record<string, { readonly system: { flush(): Promise<void> } } | undefined>;
-  };
-  await Promise.all(
-    Object.values(localRuntime.nodes).map((nodeRuntime) => nodeRuntime?.system.flush())
-  );
+  await Promise.all(Object.values(runtime.nodes).map((nodeRuntime) => nodeRuntime?.system.flush()));
 }
 
-function serverNode(runtime: StartedMeshPongRuntime): MeshPongLookupNode {
-  if ('server' in runtime) {
-    return runtime.server as unknown as MeshPongLookupNode;
-  }
-  const clusterRuntime = runtime as StartedMeshPongRuntime & { readonly lookupNode?: unknown };
-  if (clusterRuntime.lookupNode) {
-    return clusterRuntime.lookupNode as MeshPongLookupNode;
+function serverNode(runtime: StartedMeshPongRuntime) {
+  if ('lookupNode' in runtime) {
+    return runtime.server ?? runtime.lookupNode;
   }
 
-  const localRuntime = runtime as { readonly nodes: Record<string, unknown> };
-  const server = localRuntime.nodes.server as unknown;
+  const server = runtime.nodes.server;
   if (!server) {
     throw new Error('Mesh Pong local runtime did not start the server node.');
   }
-  return server as MeshPongLookupNode;
+  return server;
 }
 
-async function waitForActor<TContext, TMessage extends ActorMessage>(
+async function waitForActor<TContext, TMessage extends ActorMessage, TReplies extends object>(
   runtime: StartedMeshPongRuntime,
-  address: string
-): Promise<ActorRef<TContext, TMessage>> {
+  address: TypedActorAddress<TContext, TMessage, TReplies>
+) {
   const server = serverNode(runtime);
   for (let attempt = 0; attempt < 80; attempt += 1) {
-    const actorRef = (await server.system.lookup(address)) as ActorRef<TContext, TMessage> | null;
+    const actorRef = await server.system.lookup(address);
     if (actorRef) {
       return actorRef;
     }
@@ -316,44 +298,12 @@ async function waitForActor<TContext, TMessage extends ActorMessage>(
 async function createPlayerSession(
   runtime: StartedMeshPongRuntime,
   params: PongPlayerSessionParams
-): Promise<ActorRef<PongPlayerSessionState, PlayerSessionCommand>> {
-  const clientRuntime = runtime as StartedMeshPongRuntime & {
-    readonly client?: {
-      readonly actors: {
-        readonly playerSession: {
-          instance(
-            params: PongPlayerSessionParams
-          ): Promise<ActorRef<PongPlayerSessionState, PlayerSessionCommand>>;
-        };
-      };
-    };
-  };
-  if (clientRuntime.client) {
-    return clientRuntime.client.actors.playerSession.instance(params);
+) {
+  const client = 'client' in runtime ? runtime.client : runtime.nodes.client;
+  if (!client) {
+    throw new Error('Mesh Pong runtime did not start a client node.');
   }
-  const localRuntime = runtime as StartedMeshPongRuntime & {
-    readonly nodes?: Record<
-      string,
-      {
-        readonly actors: {
-          readonly playerSession: {
-            instance(
-              params: PongPlayerSessionParams
-            ): Promise<ActorRef<PongPlayerSessionState, PlayerSessionCommand>>;
-          };
-        };
-      }
-    >;
-  };
-  if (localRuntime.nodes) {
-    const client = localRuntime.nodes.client ?? localRuntime.nodes.server;
-    if (!client) {
-      throw new Error('Mesh Pong runtime did not start a client or server node.');
-    }
-    return client.actors.playerSession.instance(params);
-  }
-  const server = serverNode(runtime);
-  return server.actors.playerSession.instance(params);
+  return client.actors.playerSession.instance(params);
 }
 
 function isLobbyMatchMode(value: unknown): value is {
@@ -453,10 +403,7 @@ function createLobbyRef(): ActorRef<PongLobbyState, PongLobbyCommand> {
 async function resolveSessionRefs(runtime: StartedMeshPongRuntime): Promise<MeshPongSessionRefs> {
   const server = serverNode(runtime);
   return {
-    matchCoordinator: server.requireActor('matchCoordinator') as ActorRef<
-      PongMatchState,
-      PongMatchCommand
-    >,
+    matchCoordinator: server.actors.matchCoordinator.require(),
     lobby: createLobbyRef(),
     sessionA: await createPlayerSession(runtime, { sessionId: 'tab-a' }),
     sessionB: await createPlayerSession(runtime, { sessionId: 'tab-b' }),
@@ -473,7 +420,7 @@ async function syncCoordinatorSession(
   matchCoordinator: ActorRef<PongMatchState, PongMatchCommand>,
   session: ActorRef<PongPlayerSessionState, PlayerSessionCommand>
 ): Promise<void> {
-  const state = await session.ask<PongPlayerSessionState>({ type: 'GET_SESSION' });
+  const state = await session.ask({ type: 'GET_SESSION' });
   const result = await ask(matchCoordinator, {
     type: 'SYNC_SESSION',
     requestSessionId: state.sessionId,
@@ -488,14 +435,8 @@ async function resolveControllerRefs(
   runtime: StartedMeshPongRuntime
 ): Promise<MeshPongControllerRefs> {
   return {
-    left: await waitForActor<PongControllerActorState, ControllerCommand>(
-      runtime,
-      pong.actors.controllerLeft.address
-    ),
-    right: await waitForActor<PongControllerActorState, ControllerCommand>(
-      runtime,
-      pong.actors.controllerRight.address
-    ),
+    left: await waitForActor(runtime, pong.actors.controllerLeft.address),
+    right: await waitForActor(runtime, pong.actors.controllerRight.address),
   };
 }
 
@@ -508,10 +449,7 @@ async function currentSnapshot(runtime: StartedMeshPongRuntime): Promise<PongSna
 async function resolveDistributedMatchCoordinator(
   runtime: StartedMeshPongRuntime
 ): Promise<ActorRef<PongMatchState, PongMatchCommand>> {
-  return waitForActor<PongMatchState, PongMatchCommand>(
-    runtime,
-    pong.actors.matchCoordinator.address
-  );
+  return waitForActor(runtime, pong.actors.matchCoordinator.address);
 }
 
 async function syncSyntheticMlxSession(
@@ -555,7 +493,7 @@ async function syncSessionToLobby(
   lobby: ActorRef<PongLobbyState, PongLobbyCommand>,
   session: ActorRef<PongPlayerSessionState, PlayerSessionCommand>
 ): Promise<void> {
-  const state = await session.ask<PongPlayerSessionState>({ type: 'GET_SESSION' });
+  const state = await session.ask({ type: 'GET_SESSION' });
   await lobby.send({ type: 'SYNC_SESSION', session: state });
 }
 
@@ -570,7 +508,7 @@ async function prepareRunningMatch(
   await syncCoordinatorSession(matchCoordinator, sessionA);
   await syncCoordinatorSession(matchCoordinator, sessionB);
   await flush(runtime);
-  await matchCoordinator.ask<PongMatchCommandResult>({
+  await matchCoordinator.ask({
     type: 'START_MATCH',
     requestSessionId: 'tab-a',
     expectedGeneration: 0,
@@ -587,7 +525,7 @@ async function driveUntilNextScore(
 ): Promise<PongScoreState> {
   for (let tick = 0; tick < 40; tick += 1) {
     const currentMatch = await currentMatchState(matchCoordinator);
-    const result = await matchCoordinator.ask<PongMatchCommandResult>({
+    const result = await matchCoordinator.ask({
       type: 'TICK_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: currentMatch.generation,
@@ -609,7 +547,7 @@ async function runScoreSequence(runtime: StartedMeshPongRuntime): Promise<string
 
   for (let tick = 0; tick < 28; tick += 1) {
     const currentMatch = await currentMatchState(matchCoordinator);
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'TICK_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: currentMatch.generation,
@@ -933,12 +871,10 @@ describe('Mesh Pong transport parity', () => {
   it('infers query and mutation replies from the topology’s match coordinator', async () => {
     const runtime = await startMeshPongLocal();
     startedRuntimes.push(runtime);
-    const server = runtime.nodes.server;
-    if (!server) throw new Error('Expected the local server node.');
-    const coordinator = server.requireActor('matchCoordinator');
-    const match = await ask(coordinator, { type: 'GET_MATCH' });
+    const { matchCoordinator, room } = runtime.actors;
+    const match = await matchCoordinator.ask({ type: 'GET_MATCH' });
     expectTypeOf(match).toEqualTypeOf<PongMatchState>();
-    const result = await ask(coordinator, {
+    const result = await matchCoordinator.ask({
       type: 'TICK_MATCH',
       requestSessionId: 'reader',
       expectedGeneration: match.generation,
@@ -948,11 +884,12 @@ describe('Mesh Pong transport parity', () => {
 
     // Type-only checks: do not dispatch these malformed requests.
     // @ts-expect-error Player-session commands do not belong to the match coordinator.
-    expectTypeOf(() => ask(coordinator, { type: 'GET_SESSION' }));
+    expectTypeOf(() => matchCoordinator.ask({ type: 'GET_SESSION' }));
     // @ts-expect-error A tick requires the caller's session and expected generation.
-    expectTypeOf(() => ask(coordinator, { type: 'TICK_MATCH' }));
-    // @ts-expect-error Unannotated actors do not promise any typed replies.
-    expectTypeOf(() => ask(server.requireActor('room'), { type: 'GET_ROOM' }));
+    expectTypeOf(() => matchCoordinator.ask({ type: 'TICK_MATCH' }));
+    expectTypeOf(() => room.ask({ type: 'GET_ROOM' })).returns.toEqualTypeOf<
+      Promise<PongRoomResult>
+    >();
     expectTypeOf(match).not.toEqualTypeOf<PongMatchCommandResult>();
   });
 
@@ -1481,7 +1418,7 @@ describe('Mesh Pong transport parity', () => {
     await sessionA.send({ type: 'SET_READY', ready: true });
     await flush(runtime);
 
-    await expect(sessionA.ask<PongPlayerSessionState>({ type: 'GET_SESSION' })).resolves.toEqual({
+    await expect(sessionA.ask({ type: 'GET_SESSION' })).resolves.toEqual({
       sessionId: 'tab-a',
       controller: 'human',
       side: 'left',
@@ -1498,7 +1435,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(runtime);
 
     await expect(
-      lobby.ask<PongMatchStartResult>({
+      lobby.ask({
         type: 'START_MATCH',
         mode: {
           playerCount: 2,
@@ -1517,7 +1454,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(runtime);
 
     await expect(
-      lobby.ask<PongMatchStartResult>({
+      lobby.ask({
         type: 'START_MATCH',
         mode: {
           playerCount: 2,
@@ -1532,7 +1469,7 @@ describe('Mesh Pong transport parity', () => {
 
     await sessionB.send({ type: 'CLAIM_SIDE', side: 'right' });
     await sessionB.send({ type: 'SET_READY', ready: true });
-    const input = await sessionB.ask<PongControllerInputResult>({
+    const input = await sessionB.ask({
       type: 'MOVE_CONTROLLER',
       direction: 'up',
     });
@@ -1547,7 +1484,7 @@ describe('Mesh Pong transport parity', () => {
       amount: PONG_FIELD.paddleStep,
     });
     await expect(
-      lobby.ask<PongMatchStartResult>({
+      lobby.ask({
         type: 'START_MATCH',
         mode: {
           playerCount: 2,
@@ -1581,7 +1518,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(runtime);
 
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'START_MATCH',
         requestSessionId: 'tab-a',
         expectedGeneration: 0,
@@ -1597,7 +1534,7 @@ describe('Mesh Pong transport parity', () => {
     });
 
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'RESTART_MATCH',
         requestSessionId: 'tab-b',
         expectedGeneration: 0,
@@ -1630,7 +1567,7 @@ describe('Mesh Pong transport parity', () => {
     await syncCoordinatorSession(matchCoordinator, spectator);
     await flush(runtime);
 
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'START_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: 0,
@@ -1639,7 +1576,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(runtime);
 
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'RESTART_MATCH',
         requestSessionId: 'spectator-tab',
         expectedGeneration: 1,
@@ -1650,7 +1587,7 @@ describe('Mesh Pong transport parity', () => {
       requestSessionId: 'spectator-tab',
     });
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'TICK_MATCH',
         requestSessionId: 'spectator-tab',
         expectedGeneration: 1,
@@ -1683,9 +1620,7 @@ describe('Mesh Pong transport parity', () => {
         mode: 'invalid-mode',
       },
     ] as const) {
-      await expect(
-        matchCoordinator.ask<PongMatchCommandResult>(command as unknown as PongMatchCommand)
-      ).resolves.toEqual({
+      await expect(matchCoordinator.ask(command as unknown as PongMatchCommand)).resolves.toEqual({
         ok: false,
         reason: 'invalid-command',
         missing: [],
@@ -1705,7 +1640,7 @@ describe('Mesh Pong transport parity', () => {
     await sessionB.send({ type: 'SET_READY', ready: true });
     await syncCoordinatorSession(matchCoordinator, sessionA);
     await syncCoordinatorSession(matchCoordinator, sessionB);
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'START_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: 0,
@@ -1713,7 +1648,7 @@ describe('Mesh Pong transport parity', () => {
     });
 
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'REMOVE_SESSION',
         requestSessionId: 'spectator-tab',
         sessionId: 'tab-a',
@@ -1743,7 +1678,7 @@ describe('Mesh Pong transport parity', () => {
     await sessionB.send({ type: 'SET_READY', ready: true });
     await syncCoordinatorSession(matchCoordinator, sessionA);
     await syncCoordinatorSession(matchCoordinator, sessionB);
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'START_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: 0,
@@ -1751,7 +1686,7 @@ describe('Mesh Pong transport parity', () => {
     });
 
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'SYNC_SESSION',
         requestSessionId: 'spectator-tab',
         session: {
@@ -1769,7 +1704,7 @@ describe('Mesh Pong transport parity', () => {
       phase: 'running',
     });
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'SYNC_SESSION',
         requestSessionId: 'spectator-tab',
         session: {
@@ -1786,7 +1721,7 @@ describe('Mesh Pong transport parity', () => {
       sessionId: 'tab-b',
     });
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'SYNC_SESSION',
         requestSessionId: 'tab-b',
         session: {
@@ -1804,7 +1739,7 @@ describe('Mesh Pong transport parity', () => {
       phase: 'running',
     });
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'SYNC_SESSION',
         requestSessionId: 'spectator-tab',
         session: createInitialPlayerSession('spectator-tab'),
@@ -1819,7 +1754,7 @@ describe('Mesh Pong transport parity', () => {
       },
     });
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'SYNC_SESSION',
         requestSessionId: 'tab-b',
         session: {
@@ -1916,7 +1851,7 @@ describe('Mesh Pong transport parity', () => {
     await syncCoordinatorSession(matchCoordinator, sessionB);
     await flush(runtime);
 
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'START_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: 0,
@@ -1925,7 +1860,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(runtime);
 
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'TICK_MATCH',
         requestSessionId: 'tab-b',
         expectedGeneration: 1,
@@ -1939,7 +1874,7 @@ describe('Mesh Pong transport parity', () => {
     await expect(currentMatchState(matchCoordinator)).resolves.toMatchObject({ tick: 0 });
 
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'TICK_MATCH',
         requestSessionId: 'tab-a',
         expectedGeneration: 1,
@@ -1966,13 +1901,13 @@ describe('Mesh Pong transport parity', () => {
     await syncCoordinatorSession(matchCoordinator, sessionB);
     await flush(runtime);
 
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'START_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: 0,
       mode: TWO_HUMAN_PONG_MATCH_MODE,
     });
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'RESTART_MATCH',
       requestSessionId: 'tab-b',
       expectedGeneration: 1,
@@ -1986,7 +1921,7 @@ describe('Mesh Pong transport parity', () => {
       },
     });
 
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'RESTART_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: 2,
@@ -2022,17 +1957,14 @@ describe('Mesh Pong transport parity', () => {
   it('runs room authorization and revision invariants through the topology-owned actor', async () => {
     const runtime = await startMeshPongLocal();
     startedRuntimes.push(runtime);
-    const room = serverNode(runtime).requireActor('room') as ActorRef<
-      PongRoomState,
-      PongRoomCommand
-    >;
+    const room = runtime.actors.room;
 
-    await expect(room.ask<PongRoomResult>({ type: 'GET_ROOM' })).resolves.toMatchObject({
+    await expect(room.ask({ type: 'GET_ROOM' })).resolves.toMatchObject({
       ok: true,
       room: { phase: 'empty', revision: 0 },
     });
     await expect(
-      room.ask<PongRoomResult>({
+      room.ask({
         type: 'CREATE_ROOM',
         requestSessionId: 'tab-a',
         expectedRevision: 0,
@@ -2040,7 +1972,7 @@ describe('Mesh Pong transport parity', () => {
       })
     ).resolves.toMatchObject({ ok: true, room: { revision: 1, hostSessionId: 'tab-a' } });
     await expect(
-      room.ask<PongRoomResult>({
+      room.ask({
         type: 'JOIN_ROOM',
         requestSessionId: 'tab-b',
         expectedRevision: 0,
@@ -2256,7 +2188,7 @@ describe('Mesh Pong transport parity', () => {
     await syncCoordinatorSession(matchCoordinator, sessionB);
     await flush(runtime);
 
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'START_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: 0,
@@ -2264,7 +2196,7 @@ describe('Mesh Pong transport parity', () => {
     });
 
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'PAUSE_MATCH',
         requestSessionId: 'tab-b',
         expectedGeneration: 1,
@@ -2320,17 +2252,17 @@ describe('Mesh Pong transport parity', () => {
     await syncSessionToLobby(lobby, sessionA);
     await syncSessionToLobby(lobby, sessionB);
     await flush(runtime);
-    await lobby.ask<PongMatchStartResult>({
+    await lobby.ask({
       type: 'START_MATCH',
       mode: {
         playerCount: 2,
         controllers: { left: 'human', right: 'human' },
       },
     });
-    const lobbyBeforeReject = await lobby.ask<PongLobbyState>({ type: 'GET_LOBBY' });
+    const lobbyBeforeReject = await lobby.ask({ type: 'GET_LOBBY' });
 
     await expect(
-      lobby.ask<PongMatchStartResult>({
+      lobby.ask({
         type: 'START_MATCH',
         mode: 'bad-mode',
       } as unknown as PongLobbyCommand)
@@ -2339,9 +2271,7 @@ describe('Mesh Pong transport parity', () => {
       reason: 'invalid-command',
       missing: [],
     });
-    await expect(lobby.ask<PongLobbyState>({ type: 'GET_LOBBY' })).resolves.toEqual(
-      lobbyBeforeReject
-    );
+    await expect(lobby.ask({ type: 'GET_LOBBY' })).resolves.toEqual(lobbyBeforeReject);
   });
 
   it('starts a reflex controller side from a clean lobby without launching planner work', () => {
@@ -2392,7 +2322,7 @@ describe('Mesh Pong transport parity', () => {
     const { lobby, sessionA } = await resolveSessionRefs(runtime);
 
     await expect(
-      sessionA.ask<PongControllerInputResult>({
+      sessionA.ask({
         type: 'MOVE_CONTROLLER',
         direction: 'sideways',
       } as unknown as PlayerSessionCommand)
@@ -2402,9 +2332,9 @@ describe('Mesh Pong transport parity', () => {
       reason: 'invalid-command',
     });
 
-    const initialSession = await sessionA.ask<PongPlayerSessionState>({ type: 'GET_SESSION' });
+    const initialSession = await sessionA.ask({ type: 'GET_SESSION' });
     await expect(
-      sessionA.ask<PongControllerInputResult>({
+      sessionA.ask({
         type: 'CLAIM_SIDE',
         side: 'middle',
         controller: 'bot',
@@ -2414,15 +2344,13 @@ describe('Mesh Pong transport parity', () => {
       sessionId: 'tab-a',
       reason: 'invalid-command',
     });
-    await expect(sessionA.ask<PongPlayerSessionState>({ type: 'GET_SESSION' })).resolves.toEqual(
-      initialSession
-    );
+    await expect(sessionA.ask({ type: 'GET_SESSION' })).resolves.toEqual(initialSession);
 
     await sessionA.send({ type: 'CLAIM_SIDE', side: 'left' });
     await flush(runtime);
 
     await expect(
-      sessionA.ask<PongControllerInputResult>({
+      sessionA.ask({
         type: 'UNKNOWN_COMMAND',
       } as unknown as PlayerSessionCommand)
     ).resolves.toEqual({
@@ -2432,7 +2360,7 @@ describe('Mesh Pong transport parity', () => {
     });
 
     await expect(
-      lobby.ask<PongMatchStartResult>({
+      lobby.ask({
         type: 'START_MATCH',
       } as unknown as PongLobbyCommand)
     ).resolves.toEqual({
@@ -2441,9 +2369,9 @@ describe('Mesh Pong transport parity', () => {
       missing: [],
     });
 
-    const lobbyBeforeUnknown = await lobby.ask<PongLobbyState>({ type: 'GET_LOBBY' });
+    const lobbyBeforeUnknown = await lobby.ask({ type: 'GET_LOBBY' });
     await expect(
-      lobby.ask<PongMatchStartResult>({
+      lobby.ask({
         type: 'UNKNOWN_COMMAND',
       } as unknown as PongLobbyCommand)
     ).resolves.toEqual({
@@ -2451,9 +2379,7 @@ describe('Mesh Pong transport parity', () => {
       reason: 'invalid-command',
       missing: [],
     });
-    await expect(lobby.ask<PongLobbyState>({ type: 'GET_LOBBY' })).resolves.toEqual(
-      lobbyBeforeUnknown
-    );
+    await expect(lobby.ask({ type: 'GET_LOBBY' })).resolves.toEqual(lobbyBeforeUnknown);
   });
 
   it('rejects malformed match-coordinator commands without ticking or mutating state', async () => {
@@ -2463,7 +2389,7 @@ describe('Mesh Pong transport parity', () => {
     const initialMatch = await currentMatchState(matchCoordinator);
 
     await expect(
-      matchCoordinator.ask<PongMatchCommandResult>({
+      matchCoordinator.ask({
         type: 'UNKNOWN_COMMAND',
         requestSessionId: 'tab-a',
         expectedGeneration: initialMatch.generation,
@@ -2551,7 +2477,7 @@ describe('Mesh Pong transport parity', () => {
 
   it('starts one-player human plus MLX controller mode and emits bounded controller intents', async () => {
     const runtime = await startMeshPongLocal({
-      tools: createActorAgentTools({
+      tools: createLlmToolRegistry({
         llm: createFakeMlxProvider(
           () =>
             `{"targetY":${PONG_FIELD.height - PONG_FIELD.paddleHeight},"biasY":0,"maxStep":999,"label":"planner-target"}`
@@ -2569,7 +2495,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(runtime);
 
     await expect(
-      lobby.ask<PongMatchStartResult>({
+      lobby.ask({
         type: 'START_MATCH',
         mode: {
           playerCount: 1,
@@ -2588,7 +2514,7 @@ describe('Mesh Pong transport parity', () => {
       ],
     });
 
-    const result = await controllers.right.ask<PongControllerResult>({
+    const result = await controllers.right.ask({
       type: 'RUN_CONTROLLER',
       snapshot: await currentSnapshot(runtime),
     });
@@ -2617,7 +2543,7 @@ describe('Mesh Pong transport parity', () => {
       '{"targetY":"NaN","biasY":0,"maxStep":10}',
     ]) {
       const runtime = await startMeshPongLocal({
-        tools: createActorAgentTools({
+        tools: createLlmToolRegistry({
           llm: createFakeMlxProvider(() => content),
         }),
       });
@@ -2625,7 +2551,7 @@ describe('Mesh Pong transport parity', () => {
       const controllers = await resolveControllerRefs(runtime);
 
       await expect(
-        controllers.right.ask<PongControllerResult>({
+        controllers.right.ask({
           type: 'RUN_CONTROLLER',
           snapshot: await currentSnapshot(runtime),
         })
@@ -2867,7 +2793,7 @@ describe('Mesh Pong transport parity', () => {
   it('enforces controller timeout through actor tool execution', async () => {
     let observedSignal: AbortSignal | undefined;
     const runtime = await startMeshPongLocal({
-      tools: createActorAgentTools({
+      tools: createLlmToolRegistry({
         llm: (_request, context) => {
           observedSignal = context.signal;
           return new Promise<ActorAgentLlmResult>((_resolve, reject) => {
@@ -2881,7 +2807,7 @@ describe('Mesh Pong transport parity', () => {
     const snapshot = await currentSnapshot(runtime);
     vi.useFakeTimers();
     try {
-      const result = controllers.right.ask<PongControllerResult>({
+      const result = controllers.right.ask({
         type: 'RUN_CONTROLLER',
         snapshot,
       });
@@ -2928,7 +2854,7 @@ describe('Mesh Pong transport parity', () => {
         const registrations: number[] = [];
         const started = Date.now();
         const tools = createActorToolbox(
-          createActorAgentTools({
+          createLlmToolRegistry({
             llm: (_request, context) => {
               toolSignal = context.signal;
               context.signal.addEventListener('abort', () => aborts++);
@@ -3008,7 +2934,7 @@ describe('Mesh Pong transport parity', () => {
       const pending = createDeferred<ActorAgentLlmResult>();
       let signal: AbortSignal | undefined;
       const tools = createActorToolbox(
-        createActorAgentTools({
+        createLlmToolRegistry({
           llm: (_request, context) => {
             signal = context.signal;
             return pending.promise;
@@ -3044,7 +2970,7 @@ describe('Mesh Pong transport parity', () => {
 
   it('starts LLM-vs-LLM mode through controller actors with a deterministic fake provider', async () => {
     const runtime = await startMeshPongLocal({
-      tools: createActorAgentTools({
+      tools: createLlmToolRegistry({
         llm: createFakeMlxProvider((request) =>
           JSON.parse(request.messages.at(-1)?.content ?? '{}').side === 'left'
             ? '{"targetY":0,"biasY":0,"maxStep":12,"label":"planner-target"}'
@@ -3061,7 +2987,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(runtime);
 
     await expect(
-      lobby.ask<PongMatchStartResult>({
+      lobby.ask({
         type: 'START_MATCH',
         mode: {
           playerCount: 2,
@@ -3081,9 +3007,7 @@ describe('Mesh Pong transport parity', () => {
     });
 
     const snapshot = await currentSnapshot(runtime);
-    await expect(
-      controllers.left.ask<PongControllerResult>({ type: 'RUN_CONTROLLER', snapshot })
-    ).resolves.toEqual({
+    await expect(controllers.left.ask({ type: 'RUN_CONTROLLER', snapshot })).resolves.toEqual({
       ok: true,
       side: 'left',
       provider: 'llm',
@@ -3094,9 +3018,7 @@ describe('Mesh Pong transport parity', () => {
         label: 'planner-target',
       }),
     });
-    await expect(
-      controllers.right.ask<PongControllerResult>({ type: 'RUN_CONTROLLER', snapshot })
-    ).resolves.toEqual({
+    await expect(controllers.right.ask({ type: 'RUN_CONTROLLER', snapshot })).resolves.toEqual({
       ok: true,
       side: 'right',
       provider: 'llm',
@@ -4062,7 +3984,7 @@ describe('Mesh Pong transport parity', () => {
     const controllers = await resolveControllerRefs(runtime);
 
     await expect(
-      controllers.left.ask<PongControllerResult>({
+      controllers.left.ask({
         type: 'RUN_CONTROLLER',
         snapshot: await currentSnapshot(runtime),
       })
@@ -4266,10 +4188,7 @@ describe('Mesh Pong transport parity', () => {
     startedRuntimes.push(runtime);
 
     const server = serverNode(runtime);
-    const matchCoordinator = server.requireActor('matchCoordinator') as ActorRef<
-      PongMatchState,
-      PongMatchCommand
-    >;
+    const matchCoordinator = server.actors.matchCoordinator.require();
     const session = await createPlayerSession(runtime, { sessionId: 'tab-a' });
     const reconnect = await createPlayerSession(runtime, { sessionId: 'tab-a' });
     const opponent = await createPlayerSession(runtime, { sessionId: 'tab-b' });
@@ -4282,13 +4201,13 @@ describe('Mesh Pong transport parity', () => {
     await syncCoordinatorSession(matchCoordinator, opponent);
     await flush(runtime);
 
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'START_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: 0,
       mode: TWO_HUMAN_PONG_MATCH_MODE,
     });
-    await matchCoordinator.ask<PongMatchCommandResult>({
+    await matchCoordinator.ask({
       type: 'TICK_MATCH',
       requestSessionId: 'tab-a',
       expectedGeneration: 1,
@@ -4346,7 +4265,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(guest);
 
     await expect(
-      hostCoordinator.ask<PongMatchCommandResult>({
+      hostCoordinator.ask({
         type: 'START_MATCH',
         requestSessionId: 'host-tab',
         expectedGeneration: 0,
@@ -4403,7 +4322,7 @@ describe('Mesh Pong transport parity', () => {
     });
 
     const beforeInput = await currentMatchState(hostCoordinator);
-    const input = await replacementSession.ask<PongControllerInputResult>({
+    const input = await replacementSession.ask({
       type: 'MOVE_CONTROLLER',
       direction: 'down',
     });
@@ -4412,7 +4331,7 @@ describe('Mesh Pong transport parity', () => {
       throw new Error(`Expected restored guest input, received ${input.reason}.`);
     }
     await expect(
-      replacementCoordinator.ask<PongMatchCommandResult>({
+      replacementCoordinator.ask({
         type: 'APPLY_CONTROLLER_INPUT',
         requestSessionId: 'guest-tab',
         expectedGeneration: beforeInput.generation,
@@ -4431,7 +4350,7 @@ describe('Mesh Pong transport parity', () => {
     );
     expect(replacementAfterInput.snapshot).toEqual(hostAfterInput.snapshot);
     await expect(
-      replacementCoordinator.ask<PongMatchCommandResult>({
+      replacementCoordinator.ask({
         type: 'TICK_MATCH',
         requestSessionId: 'guest-tab',
         expectedGeneration: hostAfterInput.generation,
@@ -4503,18 +4422,18 @@ describe('Mesh Pong transport parity', () => {
       await syncCoordinatorSession(matchCoordinator, sessionB);
       await flush(runtime);
 
-      await matchCoordinator.ask<PongMatchCommandResult>({
+      await matchCoordinator.ask({
         type: 'START_MATCH',
         requestSessionId: 'tab-a',
         expectedGeneration: 0,
         mode: TWO_HUMAN_PONG_MATCH_MODE,
       });
-      await matchCoordinator.ask<PongMatchCommandResult>({
+      await matchCoordinator.ask({
         type: 'TICK_MATCH',
         requestSessionId: 'tab-a',
         expectedGeneration: 1,
       });
-      await matchCoordinator.ask<PongMatchCommandResult>({
+      await matchCoordinator.ask({
         type: 'RESTART_MATCH',
         requestSessionId: 'tab-b',
         expectedGeneration: 1,
@@ -4609,7 +4528,7 @@ describe('Mesh Pong transport parity', () => {
       currentMatchState(hostCoordinator),
       currentMatchState(guestCoordinator),
     ]);
-    const hostReadySession = await hostSession.ask<PongPlayerSessionState>({
+    const hostReadySession = await hostSession.ask({
       type: 'GET_SESSION',
     });
     expect(oneReadyGuestProjection).toEqual(oneReadyHostProjection);
@@ -4649,7 +4568,7 @@ describe('Mesh Pong transport parity', () => {
     expect(guestProjection).toEqual(hostProjection);
     expect(hostSourceProjections.at(-1)?.controllers).toEqual(hostProjection.controllers);
     expect(guestSourceProjections.at(-1)?.controllers).toEqual(guestProjection.controllers);
-    const guestReadySession = await guestSession.ask<PongPlayerSessionState>({
+    const guestReadySession = await guestSession.ask({
       type: 'GET_SESSION',
     });
     expect(
@@ -4736,14 +4655,14 @@ describe('Mesh Pong transport parity', () => {
     await flush(host);
     await flush(client);
 
-    await hostCoordinator.ask<PongMatchCommandResult>({
+    await hostCoordinator.ask({
       type: 'START_MATCH',
       requestSessionId: 'host-tab',
       expectedGeneration: 0,
       mode: TWO_HUMAN_PONG_MATCH_MODE,
     });
     await expect(
-      hostCoordinator.ask<PongMatchCommandResult>({
+      hostCoordinator.ask({
         type: 'TICK_MATCH',
         requestSessionId: 'host-tab',
         expectedGeneration: 1,
@@ -4753,7 +4672,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(client);
 
     const beforeGuestInput = await currentMatchState(hostCoordinator);
-    const guestInput = await guestSession.ask<PongControllerInputResult>({
+    const guestInput = await guestSession.ask({
       type: 'MOVE_CONTROLLER',
       direction: 'down',
     });
@@ -4768,7 +4687,7 @@ describe('Mesh Pong transport parity', () => {
     }
 
     await expect(
-      guestCoordinator.ask<PongMatchCommandResult>({
+      guestCoordinator.ask({
         type: 'APPLY_CONTROLLER_INPUT',
         requestSessionId: 'guest-tab',
         expectedGeneration: beforeGuestInput.generation,
@@ -4788,7 +4707,7 @@ describe('Mesh Pong transport parity', () => {
     expect(guestAfterGuestInput.snapshot).toEqual(hostAfterGuestInput.snapshot);
 
     await expect(
-      guestCoordinator.ask<PongMatchCommandResult>({
+      guestCoordinator.ask({
         type: 'TICK_MATCH',
         requestSessionId: 'guest-tab',
         expectedGeneration: beforeGuestInput.generation,
@@ -4818,7 +4737,7 @@ describe('Mesh Pong transport parity', () => {
       expect(clientMatch.snapshot.paddles).toEqual(hostMatch.snapshot.paddles);
     };
 
-    await hostCoordinator.ask<PongMatchCommandResult>({
+    await hostCoordinator.ask({
       type: 'RESTART_MATCH',
       requestSessionId: 'host-tab',
       expectedGeneration: 1,
@@ -4827,7 +4746,7 @@ describe('Mesh Pong transport parity', () => {
     await flush(client);
     await assertConverged(2, 'host-tab');
 
-    await guestCoordinator.ask<PongMatchCommandResult>({
+    await guestCoordinator.ask({
       type: 'RESTART_MATCH',
       requestSessionId: 'guest-tab',
       expectedGeneration: 2,
@@ -4920,8 +4839,8 @@ describe('Mesh Pong transport parity', () => {
   });
 
   it('keeps the Mesh Pong browser entry on the browser-safe agent/runtime boundary', async () => {
-    const agentEntrypoint = await readFile(
-      path.resolve(meshPongExamplesDir, '../packages/actor-agent/src/index.ts'),
+    const loopSource = await readFile(
+      path.resolve(meshPongExamplesDir, '../packages/actor-agent/src/agent-loop.ts'),
       'utf8'
     );
     const websocketMode = await readFile(
@@ -4929,8 +4848,8 @@ describe('Mesh Pong transport parity', () => {
       'utf8'
     );
 
-    expect(agentEntrypoint).toContain("from '@actor-web/runtime/browser'");
-    expect(agentEntrypoint).not.toContain("import { defineBehavior } from '@actor-web/runtime';");
+    expect(loopSource).toContain("from '@actor-web/runtime'");
+    expect(loopSource).not.toContain('@actor-web/runtime/node');
     expect(websocketMode).not.toContain('@actor-web/runtime/node');
     expect(websocketMode).not.toContain('websocket-host');
   });
@@ -5173,13 +5092,22 @@ describe('Mesh Pong transport parity', () => {
     expect(uiEntrypoint).toContain('hydrateCurrentSession(candidateRuntime, nextRefs, {');
     expect(uiEntrypoint).toContain('invalidateSwitchGeneration(generation)');
     expect(uiEntrypoint).toContain(
-      '() =>\n    isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)'
-    );
-    expect(uiEntrypoint).toContain(
       'if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow))'
     );
     expect(uiEntrypoint).toContain('renderLobby(nextMatch);');
     expect(uiEntrypoint).not.toContain('lobbyChannel?.postMessage');
+
+    const startMatchSection = uiEntrypoint.slice(
+      uiEntrypoint.indexOf('async function startMatch('),
+      uiEntrypoint.indexOf('export function bootstrapMeshPongUI(')
+    );
+    const startGuard =
+      'if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow))';
+    const afterHandoff = startMatchSection.indexOf("currentWorkflow.send({ type: 'BEGIN_MATCH'");
+    const coordinatorStart = startMatchSection.indexOf('currentRefs.matchCoordinator.ask(');
+    const projectStarted = startMatchSection.indexOf('applyProjectedMatch(result.match)');
+    expect(startMatchSection.slice(afterHandoff, coordinatorStart)).toContain(startGuard);
+    expect(startMatchSection.slice(coordinatorStart, projectStarted)).toContain(startGuard);
 
     const returnToRoomSection = uiEntrypoint.slice(
       uiEntrypoint.indexOf('async function returnToRoom(): Promise<void> {'),

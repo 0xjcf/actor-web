@@ -1,10 +1,11 @@
-import type { ActorEventEnvelope, JsonValue } from '@actor-web/runtime';
+import type { JsonValue } from '@actor-web/runtime';
+import type { ActorEventEnvelope } from '@actor-web/runtime/source';
 import type {
   ActorAgentLlmMessage,
   ActorAgentTokenUsage,
   ActorAgentToolCall,
   ModelToolDefinition,
-} from './index.js';
+} from './agent-loop.js';
 
 /** Version of the canonical agent trace event and JSONL summary records. */
 export const AGENT_TRACE_SCHEMA_VERSION = 1;
@@ -35,7 +36,8 @@ export type AgentTraceContentField =
 
 export interface AgentTraceOptions {
   readonly methodRevision: string;
-  readonly model: AgentTraceModel;
+  /** Overrides the provider's model metadata. An unlabeled provider is recorded as unspecified. */
+  readonly model?: AgentTraceModel;
   readonly codeRevision?: string;
   readonly case?: AgentTraceRunInput['case'];
   /** Default metadata-only. Eval content may contain sensitive application data. */
@@ -147,6 +149,14 @@ export interface AgentTraceFailure {
   readonly code: string;
 }
 
+/** Host-owned diagnostic identifiers only, never candidate data or exception text. */
+export type AgentTraceValidationCheck = { readonly id: string } & (
+  | { readonly outcome: 'passed' }
+  | { readonly outcome: 'failed' | 'skipped'; readonly code: string }
+);
+
+export type AgentValidationCheckReporter = (check: AgentTraceValidationCheck) => void;
+
 /**
  * Canonical agent diagnostic facts. Applications retain their own business
  * events and evaluator records; this map does not confer execution authority.
@@ -194,6 +204,8 @@ export type AgentTraceEventMap = {
   'output.validated': {
     readonly modelCallId: string;
     readonly validator: { readonly id: string; readonly revision: string };
+    /** Ordered checks reported by the host parser. Absence means no check details were recorded. */
+    readonly checks?: readonly AgentTraceValidationCheck[];
   } & (
     | { readonly outcome: 'passed'; readonly output: AgentTraceCapture<JsonValue> }
     | { readonly outcome: 'failed'; readonly failure: AgentTraceFailure }

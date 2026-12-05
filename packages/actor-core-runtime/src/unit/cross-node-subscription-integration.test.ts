@@ -35,8 +35,8 @@ function createPublisherBehavior() {
 function createCollectorBehavior() {
   return defineBehavior<CollectorMessage>()
     .withContext({ received: [] as string[] })
-    .onMessage(({ message, actor }) => {
-      const { received } = actor.getSnapshot().context as { received: string[] };
+    .onMessage(({ message, context }) => {
+      const { received } = context;
       if (message.type === 'GET') {
         return { reply: [...received] };
       }

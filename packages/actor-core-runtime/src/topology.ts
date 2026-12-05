@@ -129,23 +129,39 @@ export interface ParameterizedActorDefinition<
   readonly behavior?: (params: TParams) => TBehavior;
 }
 
-export type ActorContextOf<TActor> = TActor extends {
+export type ActorContextOf<TActor> = BehaviorContext<ActorBehaviorOf<TActor>>;
+
+export type ActorMessageOf<TActor> = BehaviorMessage<ActorBehaviorOf<TActor>>;
+
+export type ActorEventOf<TActor> = BehaviorEvent<ActorBehaviorOf<TActor>>;
+
+export type ActorRepliesOf<TActor> = BehaviorReplies<ActorBehaviorOf<TActor>>;
+
+type ActorBehaviorOf<TActor> = TActor extends {
   readonly behavior?: infer TBehavior;
 }
-  ? BehaviorContext<NonNullable<TBehavior>>
+  ? NonNullable<TBehavior>
   : unknown;
 
-export type ActorMessageOf<TActor> = TActor extends {
-  readonly behavior?: infer TBehavior;
-}
-  ? BehaviorMessage<NonNullable<TBehavior>>
-  : ActorMessage;
+export type ActorRefOf<TActor> = import('./actor-ref.js').ActorRef<
+  ActorContextOf<TActor>,
+  ActorMessageOf<TActor>,
+  ActorRepliesOf<TActor>
+>;
 
-export type ActorEventOf<TActor> = TActor extends {
-  readonly behavior?: infer TBehavior;
-}
-  ? BehaviorEvent<NonNullable<TBehavior>>
-  : ActorMessage;
+type BehaviorAddress<TBehavior> = unknown extends TBehavior
+  ? ActorAddress
+  : import('./actor-ref.js').TypedActorAddress<
+      BehaviorContext<NonNullable<TBehavior>>,
+      BehaviorMessage<NonNullable<TBehavior>>,
+      BehaviorReplies<NonNullable<TBehavior>>
+    >;
+
+type BehaviorReplies<TBehavior> = TBehavior extends (...args: infer _TArgs) => infer TReturn
+  ? BehaviorReplies<TReturn>
+  : TBehavior extends { readonly __replyTypes: infer TReplies extends object }
+    ? TReplies
+    : object;
 
 type BehaviorContext<TBehavior> = TBehavior extends (...args: infer _TArgs) => infer TReturn
   ? BehaviorContext<TReturn>
@@ -159,7 +175,7 @@ type BehaviorMessage<TBehavior> = TBehavior extends (...args: infer _TArgs) => i
     ? TMessage extends ActorMessage
       ? TMessage
       : ActorMessage
-    : TBehavior extends ActorBehavior<infer TMessage, unknown>
+    : TBehavior extends ActorBehavior<infer TMessage, unknown, infer _TTools>
       ? TMessage extends ActorMessage
         ? TMessage
         : ActorMessage
@@ -171,7 +187,7 @@ type BehaviorEvent<TBehavior> = TBehavior extends (...args: infer _TArgs) => inf
     ? TEmitted extends ActorMessage
       ? TEmitted
       : ActorMessage
-    : TBehavior extends ActorBehavior<infer _TMessage, infer TEvent>
+    : TBehavior extends ActorBehavior<infer _TMessage, infer TEvent, infer _TTools>
       ? TEvent extends ActorMessage
         ? TEvent
         : ActorMessage
@@ -184,20 +200,21 @@ export interface ActorDescriptor<
 > extends ActorDefinition<TId, TNode, TBehavior> {
   readonly key: string;
   readonly nodeAddress: string;
-  readonly address: ActorAddress;
+  readonly address: TId extends string ? BehaviorAddress<TBehavior> : ActorAddress;
   readonly gateway?: {
     readonly scope: RuntimeGatewayScopeDescriptor;
   };
   resolveId(params?: ActorInstanceParams<ActorDescriptor<TId, TNode, TBehavior>>): string;
   resolveAddress(
     params?: ActorInstanceParams<ActorDescriptor<TId, TNode, TBehavior>>
-  ): ActorAddress;
+  ): BehaviorAddress<TBehavior>;
   source(
     options: GatewaySourceOptions
   ): ClosableSource<
     BehaviorContext<NonNullable<TBehavior>>,
     BehaviorMessage<NonNullable<TBehavior>>,
-    BehaviorEvent<NonNullable<TBehavior>>
+    BehaviorEvent<NonNullable<TBehavior>>,
+    BehaviorReplies<NonNullable<TBehavior>>
   >;
   session(
     options: GatewaySourceOptions
@@ -209,7 +226,8 @@ export interface ActorDescriptor<
     ClosableSource<
       BehaviorContext<NonNullable<TBehavior>>,
       BehaviorMessage<NonNullable<TBehavior>>,
-      BehaviorEvent<NonNullable<TBehavior>>
+      BehaviorEvent<NonNullable<TBehavior>>,
+      BehaviorReplies<NonNullable<TBehavior>>
     >
   >;
   /**
@@ -231,7 +249,8 @@ export interface ActorDescriptor<
   ): ClosableSource<
     BehaviorContext<NonNullable<TBehavior>>,
     BehaviorMessage<NonNullable<TBehavior>>,
-    BehaviorEvent<NonNullable<TBehavior>>
+    BehaviorEvent<NonNullable<TBehavior>>,
+    BehaviorReplies<NonNullable<TBehavior>>
   >;
 }
 
@@ -251,18 +270,19 @@ export interface SupervisorDescriptor<TNode extends string = string>
 
 export type TopologySourceFactoryInput = GatewaySourceOptions;
 
-export type TopologyActorSource<TActor extends ActorDescriptor> = ClosableSource<
+export type TopologyActorSource<TActor> = ClosableSource<
   ActorContextOf<TActor>,
   ActorMessageOf<TActor>,
-  ActorEventOf<TActor>
+  ActorEventOf<TActor>,
+  ActorRepliesOf<TActor>
 >;
 
-export type TopologyActorReadModel<TActor extends ActorDescriptor> = ClosableReadModelSource<
+export type TopologyActorReadModel<TActor> = ClosableReadModelSource<
   ActorContextOf<TActor>,
   ActorEventOf<TActor>
 >;
 
-export type TopologyActorSession<TActor extends ActorDescriptor> = SourceSession<
+export type TopologyActorSession<TActor> = SourceSession<
   TopologyActorReadModel<TActor>,
   TopologyActorSource<TActor>
 >;
@@ -363,14 +383,19 @@ type ToolScopedParameterizedActor<
 
 type ToolScopedActorHelper<TRegistry extends ActorToolRegistry> = {
   <
-    const TTools extends readonly ToolReference[],
+    const TTools extends readonly ToolReference<keyof TRegistry & string>[],
     const TId extends string,
     const TNode extends string,
     TBehavior,
   >(
     definition: ToolScopedActorDefinition<TRegistry, TTools, TId, TNode, TBehavior>
   ): ToolScopedActor<TTools, TId, TNode, TBehavior>;
-  <const TTools extends readonly ToolReference[], TParams, const TNode extends string, TBehavior>(
+  <
+    const TTools extends readonly ToolReference<keyof TRegistry & string>[],
+    TParams,
+    const TNode extends string,
+    TBehavior,
+  >(
     definition: ToolScopedParameterizedActorDefinition<TRegistry, TTools, TParams, TNode, TBehavior>
   ): ToolScopedParameterizedActor<TTools, TParams, TNode, TBehavior>;
 };
@@ -444,39 +469,42 @@ function actorDefinition(
 }
 
 function createToolScopedActor<TRegistry extends ActorToolRegistry>() {
-  type RuntimeDefineActor = TypedDefineActor<ActorToolRegistry>;
-  type RuntimeDefinition = Readonly<
-    Record<string, unknown> & {
-      id: string | ((params: unknown) => string);
-      behavior:
-        | ((defineBehavior: RuntimeDefineActor) => unknown)
-        | ((params: unknown, defineBehavior: RuntimeDefineActor) => unknown);
-    }
-  >;
-  const scopedActor = (definition: RuntimeDefinition) => {
-    const defineBehavior = defineTopologyActorBehavior as RuntimeDefineActor;
-
+  function scopedActor<
+    const TTools extends readonly ToolReference[],
+    const TId extends string,
+    const TNode extends string,
+    TBehavior,
+  >(
+    definition: ToolScopedActorDefinition<TRegistry, TTools, TId, TNode, TBehavior>
+  ): ToolScopedActor<TTools, TId, TNode, TBehavior>;
+  function scopedActor<
+    const TTools extends readonly ToolReference[],
+    TParams,
+    const TNode extends string,
+    TBehavior,
+  >(
+    definition: ToolScopedParameterizedActorDefinition<TRegistry, TTools, TParams, TNode, TBehavior>
+  ): ToolScopedParameterizedActor<TTools, TParams, TNode, TBehavior>;
+  function scopedActor<const TTools extends readonly ToolReference[], TParams, TBehavior>(
+    definition:
+      | ToolScopedActorDefinition<TRegistry, TTools, string, string, TBehavior>
+      | ToolScopedParameterizedActorDefinition<TRegistry, TTools, TParams, string, TBehavior>
+  ) {
+    const defineBehavior = <TMsg extends ActorMessage = ActorMessage, TEmitted = unknown>() =>
+      defineTopologyActorBehavior<TMsg, TEmitted>().withTools<
+        AllowedToolRegistry<TRegistry, TTools>
+      >(definition.tools.map((ref) => (typeof ref === 'string' ? ref : ref.name)));
     if (typeof definition.id === 'function') {
-      const parameterizedBehavior = definition.behavior as (
-        params: unknown,
-        defineBehavior: RuntimeDefineActor
-      ) => unknown;
-
-      return actorDefinition({
-        ...definition,
-        behavior: (params: unknown) => parameterizedBehavior(params, defineBehavior),
-      } as ParameterizedActorDefinition<unknown, string, unknown>);
+      const factory = definition.behavior as (
+        params: TParams,
+        define: typeof defineBehavior
+      ) => TBehavior;
+      return { ...definition, behavior: (params: TParams) => factory(params, defineBehavior) };
     }
-
-    const behavior = definition.behavior as (defineBehavior: RuntimeDefineActor) => unknown;
-
-    return actorDefinition({
-      ...definition,
-      behavior: behavior(defineBehavior),
-    } as ActorDefinition<string, string, unknown>);
-  };
-
-  return scopedActor as ToolScopedActorHelper<TRegistry>;
+    const factory = definition.behavior as (define: typeof defineBehavior) => TBehavior;
+    return { ...definition, behavior: factory(defineBehavior) };
+  }
+  return scopedActor;
 }
 
 type ActorHelper = {
@@ -558,7 +586,7 @@ export function defineTopology<TInput extends TopologyInput>(
       if (input.tools) {
         for (const toolReference of definition.tools ?? []) {
           const toolName = typeof toolReference === 'string' ? toolReference : toolReference.name;
-          if (!toolCatalog[toolName]) {
+          if (!Object.hasOwn(toolCatalog, toolName)) {
             throw new Error(`Actor "${key}" references unknown tool "${toolName}".`);
           }
         }
@@ -675,10 +703,12 @@ export function defineTopology<TInput extends TopologyInput>(
       ];
     })
   );
+  // Object.fromEntries loses the relation between a topology key and its descriptor.
+  const typedActors = actors as unknown as Topology<TInput>['actors'];
   const requireActorDescriptor = <TKey extends keyof TInput['actors'] & string>(
     key: TKey
   ): TopologyActor<TInput, TKey> => {
-    const actorDescriptor = actors[key] as TopologyActor<TInput, TKey> | undefined;
+    const actorDescriptor = typedActors[key];
     if (!actorDescriptor) {
       throw new Error(`Actor-Web topology does not define actor "${String(key)}".`);
     }
@@ -690,7 +720,7 @@ export function defineTopology<TInput extends TopologyInput>(
     contractVersion: input.contractVersion,
     tools: toolCatalog as TopologyTools<TInput>,
     nodes: input.nodes,
-    actors: actors as Topology<TInput>['actors'],
+    actors: typedActors,
     supervisors: supervisors as Topology<TInput>['supervisors'],
     subscriptions: input.subscriptions ?? [],
     source(key, options) {

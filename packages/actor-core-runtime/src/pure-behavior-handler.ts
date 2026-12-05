@@ -15,13 +15,15 @@
 
 import type { ActorInstance } from './actor-instance.js';
 import type { ActorDependencies, ActorMessage } from './actor-system.js';
-import type { ActorToolbox } from './actor-tools.js';
+import type { ActorToolbox, ActorToolRegistry } from './actor-tools.js';
 import { Logger } from './logger.js';
 import type { DomainEvent, MessagePlan } from './message-plan.js';
 import type { MessagePlanProcessor } from './message-plan-processor.js';
 import { OTPMessagePlanProcessor } from './otp-message-plan-processor.js';
 import type { ActorHandlerResult } from './otp-types.js';
 import { isActorHandlerResult } from './otp-types.js';
+import type { ask } from './request-reply.js';
+import { asError } from './utils/as-error.js';
 import { isMessagePlan } from './utils/validation.js';
 
 const log = Logger.namespace('PURE_BEHAVIOR_HANDLER');
@@ -30,13 +32,14 @@ const log = Logger.namespace('PURE_BEHAVIOR_HANDLER');
  * Pure Actor Message Handler signature following FRAMEWORK-STANDARD
  * No context parameter - only actor instance and dependencies
  */
-export type PureMessageHandler<TMessage, TDomainEvent = DomainEvent> = (params: {
+export type PureMessageHandler<TMessage, _TDomainEvent = DomainEvent> = (params: {
   readonly message: TMessage;
-  readonly context?: unknown;
+  readonly context: unknown;
   readonly actor: ActorInstance;
   readonly dependencies: ActorDependencies;
-  readonly tools: ActorToolbox;
-}) => MessagePlan<TDomainEvent> | Promise<MessagePlan<TDomainEvent>> | void | Promise<void>;
+  readonly tools: ActorToolbox<ActorToolRegistry>;
+  readonly ask: typeof ask;
+}) => unknown;
 
 /**
  * Pure Actor Behavior Interface (FRAMEWORK-STANDARD compliant)
@@ -46,12 +49,12 @@ export interface PureActorBehavior<TMessage = ActorMessage, TDomainEvent = Domai
   readonly onStart?: (params: {
     readonly actor: ActorInstance;
     readonly dependencies: ActorDependencies;
-    readonly tools: ActorToolbox;
-  }) => MessagePlan<TDomainEvent> | Promise<MessagePlan<TDomainEvent>> | void | Promise<void>;
+    readonly tools: ActorToolbox<ActorToolRegistry>;
+  }) => unknown;
   readonly onStop?: (params: {
     readonly actor: ActorInstance;
     readonly dependencies: ActorDependencies;
-    readonly tools: ActorToolbox;
+    readonly tools: ActorToolbox<ActorToolRegistry>;
   }) => Promise<void> | void;
 }
 
@@ -136,6 +139,7 @@ export class PureActorBehaviorHandler {
         actor,
         dependencies,
         tools: dependencies.tools,
+        ask: dependencies.ask,
       });
 
       log.debug('🔍 BEHAVIOR HANDLER: Behavior returned result', {
@@ -218,7 +222,7 @@ export class PureActorBehaviorHandler {
     } catch (error) {
       // Follow FRAMEWORK-STANDARD: Let supervisor handle errors, don't catch
       log.error('Error in pure behavior message handler', {
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: asError(error)?.message ?? 'Unknown error',
         messageType,
         actorId: dependencies.actorId,
       });
@@ -250,13 +254,12 @@ export class PureActorBehaviorHandler {
         tools: dependencies.tools,
       });
 
-      if (!isValidMessagePlan(messagePlan)) {
-        throw new Error(
-          `Invalid MessagePlan returned from onStart: ${JSON.stringify(messagePlan)}`
-        );
-      }
-
       if (messagePlan !== undefined && messagePlan !== null) {
+        if (!isMessagePlan(messagePlan)) {
+          throw new Error(
+            `Invalid MessagePlan returned from onStart: ${JSON.stringify(messagePlan)}`
+          );
+        }
         await this.messagePlanProcessor.processMessagePlan(messagePlan, dependencies);
       }
     } catch (error) {

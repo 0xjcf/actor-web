@@ -18,3 +18,4 @@ export {
   type SnapshotSubscribableActorRef,
   type TransportStatusSubscribableActorRef,
 } from './integration/actor-source.js';
+export type { ActorEventEnvelope } from './runtime-projection.js';

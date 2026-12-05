@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { type AgentRunRequest, createAgent } from '../src/portable.js';
+import { type AgentRunRequest, bindAgentSpec } from '../src/portable.js';
 import { AgentOutputError, structured } from '../src/zod.js';
 
 const expertise = {
@@ -26,7 +26,7 @@ describe('portable agent specs', () => {
     const reviewRun = vi.fn(async (_turn: AgentRunRequest<Task, 'review'>) =>
       JSON.stringify({ path: 'card.tsx', excerpt: 'actor.send()' })
     );
-    const build = createAgent(
+    const build = bindAgentSpec(
       { run: buildRun },
       {
         purpose: 'build',
@@ -36,7 +36,7 @@ describe('portable agent specs', () => {
       }
     );
     const output = structured(finding, { check });
-    const review = createAgent(
+    const review = bindAgentSpec(
       { run: reviewRun },
       {
         purpose: 'review',
@@ -84,7 +84,7 @@ describe('portable agent specs', () => {
       turn.signal.throwIfAborted();
       return 'unused';
     });
-    const agent = createAgent(
+    const agent = bindAgentSpec(
       { run },
       { purpose: 'build', tools: [], systemPrompt: 'Build.', parse }
     );
@@ -105,7 +105,7 @@ describe('portable agent specs', () => {
         return `${this.prefix}: ${text} (${assignment.expertise.id})`;
       },
     };
-    const agent = createAgent(
+    const agent = bindAgentSpec(
       { run },
       { purpose: 'review', tools: [], systemPrompt: 'Review.', output }
     );
@@ -117,7 +117,7 @@ describe('portable agent specs', () => {
   it('preserves custom text protocols and parser errors', async () => {
     const reason = new Error('missing board observation');
     const run = vi.fn(async (_turn: AgentRunRequest<Task, 'review'>) => 'Fail plan');
-    const review = createAgent(
+    const review = bindAgentSpec(
       { run },
       {
         purpose: 'review',
@@ -139,14 +139,35 @@ describe('portable agent specs', () => {
 
 describe('structured output', () => {
   it.each([
-    ['not JSON', 'invalidJson', 0],
-    ['{"path":7,"excerpt":"x"}', 'schemaMismatch', 0],
-    ['{"path":"other.tsx","excerpt":"actor.send()"}', 'taskMismatch', 1],
-  ] as const)('rejects %s at the correct validation boundary', (raw, code, checks) => {
-    const checked = vi.fn(check);
-    const output = structured(finding, { check: checked });
-    expect(() => output.parse(raw, task)).toThrowError(expect.objectContaining({ code }));
-    expect(checked).toHaveBeenCalledTimes(checks);
+    ['not JSON', 'invalidJson', 'json.parse', 'INVALID_JSON', 0],
+    ['{"path":7,"excerpt":"x"}', 'schemaMismatch', 'schema.match', 'SCHEMA_MISMATCH', 0],
+    [
+      '{"path":"other.tsx","excerpt":"actor.send()"}',
+      'taskMismatch',
+      'task.check',
+      'TASK_MISMATCH',
+      1,
+    ],
+  ] as const)(
+    'rejects %s with a check diagnostic even without a reporter',
+    (raw, code, id, checkCode, checks) => {
+      const checked = vi.fn(check);
+      const output = structured(finding, { check: checked });
+      expect(() => output.parse(raw, task)).toThrowError(
+        expect.objectContaining({ code, check: { id, code: checkCode } })
+      );
+      expect(checked).toHaveBeenCalledTimes(checks);
+    }
+  );
+
+  it('does not convert exceptions in checks into candidate rejections', () => {
+    const failure = new Error('Validator infrastructure failed.');
+    const output = structured(z.string(), {
+      check() {
+        throw failure;
+      },
+    });
+    expect(() => output.parse('"candidate"', task)).toThrow(failure);
   });
 
   it('decodes already-produced text without a runtime and exposes stable error codes', () => {

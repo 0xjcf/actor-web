@@ -25,10 +25,23 @@ nothing falls between the two.
 
 ## Runtime status & telemetry
 
-- **Status** — each served node exposes a runtime status surface (peers,
-  transport health, gateway streams) for liveness checks and dashboards.
-- **Telemetry** — transport events can be exported to a durable sink (JSONL by
-  default) for inspection; OpenTelemetry wiring is left to the app.
+- **Transport status** — `serveNode(...)` exposes `getTransportStatus()` and
+  `getPeerStatus(nodeAddress)`. It does not install an HTTP status route.
+  The logistics example registers `/runtime/status` through `serveHttp(...)`
+  to expose peer health and counters; it does not report gateway stream or
+  replay state.
+- **Telemetry** — pass a `transport.telemetry` observer and configure a sink
+  explicitly. Import the exporter from `@actor-web/runtime/transport` and the
+  Node JSONL sink from `@actor-web/runtime/node`. The logistics process
+  launchers enable that sink only when `ACTOR_WEB_TELEMETRY_JSONL` is set. That
+  variable is example configuration, not a `serveNode(...)` setting.
+  OpenTelemetry wiring is application-owned.
+- **Gateway replay** — inspect gateway client state and events separately from
+  transport status. The default replay tail is bounded and in memory. To use
+  durable storage, supply a provider to `/node`'s `createRuntimeGatewayHub(...)`;
+  `serveNode(...)` does not expose the `replayStorage` option. After a gateway
+  socket closes, ordinary client handles must be replaced; see
+  [Recovering from a disconnect](/concepts/sources-and-gateway#recovering-from-a-disconnect).
 
 ## Incident triage
 
@@ -43,13 +56,14 @@ Each is a short, observable checklist tied to the telemetry the runtime emits.
 
 ## Delivery guarantees in production
 
-Actor `send` is **at-most-once** by default. Transport adds idempotency and
-retry for *control* traffic, but design application behaviors to tolerate a
-dropped message rather than assume exactly-once. See
+Actor `send` is **at-most-once** by default. Bounded retry and deduplication
+apply to transport frames, including those that carry remote actor sends or
+cross-node subscription events. A transport ACK does not mean an actor
+processed the message. Design for dropped messages. See
 [Transport](/concepts/transport).
 
 ::: warning Not yet production-hardened
-Some surfaces (durable replay providers, full OTel integration, hardened node
-transport) are intentionally incomplete and tracked as follow-ups in the runbook.
-Treat the lanes above as a maturity gradient, not a finished SRE platform.
+The automated logistics checks exercise separate processes on one machine, not
+a multi-host deployment. Validate network reachability, TLS, supervision, and
+any custom storage and telemetry integrations in your own environment.
 :::

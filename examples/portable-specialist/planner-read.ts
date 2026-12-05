@@ -1,6 +1,5 @@
-import type { ActorAgentLlmProvider } from '@actor-web/agent';
+import { type ActorAgentLlmProvider, AgentRunnerError, createAgent } from '@actor-web/agent';
 import type { AgentToolDeclaration } from '@actor-web/agent/portable';
-import { AgentRunnerError, createAgent } from '@actor-web/agent/runner';
 import { z } from 'zod';
 
 type Assignment = { path: string; source: string };
@@ -40,7 +39,7 @@ export function createPlannerReadSample(
     provider,
     toolExampleMode: 'description',
     grants: [read.name],
-    tools: [
+    toolHandlers: [
       {
         name: read.name,
         validateInput(input, task) {

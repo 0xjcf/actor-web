@@ -1,8 +1,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type UserConfig, type ViteDevServer } from 'vite';
 import { clientTracePlugin } from './client-trace-plugin';
 import type { startMeshPongWebSocketHost } from './mesh-pong/modes/websocket-host';
+import { storefrontReviewPlugin } from './parallel-sdlc-teams/storefront-host';
+import { readModelConfig } from './parallel-sdlc-teams/storefront-host-contract';
+import { analystLivePlugin } from './retail-analyst/lesson-host';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const actorWebRoot = path.resolve(currentDir, '..');
@@ -129,13 +132,55 @@ function createMeshPongWebSocketHelperPlugin(): Plugin {
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
+  const { default: igniteJsx } = await import('@ignite-element/jsx-plugin/vite');
+  // loadEnv gives exported shell values precedence over .env.local for the same key.
+  const { ACTOR_WEB_LOCAL_API_KEY: analystApiKey, ...local } = loadEnv(mode, actorWebRoot, [
+    'ACTOR_WEB_LOCAL_BASE_URL',
+    'ACTOR_WEB_LOCAL_MODEL',
+    'SDLC_MODEL',
+    ...(command === 'serve' ? ['ACTOR_WEB_LOCAL_API_KEY'] : []),
+  ]);
+  const shared = readModelConfig({
+    ACTOR_WEB_LOCAL_BASE_URL: local.ACTOR_WEB_LOCAL_BASE_URL,
+    ACTOR_WEB_LOCAL_MODEL: local.ACTOR_WEB_LOCAL_MODEL,
+  });
   return {
     root: currentDir,
     envDir: actorWebRoot,
-    plugins: [clientTracePlugin(), createMeshPongWebSocketHelperPlugin()],
+    // Only validated, nonsecret endpoint and model fields enter the Mesh Pong bundle.
+    define: { __MESH_LOCAL_PROFILE__: JSON.stringify(shared ?? null) },
+    plugins: [
+      igniteJsx(),
+      storefrontReviewPlugin(readModelConfig(local)),
+      analystLivePlugin(shared && { ...shared, apiKey: analystApiKey?.trim() || undefined }),
+      clientTracePlugin(),
+      createMeshPongWebSocketHelperPlugin(),
+    ],
     resolve: {
       alias: [
+        {
+          find: '@actor-web/runtime/execution',
+          replacement: path.resolve(
+            actorWebRoot,
+            'packages/actor-core-runtime/src/execution-entry.ts'
+          ),
+        },
+        {
+          find: '@actor-web/runtime/transport',
+          replacement: path.resolve(
+            actorWebRoot,
+            'packages/actor-core-runtime/src/transport-entry.ts'
+          ),
+        },
+        {
+          find: '@actor-web/runtime/source',
+          replacement: path.resolve(actorWebRoot, 'packages/actor-core-runtime/src/source.ts'),
+        },
+        {
+          find: '@actor-web/agent/loop',
+          replacement: path.resolve(actorWebRoot, 'packages/actor-agent/src/loop.ts'),
+        },
         {
           find: '@actor-web/runtime/browser',
           replacement: path.resolve(actorWebRoot, 'packages/actor-core-runtime/src/browser.ts'),
@@ -161,6 +206,14 @@ export default defineConfig(() => {
         {
           find: '@actor-web/runtime',
           replacement: path.resolve(actorWebRoot, 'packages/actor-core-runtime/src/index.ts'),
+        },
+        {
+          find: '@actor-web/agent/runner',
+          replacement: path.resolve(actorWebRoot, 'packages/actor-agent/src/runner.ts'),
+        },
+        {
+          find: '@actor-web/agent/zod',
+          replacement: path.resolve(actorWebRoot, 'packages/actor-agent/src/zod.ts'),
         },
         {
           find: '@actor-web/agent',
@@ -190,6 +243,9 @@ export default defineConfig(() => {
       rollupOptions: {
         input: {
           index: path.resolve(currentDir, 'index.html'),
+          pingPong: path.resolve(currentDir, 'ping-pong/index.html'),
+          retailAnalyst: path.resolve(currentDir, 'retail-analyst/index.html'),
+          portableSpecialist: path.resolve(currentDir, 'portable-specialist/index.html'),
           parallelTeams: path.resolve(currentDir, 'parallel-sdlc-teams/index.html'),
           heldReceipt: path.resolve(currentDir, 'parallel-sdlc-teams/held-receipt.html'),
           loopbackReceipt: path.resolve(currentDir, 'parallel-sdlc-teams/loopback.html'),

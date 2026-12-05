@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Retail Analyst · Actor-Web</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="./lesson.css" />
+  </head>
+  <body>
+    <main class="example-shell">
+      <a href="../">← All examples</a>
+      <header class="example-header">
+        <p class="example-kicker">Actor-Web · Foundations · Lesson 2</p>
+        <h1>Retail Analyst</h1>
+        <p class="example-copy">
+          In <a href="../ping-pong/">Ping/Pong</a>, the host passed a reply to another actor.
+          Here, the host passes facts to an advisor and checks the reply before showing it.
+        </p>
+        <p class="example-copy">
+          The host owns the data, arithmetic, and acceptance rules. Actor-Web runs one bounded
+          advisory session with the provider the host supplies. Follow the evidence for synthetic
+          product <code>P005</code> through both sides of that boundary.
+        </p>
+      </header>
+
+      <section class="panel" aria-labelledby="analysis-heading">
+        <h2 id="analysis-heading">Sales spike investigation</h2>
+        <div class="toolbar analyst-controls">
+          <label for="analyst-mode">Advisor</label>
+          <select id="analyst-mode" disabled>
+            <option value="scripted">Scripted (offline)</option>
+            <option value="live" disabled>Live local model</option>
+          </select>
+          <button type="button" id="run-analysis" disabled>Run analysis</button>
+          <button type="button" id="stop-analysis" class="secondary" disabled>Stop</button>
+        </div>
+        <p id="mode-note" class="example-copy muted">Scripted mode does not call a model server.</p>
+        <p id="analysis-status" class="example-copy" role="status">Ready to run.</p>
+        <noscript>This lesson needs JavaScript to run the analyzer in your browser.</noscript>
+      </section>
+
+      <section class="panel stack analyst-timeline" aria-labelledby="timeline-heading">
+        <h2 id="timeline-heading">Follow the run</h2>
+        <ol class="analyst-stages" aria-label="Observed stages">
+          <li><button type="button" data-stage="facts" aria-pressed="false" disabled>1. Prepare facts</button></li>
+          <li><button type="button" data-stage="requested" aria-pressed="false" disabled>2. Request advice</button></li>
+          <li><button type="button" data-stage="returned" aria-pressed="false" disabled>3. Receive candidate</button></li>
+          <li><button type="button" data-stage="validated" aria-pressed="false" disabled>4. Validate output</button></li>
+        </ol>
+        <div class="analyst-inspector">
+          <h3 id="stage-title">What is Actor-Web doing?</h3>
+          <p id="stage-description" class="panel-copy">
+            Run the lesson, then select an observed stage to inspect its application or Actor-Web API.
+          </p>
+          <pre id="stage-code" class="code-note" hidden></pre>
+          <details id="model-input" hidden>
+            <summary>Inspect the actual model input</summary>
+            <pre id="model-input-content" class="code-note"></pre>
+          </details>
+        </div>
+      </section>
+
+      <div class="host-grid analyst-results">
+        <section class="panel" aria-labelledby="facts-heading">
+          <h2 id="facts-heading">1. Host facts</h2>
+          <p class="panel-copy">The host reads the sales fixture, calculates the largest increase,
+            and looks up weather for that date.</p>
+          <dl id="host-facts" class="data-list"></dl>
+        </section>
+
+        <section class="panel" aria-labelledby="advice-heading">
+          <h2 id="advice-heading">2. Validated advice</h2>
+          <p class="panel-copy">The advisor can suggest explanations and cite evidence. It cannot
+            change the calculation or use application tools.</p>
+          <div class="toolbar">
+            <button type="button" id="reveal-advice" disabled>Reveal advice</button>
+          </div>
+          <div id="advice-result" class="analyst-advice" hidden>
+            <ul id="hypotheses" class="note-list"></ul>
+            <p><strong>Causation not established.</strong> The host checks the reply format and
+              evidence references, not whether an explanation is true.</p>
+          </div>
+        </section>
+      </div>
+
+      <p class="example-copy">
+        <a href="https://github.com/0xjcf/actor-web/blob/HEAD/examples/retail-analyst/README.md">
+          Read the walkthrough and terminal options
+        </a>
+      </p>
+      <p class="example-copy">
+        <a href="../portable-specialist/">Next: Portable Specialist →</a>
+      </p>
+    </main>
+    <script type="module" src="./lesson.ts"></script>
+  </body>
+</html>

@@ -1,6 +1,6 @@
 {
   "name": "@actor-web/agent",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "LLM tool and agent-loop utilities for actor-web runtime hosts",
   "type": "module",
   "main": "dist/index.cjs",
@@ -76,6 +76,16 @@
       "require": {
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
+      }
+    },
+    "./loop": {
+      "import": {
+        "types": "./dist/loop.d.ts",
+        "default": "./dist/loop.js"
+      },
+      "require": {
+        "types": "./dist/loop.d.cts",
+        "default": "./dist/loop.cjs"
       }
     },
     "./portable": {

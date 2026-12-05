@@ -2,16 +2,17 @@
 
 ## Contract surface
 
-- Runtime source of truth: [`@actor-web/runtime`](../packages/actor-core-runtime/src/index.ts)
+- Runtime source of truth: [`@actor-web/runtime/execution`](../packages/actor-core-runtime/src/execution-entry.ts)
   exports the [execution contract](../packages/actor-core-runtime/src/agent-execution-contract.ts).
 - [`@actor-web/testing`](../packages/actor-core-testing/src/index.ts) exports the
   [conformance fixtures and assertions](../packages/actor-core-testing/src/agent-execution-conformance.ts).
 - Contract version: `1`
 - Schema version: `1`
 
-The equivalent public entries are present in the repository's
-`@actor-web/runtime@0.2.1` and `@actor-web/testing@0.2.1` tags. Package versions,
-contract versions, and production qualification are separate.
+The `@actor-web/runtime@0.2.1` tag exposed execution helpers from the runtime
+root; the checkout uses `/execution`. The testing package exposed conformance
+fixtures in the `@actor-web/testing@0.2.1` tag. Package versions, contract
+versions, and production qualification are separate.
 
 ### Exported runtime contract helpers
 
@@ -22,7 +23,6 @@ contract versions, and production qualification are separate.
 - `createExecutionCommandAdmissionReceipt`
 - `createExecutionAuthorizedReceipt`
 - `createExecutionEffectIntentReceipt`
-- `createExecutionTimeoutOrEffectReceipt`
 - `createExecutionTimeoutReceipt`
 - `createExecutionRetryReceipt`
 - `createExecutionCancellationReceipt`
@@ -33,8 +33,6 @@ contract versions, and production qualification are separate.
 - `parseAgentExecutionTrace`
 - `isAgentExecutionTrace`
 - `validateAgentExecutionTrace`
-- `sortAgentExecutionReceipts`
-- `redactAgentExecutionValue`
 - `toAgentExecutionReceiptFromEventEnvelope`
 - `toAgentExecutionReceiptFromEffectRecord`
 
@@ -61,13 +59,14 @@ contract versions, and production qualification are separate.
   - a duplicate reported by the configured claim port is rejected before dispatch
   - authorized claims settle as `not_dispatched`, `dispatch_succeeded`, or `dispatch_indeterminate`
   - these outcomes describe dispatch, not whether a remote effect committed
-- gateway transport surface
+- gateway contract on `@actor-web/runtime/node`
   - `NodeGatewayOptions.commandAdmission`
-  - `RuntimeGatewayClientFrame.send.metadata`
-  - `RuntimeGatewayClientFrame.ask.metadata`
   - `RuntimeGatewayServerFrame.ack.authorization`
   - `RuntimeGatewayServerFrame.reply.authorization`
   - `RuntimeGatewayServerFrame.error.rejection`
+- gateway clients use `createGatewayCommandSource` from
+  `@actor-web/runtime/browser` and supply trusted-host command identifiers and
+  other metadata via `send(message, metadata)` or `ask(message, { metadata })`
 - local or CLI host surface
   - shared admission helper runs immediately before authoritative dispatch
   - explicit local or system principal remains host-owned

@@ -22,6 +22,9 @@ import type { ActorMessage } from './actor-system.js';
 // ✅ PURE ACTOR MODEL: Import XState-based timeout management
 import { PureXStateCorrelationManager as XStateCorrelationManager } from './pure-xstate-utilities.js';
 
+/** Internal-only payload for explicit handler replies; it is unwrapped before transport. */
+export const explicitHandlerReply = Symbol('explicitHandlerReply');
+
 // ============================================================================
 // CORE TYPES
 // ============================================================================

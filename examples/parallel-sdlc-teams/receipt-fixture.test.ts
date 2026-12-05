@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createActorSystem } from '@actor-web/runtime/browser';
+import { createActorSystem } from '@actor-web/runtime';
 import { expect, test } from 'vitest';
 import { type ExecuteCheck, type LookupReceipt, pinCandidate } from './check-protocol.js';
 import { expectOk } from './definitions.js';

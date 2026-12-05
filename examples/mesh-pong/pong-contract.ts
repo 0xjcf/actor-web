@@ -1,4 +1,4 @@
-import type { ActorRequest } from '@actor-web/runtime/browser';
+import type { ActorRequest } from '@actor-web/runtime';
 
 export const DEFAULT_PONG_SEED = 42;
 
@@ -244,8 +244,11 @@ export interface PongControllerActorState {
 }
 
 export type ControllerCommand =
-  | { readonly type: 'GET_CONTROLLER' }
-  | { readonly type: 'RUN_CONTROLLER'; readonly snapshot: PongSnapshot };
+  | ActorRequest<{ readonly type: 'GET_CONTROLLER' }, PongControllerActorState>
+  | ActorRequest<
+      { readonly type: 'RUN_CONTROLLER'; readonly snapshot: PongSnapshot },
+      PongControllerResult
+    >;
 
 export type PongControllerType = 'human' | 'mlx';
 export type PongControllerMode = 'human' | 'reflex' | 'planner' | 'hybrid';
@@ -254,7 +257,7 @@ export type PongPlayerCount = 1 | 2;
 
 export interface PongMatchMode {
   readonly playerCount: PongPlayerCount;
-  readonly controllers: Record<PongSide, PongControllerType>;
+  readonly controllers: Record<PongSide, PongControllerModeCompat>;
 }
 
 export interface PongShellMatchMode {
@@ -427,22 +430,28 @@ export type PlayerSessionRestoreResult =
     };
 
 export type PlayerSessionCommand =
-  | { readonly type: 'GET_SESSION' }
-  | {
-      readonly type: 'RESTORE_SESSION';
-      readonly session: PongPlayerSessionState;
-    }
+  | ActorRequest<{ readonly type: 'GET_SESSION' }, PongPlayerSessionState>
+  | ActorRequest<
+      {
+        readonly type: 'RESTORE_SESSION';
+        readonly session: PongPlayerSessionState;
+      },
+      PlayerSessionRestoreResult
+    >
   | {
       readonly type: 'CLAIM_SIDE';
       readonly side: PongSide;
       readonly controller?: PongControllerType;
     }
   | { readonly type: 'SET_READY'; readonly ready: boolean }
-  | {
-      readonly type: 'MOVE_CONTROLLER';
-      readonly direction: 'up' | 'down';
-      readonly amount?: number;
-    };
+  | ActorRequest<
+      {
+        readonly type: 'MOVE_CONTROLLER';
+        readonly direction: 'up' | 'down';
+        readonly amount?: number;
+      },
+      PongControllerInputResult
+    >;
 
 export type PlayerSessionEvent =
   | { readonly type: 'PLAYER_SESSION_CHANGED'; readonly session: PongPlayerSessionState }
@@ -452,11 +461,14 @@ export type PlayerSessionEvent =
     };
 
 export type PongLobbyCommand =
-  | { readonly type: 'GET_LOBBY' }
+  | ActorRequest<{ readonly type: 'GET_LOBBY' }, PongLobbyState>
   | { readonly type: 'RESET_LOBBY' }
   | { readonly type: 'SYNC_SESSION'; readonly session: PongPlayerSessionState }
   | { readonly type: 'REMOVE_SESSION'; readonly sessionId: string }
-  | { readonly type: 'START_MATCH'; readonly mode: PongMatchMode };
+  | ActorRequest<
+      { readonly type: 'START_MATCH'; readonly mode: PongMatchMode },
+      PongMatchStartResult
+    >;
 
 export type PongMatchCommand =
   | ActorRequest<{ readonly type: 'GET_MATCH' }, PongMatchState>
@@ -478,6 +490,7 @@ type PongMatchMutation =
       readonly requestSessionId: string;
       readonly expectedGeneration: number;
       readonly mode: PongMatchMode;
+      readonly roster?: PongMatchRosterHandoff;
     }
   | {
       readonly type: 'PAUSE_MATCH';
@@ -704,8 +717,21 @@ export function normalizePongControllerType(
   }
 }
 
-export function toLegacyPongControllerType(value: PongControllerMode): PongControllerType {
+export function toLegacyPongControllerType(value: PongControllerModeCompat): PongControllerType {
   return usesSyntheticControllerSlot(value) ? 'mlx' : 'human';
+}
+
+export function isPongMatchMode(value: unknown): value is PongMatchMode {
+  if (!value || typeof value !== 'object') return false;
+  const mode = value as Partial<PongMatchMode>;
+  return (
+    (mode.playerCount === 1 || mode.playerCount === 2) &&
+    PONG_SIDES.every((side) =>
+      ['human', 'mlx', 'reflex', 'planner', 'hybrid'].some(
+        (controller) => controller === mode.controllers?.[side]
+      )
+    )
+  );
 }
 
 export function usesPlannerController(value: PongControllerModeCompat): boolean {
@@ -941,7 +967,7 @@ function updateAuthorityFromSessions(match: PongMatchState): PongMatchState {
     mode !== null &&
     PONG_SIDES.every((side) => {
       const slot = match.controllers.find((controller) => controller.side === side);
-      return slot?.controller === mode.controllers[side] && slot.ready;
+      return slot?.controller === toLegacyPongControllerType(mode.controllers[side]) && slot.ready;
     });
   if (hasAuthority && hasRequiredControllers) {
     return match;
@@ -1035,7 +1061,7 @@ export function syncLobbySessionsFromStorage(
   const sessions = [...storedSessions];
   if (lobby.started && lobby.mode) {
     for (const side of PONG_SIDES) {
-      if (lobby.mode.controllers[side] !== 'mlx') {
+      if (!usesSyntheticControllerSlot(lobby.mode.controllers[side])) {
         continue;
       }
       sessions.push(createSyntheticControllerSession(side));
@@ -1092,7 +1118,7 @@ export function startLobbyMatch(
 ): { readonly lobby: PongLobbyState; readonly result: PongMatchStartResult } {
   const missing = PONG_SIDES.filter((side) => {
     const slot = lobby.controllers.find((controller) => controller.side === side);
-    return !slot || slot.controller !== mode.controllers[side];
+    return !slot || slot.controller !== toLegacyPongControllerType(mode.controllers[side]);
   });
   if (missing.length > 0) {
     const result: PongMatchStartResult = {
@@ -1147,7 +1173,7 @@ function validateMatchControllers(
 ): Extract<PongMatchCommandResult, { readonly ok: false }> | null {
   const missing = PONG_SIDES.filter((side) => {
     const slot = match.controllers.find((controller) => controller.side === side);
-    return !slot || slot.controller !== mode.controllers[side];
+    return !slot || slot.controller !== toLegacyPongControllerType(mode.controllers[side]);
   });
   if (missing.length > 0) {
     return {
@@ -1176,7 +1202,8 @@ export function startMatchLifecycle(
   match: PongMatchState,
   requestSessionId: string,
   expectedGeneration: number,
-  mode: PongMatchMode
+  mode: PongMatchMode,
+  roster?: PongMatchRosterHandoff
 ): PongMatchCommandResult {
   const generationFailure = hasExpectedGeneration(match, expectedGeneration);
   if (generationFailure) {
@@ -1193,7 +1220,63 @@ export function startMatchLifecycle(
   if (seatedFailure) {
     return seatedFailure;
   }
-  const controllerFailure = validateMatchControllers(match, mode);
+  let lineup = match;
+  if (roster) {
+    if (roster.authoritySessionId !== requestSessionId) {
+      return {
+        ok: false,
+        reason: 'not-authority',
+        requestSessionId,
+        authoritySessionId: roster.authoritySessionId,
+      };
+    }
+    if (!Array.isArray(roster.controllers) || roster.controllers.length !== PONG_SIDES.length) {
+      return { ok: false, reason: 'invalid-command', missing: [] };
+    }
+    for (const side of PONG_SIDES) {
+      const slot = roster.controllers.find((candidate) => candidate?.side === side);
+      if (usesSyntheticControllerSlot(mode.controllers[side])) {
+        const synthetic = createSyntheticControllerSession(side);
+        if (slot?.sessionId !== synthetic.sessionId || slot.controller !== 'mlx' || !slot.ready) {
+          return { ok: false, reason: 'invalid-command', missing: [side] };
+        }
+        const owner = lineup.controllers.find((controller) => controller.side === side);
+        if (owner && (owner.sessionId !== synthetic.sessionId || owner.controller !== 'mlx')) {
+          return {
+            ok: false,
+            reason: 'side-already-claimed',
+            requestSessionId,
+            ownerSessionId: owner.sessionId,
+            side,
+          };
+        }
+        const existing = lineup.sessions.find(
+          (session) => session.sessionId === synthetic.sessionId
+        );
+        if (existing && (existing.side !== side || existing.controller !== 'mlx')) {
+          return { ok: false, reason: 'invalid-command', missing: [side] };
+        }
+        // Add only the reserved synthetic controller; all human sessions retain ownership.
+        const sessions = [
+          ...lineup.sessions.filter((session) => session.sessionId !== synthetic.sessionId),
+          synthetic,
+        ];
+        lineup = { ...lineup, sessions, controllers: resolveControllerSlots(sessions) };
+      } else if (
+        slot?.controller !== 'human' ||
+        !slot.ready ||
+        !lineup.controllers.some(
+          (controller) =>
+            controller.side === side &&
+            controller.controller === 'human' &&
+            controller.sessionId === slot.sessionId
+        )
+      ) {
+        return { ok: false, reason: 'missing-controller', missing: [side] };
+      }
+    }
+  }
+  const controllerFailure = validateMatchControllers(lineup, mode);
   if (controllerFailure) {
     return controllerFailure;
   }
@@ -1201,7 +1284,7 @@ export function startMatchLifecycle(
   return {
     ok: true,
     match: {
-      ...match,
+      ...lineup,
       generation: match.generation + 1,
       phase: 'running',
       mode,

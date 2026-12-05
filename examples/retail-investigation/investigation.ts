@@ -1,14 +1,15 @@
-import type {
-  ActorAgentLlmProvider,
-  AgentRunTraceSnapshot,
-  AgentTraceModel,
-  AgentTraceOptions,
-  AgentTraceProfile,
+import {
+  type ActorAgentLlmProvider,
+  AgentRunnerError,
+  type AgentRunTraceSnapshot,
+  type AgentTraceModel,
+  type AgentTraceOptions,
+  type AgentTraceProfile,
+  createAgent,
 } from '@actor-web/agent';
-import { createAgent as bindAgent } from '@actor-web/agent/portable';
-import { AgentRunnerError, createAgentRunner } from '@actor-web/agent/runner';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
+import { readWithDeadline } from '../retail-analyst/read-with-deadline.js';
 import {
   Assessment,
   calculateSpike,
@@ -27,6 +28,7 @@ import { type Reconciliation, reconcile, synthesisReason } from './reconciliatio
 import { type SynthesisPrompt, synthesisPrompts, synthesisSources } from './synthesis.js';
 
 export const controlStrategies = ['fixed', 'rules', 'adaptive'] as const;
+const readTimeoutMs = 1000;
 export const strategies = [...controlStrategies, 'hybrid'] as const;
 export type Strategy = (typeof strategies)[number];
 export const readInstructions = {
@@ -66,45 +68,8 @@ function fail(code: string): never {
   throw new AgentRunnerError(code, 'The investigation could not complete within its policy.');
 }
 function checkAbort(signal: AbortSignal): void {
-  if (signal.aborted) fail('RUN_ABORTED');
-}
-
-/** A read deadline invalidates late results even when an adapter ignores its signal. */
-async function boundedRead(
-  port: DataPort,
-  source: Source,
-  scope: Scope,
-  signal: AbortSignal
-): Promise<unknown> {
-  checkAbort(signal);
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort = () => {};
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      controller.abort();
-      reject(new AgentRunnerError('RUN_ABORTED', 'The investigation was aborted.'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new AgentRunnerError('DATA_TIMEOUT', 'The evidence read timed out.'));
-    }, 1000);
-  });
-  try {
-    const result = await Promise.race([
-      Promise.resolve().then(() => {
-        checkAbort(controller.signal);
-        return port(source, structuredClone(scope), controller.signal);
-      }),
-      interrupted,
-    ]);
-    checkAbort(signal);
-    return result;
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    signal.removeEventListener('abort', onAbort);
-  }
+  if (signal.aborted)
+    throw new AgentRunnerError('RUN_ABORTED', 'The investigation was aborted.', signal.reason);
 }
 
 export function createInvestigator({
@@ -182,7 +147,9 @@ export function createInvestigator({
           authorize(source);
           attempted.add(source);
           if (origin === 'host') hostReads++;
-          const raw = await boundedRead(data, source, scope, readSignal);
+          const raw = await readWithDeadline(readSignal, readTimeoutMs, (portSignal) =>
+            data(source, structuredClone(scope), portSignal)
+          );
           checkAbort(signal);
           checkAbort(readSignal);
           let packet: Observation;
@@ -249,6 +216,7 @@ export function createInvestigator({
                 )
             : [];
         const output = structured(Assessment, {
+          validator: { id: 'retail-investigation-citations', revision: '3' },
           check: (assessment) => checkAssessment(assessment, observations),
         });
         const spec = {
@@ -262,14 +230,15 @@ export function createInvestigator({
           output,
         };
         const methodVersion = synthesisPrompt || hybrid ? 2 : strategy === 'adaptive' ? 4 : 3;
-        const runner = createAgentRunner<Assignment, typeof spec.purpose>({
+        const countedProvider: ActorAgentLlmProvider = (request, context) => {
+          modelCalls++;
+          return provider(request, context);
+        };
+        const agent = createAgent({
           spec,
-          provider: (request, context) => {
-            modelCalls++;
-            return provider(request, context);
-          },
+          provider: countedProvider,
           grants: tools.map((t) => t.declaration.name),
-          tools: tools.map((t) => t.handler),
+          toolHandlers: tools.map((t) => t.handler),
           limits: {
             runTimeoutMs: 120_000,
             askTimeoutMs: 125_000,
@@ -293,7 +262,6 @@ export function createInvestigator({
                   createRunId: () => runId,
                 },
         });
-        const agent = bindAgent(runner, spec);
         const task: Assignment = {
           objective:
             'Assess which explanations the records support for the largest daily sales increase in the assigned scope.',
@@ -303,21 +271,12 @@ export function createInvestigator({
           ...(reconciliation ? { reconciliation } : {}),
           remainingReads: maxReads - attempted.size,
         };
-        const handle = runner.start(
-          {
-            purpose: agent.purpose,
-            systemPrompt: agent.systemPrompt,
-            tools: agent.tools,
-            task,
-            signal,
-          },
-          { assignmentId: runId, revision: methodVersion }
-        );
-        readTrace = handle.readTrace;
-        const assessment = await handle.validateOutput((raw) => output.parse(raw, task), {
-          id: 'retail-investigation-citations',
-          revision: '3',
+        const handle = agent.start(task, {
+          signal,
+          evidence: { assignmentId: runId, revision: methodVersion },
         });
+        readTrace = handle.readTrace;
+        const assessment = await handle.validateOutput();
         checkAbort(signal);
         const spike = calculateSpike(observations);
         if (spike.status !== 'found') return fail('SPIKE_REQUIRED');

@@ -8,7 +8,7 @@
  */
 export const ActorSymbols = {
   /** Symbol for attaching XState machines to actor behaviors */
-  MACHINE: Symbol('actor.runtime.machine'),
+  MACHINE: Symbol.for('@actor-web/runtime/machine'),
 
   /** Symbol for attaching universal templates to actor behaviors */
   TEMPLATE: Symbol('actor.runtime.template'),

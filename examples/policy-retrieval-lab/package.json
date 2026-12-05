@@ -1,0 +1,10 @@
+{
+  "name": "@actor-web/example-policy-retrieval-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --module node16 --moduleResolution node16 --target es2022 --strict --skipLibCheck --outDir dist demo.ts",
+    "demo": "pnpm build && node dist/demo.js --summary",
+    "evaluate": "pnpm build && node dist/demo.js --evaluate"
+  }
+}

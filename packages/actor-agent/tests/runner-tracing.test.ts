@@ -3,19 +3,22 @@ import {
   type ActorAgentLlmProvider,
   type ActorAgentLlmResult,
   AGENT_TRACE_SCHEMA_VERSION,
+  type AgentToolHandler,
   type AgentTraceConfiguration,
   type AgentTraceOptions,
+  type AgentValidationCheckReporter,
+  createLlmProvider,
   serializeAgentTraceJsonl,
 } from '../src/index.js';
 import type { AgentRunRequest } from '../src/portable.js';
-import { type AgentToolHandler, createAgentRunner } from '../src/runner.js';
+import { createAgentRunner } from '../src/runner.js';
 import { bindTraceOptions, createRunTrace } from '../src/runner-trace.js';
 
-const traceOptions: AgentTraceOptions = {
+const traceOptions = {
   methodRevision: 'test-v1',
   model: { provider: 'fixture', model: 'scripted', settings: { status: 'captured', value: {} } },
   capture: 'content',
-};
+} satisfies AgentTraceOptions;
 const { capture: _capture, ...traceMetadata } = traceOptions;
 const spec = {
   purpose: 'test',
@@ -142,6 +145,7 @@ describe('runner evaluation instrumentation', () => {
     expect(events.at(-1)).toMatchObject({
       payload: { outcome: 'passed', output: { value: { answer: 3 } } },
     });
+    expect(events.at(-1)?.payload).not.toHaveProperty('checks');
     await expect(run.validateOutput(JSON.parse)).rejects.toMatchObject({
       code: 'VALIDATION_ALREADY_REQUESTED',
     });
@@ -160,6 +164,83 @@ describe('runner evaluation instrumentation', () => {
         payload: { outcome: 'failed', failure: { code: 'OUTPUT_INVALID' } },
       },
     ]);
+  });
+
+  it('serializes host check outcomes with their validator in metadata mode, even after rejection', async () => {
+    const run = setup(() => reply('private-candidate'), {
+      ...traceMetadata,
+      profile: 'metadata',
+    }).start(request(), { assignmentId: 'test', revision: 1 });
+    const reason = new Error('private rejection details');
+    const parser = vi.fn((raw: string, report: AgentValidationCheckReporter) => {
+      expect(raw).toBe('private-candidate');
+      const check = { id: 'shape.valid', outcome: 'passed', note: raw } as const;
+      report(check);
+      report({ id: 'quote.exact', outcome: 'failed', code: 'QUOTE_MISMATCH' });
+      report({ id: 'revision.valid', outcome: 'skipped', code: 'PREREQUISITE_FAILED' });
+      throw reason;
+    });
+    await expect(run.validateOutput({ id: 'quote', revision: '3', parse: parser })).rejects.toBe(
+      reason
+    );
+    expect(parser).toHaveBeenCalledTimes(1);
+    const snapshot = run.readTrace();
+    if (!snapshot) throw new Error('Trace was not captured.');
+    const jsonl = serializeAgentTraceJsonl(snapshot);
+    expect(jsonl).not.toContain('private-');
+    const validation = JSON.parse(jsonl.trim().split('\n').at(-2) ?? '');
+    expect(validation).toMatchObject({
+      type: 'output.validated',
+      payload: {
+        modelCallId: `${snapshot.runId}:model:1`,
+        validator: { id: 'quote', revision: '3' },
+        outcome: 'failed',
+        checks: [
+          { id: 'shape.valid', outcome: 'passed' },
+          { id: 'quote.exact', outcome: 'failed', code: 'QUOTE_MISMATCH' },
+          { id: 'revision.valid', outcome: 'skipped', code: 'PREREQUISITE_FAILED' },
+        ],
+      },
+    });
+    expect(snapshot.completeness).toEqual({ status: 'complete' });
+  });
+
+  it('bounds and detaches diagnostics without letting malformed reports replace the verdict', async () => {
+    const run = setup(() => reply('answer')).start(request(), {
+      assignmentId: 'test',
+      revision: 1,
+    });
+    const accessor = vi.fn(() => 'not-used');
+    await expect(
+      run.validateOutput({
+        id: 'bounded',
+        revision: '1',
+        parse(raw, report) {
+          const check = { id: 'first', outcome: 'passed' as const };
+          report(check);
+          check.id = 'changed';
+          report({ id: 'first', outcome: 'failed', code: 'DUPLICATE' });
+          report({
+            get id() {
+              return accessor();
+            },
+            outcome: 'passed',
+          });
+          report({ id: 'bad-code', outcome: 'failed', code: 'private failure details' });
+          for (let i = 0; i < 40; i++) report({ id: `test.${i}`, outcome: 'passed' });
+          return raw;
+        },
+      })
+    ).resolves.toBe('answer');
+    expect(accessor).not.toHaveBeenCalled();
+    const snapshot = run.readTrace();
+    const validation = snapshot?.events.find((event) => event.type === 'output.validated');
+    expect(validation?.payload.outcome).toBe('passed');
+    expect(validation?.payload.checks?.map(({ id }) => id)).toEqual([
+      'first',
+      ...Array.from({ length: 31 }, (_, i) => `test.${i}`),
+    ]);
+    expect(snapshot?.completeness).toEqual({ status: 'incomplete', reasons: ['capture-failed'] });
   });
 
   it('defaults to metadata capture and keeps unknown usage unknown without invoking getters', async () => {
@@ -255,6 +336,84 @@ describe('runner evaluation instrumentation', () => {
   });
 
   describe('trace profiles and canonical export', () => {
+    it('attributes built-in providers and applies the selected capture policy to settings', async () => {
+      const provider = createLlmProvider({
+        endpoint: 'https://example.invalid/chat/completions?secret-route=hidden',
+        model: 'test-model',
+        providerName: 'fixture-adapter',
+        temperature: 0.4,
+        maxOutputTokens: 40,
+        headers: { authorization: 'secret-header' },
+        fetch: vi.fn(async () =>
+          Response.json({ choices: [{ message: { role: 'assistant', content: 'answer' } }] })
+        ),
+      });
+      for (const profile of ['metadata', 'evaluation'] as const) {
+        const run = setup(provider, {
+          methodRevision: 'test-v1',
+          profile,
+          redaction: {
+            policyId: 'hide-temperature',
+            redact(value, field) {
+              if (field === 'model.settings') Object.assign(value as object, { temperature: 0 });
+              return value;
+            },
+          },
+        }).start(request());
+        await expect(run.result).resolves.toBe('answer');
+        const snapshot = run.readTrace();
+        expect(
+          snapshot?.events.find((event) => event.type === 'model.requested')?.payload.model
+        ).toEqual({
+          provider: 'fixture-adapter',
+          model: 'test-model',
+          settings:
+            profile === 'metadata'
+              ? { status: 'omitted', reason: 'disabled' }
+              : {
+                  status: 'redacted',
+                  policyId: 'hide-temperature',
+                  value: { temperature: 0, max_completion_tokens: 40 },
+                },
+        });
+        expect(JSON.stringify(snapshot)).not.toContain('secret-');
+      }
+      expect(provider.modelMetadata.settings).toMatchObject({ value: { temperature: 0.4 } });
+    });
+
+    it('prefers explicit attribution, then a custom provider data property, and never invokes a getter', async () => {
+      const supplied = {
+        provider: 'custom-bridge',
+        model: 'custom-model',
+        settings: { status: 'omitted', reason: 'unavailable' },
+      } as const;
+      const configured = Object.assign(() => reply('answer'), { modelMetadata: supplied });
+      const getter = vi.fn(() => supplied);
+      const accessor = Object.defineProperty(() => reply('answer'), 'modelMetadata', {
+        get: getter,
+      });
+      for (const [provider, options, expected] of [
+        [configured, { methodRevision: 'test-v1' }, supplied],
+        [configured, traceOptions, traceOptions.model],
+        [
+          accessor,
+          { methodRevision: 'test-v1' },
+          {
+            provider: 'custom',
+            model: 'unspecified',
+            settings: { status: 'omitted', reason: 'unavailable' },
+          },
+        ],
+      ] as const) {
+        const run = setup(provider, options).start(request());
+        await expect(run.result).resolves.toBe('answer');
+        expect(
+          run.readTrace()?.events.find((event) => event.type === 'model.requested')?.payload.model
+        ).toEqual(expected);
+      }
+      expect(getter).not.toHaveBeenCalled();
+    });
+
     it('disables trace allocation and leaves execution unchanged when explicitly off', async () => {
       const onEvent = vi.fn();
       const createRunId = vi.fn(() => 'unused');

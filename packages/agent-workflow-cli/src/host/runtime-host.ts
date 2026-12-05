@@ -13,42 +13,35 @@
  * and tests all share one code path.
  */
 
-import { type ActorAgentLlmProvider, createActorAgentTools } from '@actor-web/agent';
+import type { ActorAgentLlmProvider } from '@actor-web/agent';
+import { createLlmToolRegistry } from '@actor-web/agent/loop';
+import type { ActorMessage, ActorRef, ActorToolRegistry, Message } from '@actor-web/runtime';
+import { parse, startRuntime } from '@actor-web/runtime';
+import type { ClosableSource, ClosableTraceSource } from '@actor-web/runtime/browser';
+import { createGatewaySource, createGatewayTraceSource } from '@actor-web/runtime/browser';
 import type {
-  ActorMessage,
-  ActorRef,
-  ActorToolRegistry,
   AgentExecutionAdmissionDecision,
   AgentExecutionAdmissionPolicy,
   AgentExecutionCommandMetadata,
   AgentExecutionCommandPrincipal,
   AgentExecutionIdempotencyClaimPort,
   AgentSessionCheckpointStore,
-  ClosableSource,
-  ClosableTraceSource,
-  ClusterState,
-  Message,
-  ProjectionTransportStatus,
-  RuntimeGatewayAuthProvider,
-  RuntimeTransportStatus,
-  Topology,
-  TopologyInput,
-} from '@actor-web/runtime';
-import {
-  admitAgentExecutionCommand,
-  createGatewaySource,
-  createGatewayTraceSource,
-  Logger,
-  parse,
-  startRuntime,
-} from '@actor-web/runtime';
+} from '@actor-web/runtime/execution';
+import { admitAgentExecutionCommand } from '@actor-web/runtime/execution';
 import type {
   NodeGatewayOptions,
   NodeTransportOptions,
   ServedNode,
   ServeNodeOptions,
 } from '@actor-web/runtime/node';
-import { serveNode } from '@actor-web/runtime/node';
+import { Logger, serveNode } from '@actor-web/runtime/node';
+import type { Topology, TopologyInput } from '@actor-web/runtime/topology';
+import type {
+  ClusterState,
+  ProjectionTransportStatus,
+  RuntimeGatewayAuthProvider,
+  RuntimeTransportStatus,
+} from '@actor-web/runtime/transport';
 import { loadModuleExport } from './load-module.js';
 
 const log = Logger.namespace('ACTOR_WEB_CLI_HOST');
@@ -247,7 +240,7 @@ function resolveRuntimeHostTools(options: RuntimeHostOptions): ActorToolRegistry
 
   return {
     ...(options.tools ?? {}),
-    ...createActorAgentTools({ llm: options.agent.llm }),
+    ...createLlmToolRegistry({ llm: options.agent.llm }),
   };
 }
 
@@ -636,13 +629,9 @@ export async function createRuntimeHost(
 
   const registry = new Map<string, RegisteredActor>();
   for (const [key, descriptor] of Object.entries(topology.actors)) {
-    const ref = options.remote
-      ? undefined
-      : servedNode
-        ? descriptor.node === spawnNodeKey
-          ? servedNode.getActor(key)
-          : undefined
-        : runtime?.getActor(key);
+    const owner = servedNode ?? runtime?.nodes[descriptor.node];
+    const handle = owner?.actors[key];
+    const ref = handle && 'get' in handle ? handle.get() : undefined;
     if (ref) {
       registry.set(key, { key, ref, origin: 'topology' });
     }

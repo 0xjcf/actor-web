@@ -3,25 +3,25 @@
 
   "lsp": true,
 
-  "model": "ollama/qwen3.6:27b-coding-nvfp4",
+  "model": "omlx/Inkling-2-Mini-4bit",
 
-  "enabled_providers": ["ollama"],
+  "enabled_providers": ["omlx"],
 
   "provider": {
-    "ollama": {
+    "omlx": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "Ollama Local",
+      "name": "oMLX (Splash)",
 
       "options": {
-        "baseURL": "http://127.0.0.1:11434/v1"
+        "baseURL": "http://127.0.0.1:8000/v1"
       },
 
       "models": {
-        "qwen3.6:27b-coding-nvfp4": {
-          "name": "Qwen 3.6 27B Coding NVFP4",
+        "Inkling-2-Mini-4bit": {
+          "name": "Inkling 2 Mini (4-bit)",
 
           "limit": {
-            "context": 65536,
+            "context": 32768,
             "output": 8192
           }
         }

@@ -1,4 +1,4 @@
-import type { RuntimeTransportAuthProvider } from '@actor-web/runtime/node';
+import type { RuntimeTransportAuthProvider } from '@actor-web/runtime/transport';
 import type { ExecuteCheck } from '../check-protocol.js';
 import { type Lane, topology } from './topology.js';
 

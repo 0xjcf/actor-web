@@ -7,13 +7,15 @@ provider-specific workflow policy.
 
 ## What ships
 
+<!-- CLI commands from src/cli/index.ts and programmatic entry points from src/index.ts. -->
+
 - `actor-web serve <topology>` starts an in-process or distributed host from a
   topology module.
 - `actor-web connect <topology> <gateway-url>` attaches a remote operator shell
   to an authenticated gateway.
+- `actor-web info` reports package and command information.
 - The programmatic API exports `createRuntimeHost`, `createRuntimeHostFromFile`,
-  `executeCommand`, `splitExecScript`, and the runtime-host types from the
-  package root.
+  `executeCommand`, `getCLIInfo`, and runtime-host types from the package root.
 
 ## Security defaults
 
@@ -79,20 +81,19 @@ actor-web connect ./topology.mjs ws://127.0.0.1:9000 --token gateway-secret --ex
 
 ## Programmatic API
 
+In a checkout, use the ordinary topology DSL. `createRuntimeHost` adds the
+operator interface; it is not needed for a local topology application.
+
 ```ts
 import { createRuntimeHost } from '@actor-web/cli';
-import { actor, defineTopology, defineBehavior, node } from '@actor-web/runtime';
+import { defineBehavior } from '@actor-web/runtime';
+import { actor, defineTopology, node } from '@actor-web/runtime/topology';
 
-const counter = defineBehavior()
+const counter = defineBehavior<{ type: 'INCREMENT' } | { type: 'GET_COUNT' }>()
   .withContext({ count: 0 })
-  .onMessage(({ message, context }) => {
-    if (message.type === 'INCREMENT') {
-      return { context: { count: context.count + 1 } };
-    }
-    if (message.type === 'GET_COUNT') {
-      return { reply: { count: context.count } };
-    }
-    return {};
+  .on({
+    INCREMENT: ({ context }) => ({ context: { count: context.count + 1 } }),
+    GET_COUNT: ({ context }) => ({ reply: { count: context.count } }),
   });
 
 const topology = defineTopology({
@@ -103,12 +104,20 @@ const topology = defineTopology({
 const started = await createRuntimeHost(topology);
 if (started.ok) {
   const host = started.value;
-  await host.send('counter', '{"type":"INCREMENT"}');
-  await host.stop();
+  try {
+    await host.send('counter', '{"type":"INCREMENT"}');
+  } finally {
+    await host.stop();
+  }
 }
 ```
 
 ## Removed surface
+
+Use `createRuntimeHostFromFile` to host a topology module, `executeCommand` to
+run individual console commands, and `actor-web serve --exec` for command
+scripts. Use `getCLIInfo` for programmatic CLI information. The module loader,
+script parser, and low-level package metadata helpers are internal.
 
 The old git-workflow console (`save`, `ship`, `sync`, git actor coordination,
 and similar commands) is not part of the distributed runtime-host package and

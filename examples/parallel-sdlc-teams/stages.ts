@@ -1,4 +1,5 @@
 import { ok, type PinnedDefinition, type Result, refuse, type Task } from './definitions.js';
+import type { ReleaseFact } from './storefront.js';
 
 export type TaskRevision = { taskId: string; taskRevision: number };
 export type CandidateBinding = TaskRevision & { candidateId: string };
@@ -8,7 +9,8 @@ export type Candidate = CandidateBinding & { kind: 'build'; label: string };
 export type Check = CandidateBinding & { kind: 'test'; passed: boolean };
 type Review = CandidateBinding & { kind: 'review'; decision: 'approve' };
 type Document = CandidateBinding & { kind: 'document'; summary: string };
-export type StageFact = Plan | Candidate | Check | Review | Document;
+export type StageFact = Plan | Candidate | Check | Review | Document | ReleaseFact;
+export type ReviewAdvice = { type: 'REVIEW_ADVICE'; receipt: unknown };
 
 export type ReviewRequest = {
   definition: PinnedDefinition;
@@ -89,6 +91,7 @@ export function documentLabel(candidate: Candidate, review: Review): Document {
 }
 
 export function describeFact(fact: StageFact): string {
+  if ('scenario' in fact) return fact.summary;
   switch (fact.kind) {
     case 'plan':
       return `Set label to “${fact.label}”.`;

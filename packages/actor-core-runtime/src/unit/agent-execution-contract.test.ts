@@ -27,6 +27,7 @@ import {
   validateAgentExecutionTrace,
 } from '../agent-execution-contract.js';
 import * as browserEntry from '../browser.js';
+import * as ownerEntry from '../execution-entry.js';
 import * as rootEntry from '../index.js';
 import * as nodeEntry from '../node.js';
 import {
@@ -180,13 +181,13 @@ function createEffectIntentReceipt(
 }
 
 describe('agent execution contract', () => {
-  it('exports the contract helpers from browser, node, and root entrypoints', () => {
-    expect(typeof rootEntry.createAgentExecutionTrace).toBe('function');
-    expect(typeof browserEntry.createAgentExecutionTrace).toBe('function');
-    expect(typeof nodeEntry.createAgentExecutionTrace).toBe('function');
-    expect(typeof rootEntry.toAgentExecutionReceiptFromEffectRecord).toBe('function');
-    expect(typeof browserEntry.toAgentExecutionReceiptFromEffectRecord).toBe('function');
-    expect(typeof nodeEntry.toAgentExecutionReceiptFromEffectRecord).toBe('function');
+  it('exports the supported helpers only from their owning entry', () => {
+    expect(ownerEntry.createAgentExecutionTrace).toBeTypeOf('function');
+    for (const entry of [rootEntry, browserEntry, nodeEntry])
+      expect(entry).not.toHaveProperty('createAgentExecutionTrace');
+    expect(ownerEntry.toAgentExecutionReceiptFromEffectRecord).toBeTypeOf('function');
+    for (const entry of [rootEntry, browserEntry, nodeEntry])
+      expect(entry).not.toHaveProperty('toAgentExecutionReceiptFromEffectRecord');
   });
 
   it('creates a versioned trace with ordered provider-neutral receipts', () => {

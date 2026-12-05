@@ -25,7 +25,7 @@ import { ActorSystemImpl, resolveSupervisionDecision } from '../actor-system-imp
 import type {
   ActorSupervisionPolicy as PublicActorSupervisionPolicy,
   ActorSupervisionStrategy as PublicActorSupervisionStrategy,
-} from '../index.js';
+} from '../topology-entry.js';
 import { defineBehavior } from '../unified-actor-builder.js';
 
 type SystemEventRecord = {
@@ -39,8 +39,8 @@ type CrashableMessage = { type: 'INC' } | { type: 'GET' } | { type: 'BOOM' };
 function createCrashableCounter() {
   return defineBehavior<CrashableMessage>()
     .withContext({ count: 0 })
-    .onMessage(({ message, actor }) => {
-      const { count } = actor.getSnapshot().context;
+    .onMessage(({ message, context }) => {
+      const { count } = context;
       if (message.type === 'INC') {
         return { context: { count: count + 1 } };
       }
@@ -360,22 +360,25 @@ describe('per-actor supervision policies (behavioral)', () => {
 
   it('system-event actor failure path keeps default restart behavior', async () => {
     // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
-    const address = (system as any).systemEventActorAddress as ActorAddress;
+    const internal = system as any;
+    const address = internal.systemEventActorAddress as ActorAddress;
     expect(address).toBeDefined();
 
     // Drive the failure path directly: the system-event actor's handler is
     // total over its message union, so a behavioral crash cannot be staged
     // through messages. This pins that a failure still restarts it under
     // the system defaults instead of silently opting it out.
-    // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
-    await (system as any).applySupervisionStrategy(
+    await internal.applySupervisionStrategy(
       address,
+      {
+        actorInstance: internal.actorInstances.get(address),
+        mailbox: internal.actorMailboxes.get(address),
+      },
       new Error('induced system actor failure')
     );
 
     expect(eventsFor(emitSystemEventSpy, 'actorRestarted', address)).toHaveLength(1);
-    // biome-ignore lint/suspicious/noExplicitAny: Testing private methods requires any
-    expect((system as any).actorMailboxes.has(address)).toBe(true);
+    expect(internal.actorMailboxes.has(address)).toBe(true);
 
     // The restarted system-event actor still receives system events.
     emitSystemEventSpy.mockClear();
@@ -385,7 +388,7 @@ describe('per-actor supervision policies (behavioral)', () => {
     ).toBe(true);
   }, 20_000);
 
-  it('exports supervision policy types from the public runtime index', () => {
+  it('exports supervision policy types from the public topology entry', () => {
     const strategy: PublicActorSupervisionStrategy = 'restart';
     const policy: PublicActorSupervisionPolicy = { strategy, maxRestarts: 1, withinMs: 1000 };
 

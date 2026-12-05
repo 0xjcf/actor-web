@@ -3,6 +3,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkLocalRuntimeActorAccess } from './check-local-runtime-actor-access.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const configPath = path.join(repoRoot, 'architecture.boundaries.json');
@@ -299,6 +300,21 @@ async function main() {
     });
   }
 
+  const applicationFiles = (
+    await Promise.all(
+      [
+        'examples',
+        'packages/actor-agent/src/hosted-agent.ts',
+        'packages/actor-core-runtime/src/serve-actor-web-http.ts',
+        'packages/actor-lattice/src/runtime.ts',
+        'packages/agent-workflow-cli/src/host/runtime-host.ts',
+      ].map(collectSourceFiles)
+    )
+  ).flatMap(({ files }) => files);
+  for (const violation of checkLocalRuntimeActorAccess(repoRoot, applicationFiles)) {
+    violations.push({ ...violation, file: relativePath(violation.file) });
+  }
+
   if (violations.length > 0) {
     console.error('Architecture boundary check failed:');
 
@@ -311,7 +327,7 @@ async function main() {
   }
 
   console.log(
-    `Architecture boundary check passed. Checked ${uniqueFiles.length} deterministic file(s).`
+    `Architecture boundary check passed. Checked ${uniqueFiles.length} deterministic and ${applicationFiles.length} application file(s).`
   );
 }
 

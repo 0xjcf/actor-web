@@ -3,7 +3,6 @@ import type {
   ActorAddress,
   ActorDirectory,
   ActorMessage,
-  DirectoryReadinessFact,
   MessageTransport,
 } from '../actor-system.js';
 import { parseActorPath } from '../actor-system.js';
@@ -16,8 +15,6 @@ import {
   type BroadcastChannelTransportEnvelope,
   createBroadcastChannelMessageTransport,
 } from '../broadcast-channel-message-transport.js';
-import type { DirectoryReadinessFact as BrowserDirectoryReadinessFact } from '../browser.js';
-import type { DirectoryReadinessFact as RootDirectoryReadinessFact } from '../index.js';
 import { Logger } from '../logger.js';
 import {
   createRuntimeNodeIdentity,
@@ -27,6 +24,7 @@ import {
   type RuntimeNodeIdentity,
 } from '../runtime-transport-contract.js';
 import type { RuntimeDirectoryEntry } from '../runtime-transport-protocol.js';
+import type { DirectoryReadinessFact } from '../transport-entry.js';
 import { defineBehavior } from '../unified-actor-builder.js';
 
 const transports: BroadcastChannelMessageTransport[] = [];
@@ -724,10 +722,10 @@ describe('ActorSystem BroadcastChannel directory readiness', () => {
         incarnation: 'tab-b-boot',
         status: 'syncing',
       };
-      const rootExport: RootDirectoryReadinessFact = syncing;
-      const browserExport: BrowserDirectoryReadinessFact = syncing;
-      expect(system.getClusterState().directoryReadiness).toEqual([rootExport]);
-      expect(browserExport.status).toBe('syncing');
+      const readiness: DirectoryReadinessFact = syncing;
+
+      expect(system.getClusterState().directoryReadiness).toEqual([readiness]);
+      expect(readiness.status).toBe('syncing');
       expect(system.getClusterState().nodes).toContain('tab-b');
 
       transport.releaseDirectorySync();
@@ -1177,7 +1175,7 @@ describe('ActorSystem BroadcastChannel directory readiness', () => {
       const replacementActor = await replacementTabBSystem.spawn(
         defineBehavior<{ type: 'GET_INCARNATION' }>()
           .withContext({ incarnation: 'replacement' })
-          .onMessage(({ actor }) => ({ reply: actor.getSnapshot().context.incarnation }))
+          .onMessage(({ context }) => ({ reply: context.incarnation }))
           .build(),
         { id: 'replacement-proof' }
       );

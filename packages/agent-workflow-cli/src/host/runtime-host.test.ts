@@ -11,18 +11,14 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { type ActorMessage, defineBehavior } from '@actor-web/runtime';
 import {
-  type ActorMessage,
   type AgentExecutionIdempotencySettlementOutcome,
-  actor,
   createInMemoryAgentSessionCheckpointStore,
-  defineBehavior,
-  defineTopology,
-  enableDevModeForCLI,
-  node,
-  type ProjectionTransportStatus,
-  resetDevMode,
-} from '@actor-web/runtime';
+} from '@actor-web/runtime/execution';
+import { enableDevModeForCLI, resetDevMode } from '@actor-web/runtime/node';
+import { actor, defineTopology, node } from '@actor-web/runtime/topology';
+import type { ProjectionTransportStatus } from '@actor-web/runtime/transport';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadModuleExport } from './load-module';
 import {
@@ -89,7 +85,7 @@ type AgentPackage = {
 
 async function loadAgentPackage(): Promise<AgentPackage | null> {
   try {
-    return (await import('@actor-web/agent')) as AgentPackage;
+    return (await import('@actor-web/agent/loop')) as AgentPackage;
   } catch {
     return null;
   }
@@ -614,9 +610,10 @@ describe('createRuntimeHost', () => {
       close: () => {},
     };
 
-    vi.doMock('@actor-web/runtime', async () => {
-      const actual =
-        await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime');
+    vi.doMock('@actor-web/runtime/browser', async () => {
+      const actual = await vi.importActual<typeof import('@actor-web/runtime/browser')>(
+        '@actor-web/runtime/browser'
+      );
       return {
         ...actual,
         createGatewaySource: () => commandSource,
@@ -634,7 +631,7 @@ describe('createRuntimeHost', () => {
     });
     expect(remoteHost.ok).toBe(true);
     if (!remoteHost.ok) {
-      vi.doUnmock('@actor-web/runtime');
+      vi.doUnmock('@actor-web/runtime/browser');
       return;
     }
 
@@ -668,7 +665,7 @@ describe('createRuntimeHost', () => {
       },
       transportReason: null,
     });
-    vi.doUnmock('@actor-web/runtime');
+    vi.doUnmock('@actor-web/runtime/browser');
   });
 
   it('rejects conflicting remote and distributed host options before startup', async () => {
@@ -699,9 +696,10 @@ describe('createRuntimeHost', () => {
       throw new Error('remote source should stay unopened during listActors');
     });
 
-    vi.doMock('@actor-web/runtime', async () => {
-      const actual =
-        await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime');
+    vi.doMock('@actor-web/runtime/browser', async () => {
+      const actual = await vi.importActual<typeof import('@actor-web/runtime/browser')>(
+        '@actor-web/runtime/browser'
+      );
       return {
         ...actual,
         createGatewaySource,
@@ -718,7 +716,7 @@ describe('createRuntimeHost', () => {
     });
     expect(remoteHost.ok).toBe(true);
     if (!remoteHost.ok) {
-      vi.doUnmock('@actor-web/runtime');
+      vi.doUnmock('@actor-web/runtime/browser');
       return;
     }
 
@@ -735,7 +733,7 @@ describe('createRuntimeHost', () => {
     ]);
 
     await remoteHost.value.stop();
-    vi.doUnmock('@actor-web/runtime');
+    vi.doUnmock('@actor-web/runtime/browser');
   });
 
   it('normalizes remote watch events to the same raw actor message shape as local watch', async () => {
@@ -771,9 +769,10 @@ describe('createRuntimeHost', () => {
       close: () => {},
     };
 
-    vi.doMock('@actor-web/runtime', async () => {
-      const actual =
-        await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime');
+    vi.doMock('@actor-web/runtime/browser', async () => {
+      const actual = await vi.importActual<typeof import('@actor-web/runtime/browser')>(
+        '@actor-web/runtime/browser'
+      );
       return {
         ...actual,
         createGatewaySource: () => commandSource,
@@ -790,7 +789,7 @@ describe('createRuntimeHost', () => {
     });
     expect(remoteHost.ok).toBe(true);
     if (!remoteHost.ok) {
-      vi.doUnmock('@actor-web/runtime');
+      vi.doUnmock('@actor-web/runtime/browser');
       return;
     }
 
@@ -813,7 +812,7 @@ describe('createRuntimeHost', () => {
       watching.value();
     }
     await remoteHost.value.stop();
-    vi.doUnmock('@actor-web/runtime');
+    vi.doUnmock('@actor-web/runtime/browser');
   });
 
   it('ranks disconnected remote readiness worse than degraded when aggregating source health', async () => {
@@ -861,9 +860,10 @@ describe('createRuntimeHost', () => {
       close: () => {},
     };
 
-    vi.doMock('@actor-web/runtime', async () => {
-      const actual =
-        await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime');
+    vi.doMock('@actor-web/runtime/browser', async () => {
+      const actual = await vi.importActual<typeof import('@actor-web/runtime/browser')>(
+        '@actor-web/runtime/browser'
+      );
       return {
         ...actual,
         createGatewaySource: () => commandSource,
@@ -881,7 +881,7 @@ describe('createRuntimeHost', () => {
     });
     expect(remoteHost.ok).toBe(true);
     if (!remoteHost.ok) {
-      vi.doUnmock('@actor-web/runtime');
+      vi.doUnmock('@actor-web/runtime/browser');
       return;
     }
 
@@ -902,7 +902,7 @@ describe('createRuntimeHost', () => {
     });
 
     await remoteHost.value.stop();
-    vi.doUnmock('@actor-web/runtime');
+    vi.doUnmock('@actor-web/runtime/browser');
   });
 
   it('fails closed when remote hosts are given local commandAdmission options', async () => {

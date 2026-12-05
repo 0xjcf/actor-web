@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, openSync, writeFileSync } from 'node:fs';
 import { type AgentTraceModel, createLlmProvider } from '@actor-web/agent';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
+import { resolveLocalGeneration } from '@actor-web/example-local-generation';
 import { evaluateResult, selectionChecks } from './evaluation.js';
 import {
   type CaseId,
@@ -26,6 +27,10 @@ import { scriptedProvider } from './scripted-provider.js';
 import { synthesisPrompts, synthesisSources } from './synthesis.js';
 
 const args = process.argv.slice(2);
+const live = args.includes('--live');
+const local = args.includes('--local');
+if (local && (live || args.includes('--responses') || args.includes('--reasoning-summary')))
+  throw new Error('--local cannot be combined with --live, --responses, or --reasoning-summary.');
 const valueFlags = new Set([
   '--case',
   '--strategy',
@@ -44,6 +49,7 @@ for (let index = 0; index < args.length; index++) {
   } else if (
     ![
       '--live',
+      '--local',
       '--compare',
       '--compare-hybrid',
       '--compare-gate',
@@ -63,7 +69,6 @@ const option = (name: string, fallback: string): string => {
   const index = args.indexOf(name);
   return index < 0 ? fallback : args[index + 1];
 };
-const live = args.includes('--live');
 const extended = args.includes('--compare-hybrid');
 const gateExperiment = args.includes('--compare-gate');
 const selectionExperiment = args.includes('--compare-selection');
@@ -149,34 +154,32 @@ const maxCalls =
     0
   );
 let dispatched = 0;
-const provider = live
-  ? createLlmProvider({
-      endpoint: 'https://api.openai.com/v1/chat/completions',
-      model: 'gpt-4.1-mini',
-      headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-      timeoutMs: 30_000,
-      parallelToolCalls: false,
-      fetch: (url, init) => {
-        if (++dispatched > maxCalls) throw new Error('Call budget exhausted.');
-        if (typeof init?.body !== 'string') throw new Error('Expected JSON request.');
-        return fetch(url, {
-          ...init,
-          body: JSON.stringify({
-            ...JSON.parse(init.body),
-            temperature: 0,
-            max_completion_tokens: 900,
-          }),
-        });
-      },
-    })
-  : scriptedProvider;
-const model: AgentTraceModel = {
-  provider: live ? 'openai' : 'scripted',
-  model: live ? 'gpt-4.1-mini' : 'observation-driven-rules',
-  settings: {
-    status: 'captured',
-    value: live ? { temperature: 0, max_completion_tokens: 900, parallelToolCalls: false } : {},
-  },
+const localGeneration = local ? resolveLocalGeneration(process.env) : undefined;
+const modelName = localGeneration?.model ?? 'gpt-4.1-mini';
+const generationProvider =
+  local || live
+    ? createLlmProvider({
+        endpoint: localGeneration
+          ? localGeneration.endpoint
+          : 'https://api.openai.com/v1/chat/completions',
+        model: modelName,
+        providerName: local ? 'local' : 'openai',
+        temperature: 0,
+        maxOutputTokens: 900,
+        ...(live ? { headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}` } } : {}),
+        timeoutMs: 30_000,
+        parallelToolCalls: false,
+        fetch: (url, init) => {
+          if (++dispatched > maxCalls) throw new Error('Call budget exhausted.');
+          return fetch(url, local ? { ...init, redirect: 'error' } : init);
+        },
+      })
+    : undefined;
+const provider = generationProvider ?? scriptedProvider;
+const model: AgentTraceModel = generationProvider?.modelMetadata ?? {
+  provider: 'scripted',
+  model: 'observation-driven-rules',
+  settings: { status: 'captured', value: {} },
 };
 const runs: unknown[] = [];
 const outputPath = option('--output', '');
@@ -185,7 +188,7 @@ const reportFile = outputPath ? openSync(outputPath, 'wx', 0o600) : undefined;
 const report = {
   schemaVersion: 1,
   recordedAt: new Date().toISOString(),
-  mode: live ? 'live' : 'scripted',
+  mode: local ? 'local' : live ? 'live' : 'scripted',
   model,
   bounds: {
     maxCalls,

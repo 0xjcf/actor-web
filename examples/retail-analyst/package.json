@@ -6,11 +6,14 @@
     "build": "tsc --module node16 --target es2022 --strict --skipLibCheck --outDir dist demo.ts evaluate.ts",
     "demo": "pnpm build && node dist/demo.js",
     "live": "pnpm build && node --env-file=../../.env.local dist/demo.js --live",
+    "local": "pnpm build && node --import ../local-generation/load-env.js dist/demo.js --local",
     "evaluate": "pnpm build && node dist/evaluate.js",
-    "evaluate:live": "pnpm build && node --env-file=../../.env.local dist/evaluate.js --live"
+    "evaluate:live": "pnpm build && node --env-file=../../.env.local dist/evaluate.js --live",
+    "evaluate:local": "pnpm build && node --import ../local-generation/load-env.js dist/evaluate.js --local"
   },
   "dependencies": {
     "@actor-web/agent": "workspace:*",
+    "@actor-web/example-local-generation": "workspace:*",
     "@actor-web/runtime": "workspace:*",
     "zod": "4.6.7"
   }

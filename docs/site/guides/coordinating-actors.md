@@ -1,13 +1,22 @@
 ---
 title: Coordinating actors
-description: Make actors react to each other with emit and subscriptions — choreography over orchestration.
+description: Choose direct messages for assigned work, subscriptions for live events, or Lattice for artifact readiness.
 ---
 
 # Coordinating actors
 
-When one actor's outcome should drive others, don't reach across a UI or a shell
-to wire them together. Let the producer **emit** a fact and let consumers
-**subscribe** — coordination stays inside the actor system.
+Choose by what the sender knows:
+
+- **“Tester, run these checks.”** Use [`send` or `ask`](/concepts/messages) when
+  you know which actor owns the work. Use `ask` if you need its reply.
+- **“A ticket shipped.”** Use `emit` and subscriptions when current listeners
+  should each react to a live event. The producer need not know who listens.
+- **“Tell Reviewer when both the receipt and the proof exist for this revision.”**
+  Use [Lattice](/guides/lattice-readiness) when readiness depends on stored,
+  versioned facts that can arrive in any order, even before a rule is registered.
+
+Use the simplest option that fits. The subscription example below needs neither
+an artifact store nor acknowledgments.
 
 ## 1. Emit the fact
 
@@ -23,21 +32,21 @@ return {
 
 ## 2. Wire the listeners
 
-Register the consumers against the producer's events:
+In a topology, declare the consumers alongside the actors. The runtime wires
+them when it starts:
 
 ```ts
-await system.subscribe(compareRef, {
-  subscriber: pipelineRef,
-  events: ['OUTCOME_RESOLVED'],
-});
-await system.subscribe(compareRef, {
-  subscriber: actorSystemRef,
-  events: ['OUTCOME_RESOLVED'],
-});
+// Inside defineTopology({ ... }), using keys from its actors map:
+subscriptions: [
+  { from: 'compare', to: ['pipeline', 'actorSystem'], events: ['OUTCOME_RESOLVED'] },
+],
 ```
 
 Emitted events land in each subscriber's mailbox as ordinary messages, so each
 consumer just handles `OUTCOME_RESOLVED` and decides its own reaction.
+If your host spawns actors directly instead, use
+`await system.subscribe(compareRef, { subscriber: pipelineRef, events: ['OUTCOME_RESOLVED'] })`
+once the refs exist.
 
 ## Choreography vs orchestration
 

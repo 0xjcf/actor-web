@@ -1,0 +1,493 @@
+{
+  "started": "2026-12-01T18:59:43.532Z",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "provider": "loopback Ollama, cached model; no retries",
+  "cases": [
+    {
+      "label": "full",
+      "lanes": [
+        {
+          "task": "checkout",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "double-click: Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1.\nlost-confirmation-retry: First confirmation dropped; client retries with new request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            },
+            {
+              "role": "review",
+              "state": "refused",
+              "output": "REVIEW_PROVIDER_RESPONSE_INVALID: The local model did not return a complete assistant message. · gemma4:26b-a4b-it-q4_K_M · bfdec5e4-5bb5-45a0-a554-a613d699a072 · 10083 ms"
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "output": ""
+            }
+          ]
+        },
+        {
+          "task": "profile",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"profile\",\"revision\":2,\"ignoreOlderResponses\":true}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "out-of-order-save: Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            },
+            {
+              "role": "review",
+              "state": "refused",
+              "output": "REVIEW_OUTPUT_INVALID: The local model response did not match the review schema. · gemma4:26b-a4b-it-q4_K_M · afc2dc55-5c08-443e-a4e6-ee1bdf73dec1 · 6570 ms"
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "output": ""
+            }
+          ]
+        }
+      ],
+      "reviewRequests": [
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "f6268bed-93b5-47ef-ba5a-49b282177cd8-candidate",
+          "taskRequest": "Prevent duplicate orders when a customer retries checkout after losing confirmation. After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order.",
+          "instruction": "Judge the tested candidate against the ticket using only the supplied evidence.",
+          "checks": [
+            {
+              "id": "double-click",
+              "observations": "Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            },
+            {
+              "id": "lost-confirmation-retry",
+              "observations": "First confirmation dropped; client retries with new request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            }
+          ],
+          "candidate": "{\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "a69730cb-6116-4ddf-a88f-b2dfd317cf18-candidate",
+          "taskRequest": "Keep a delayed save response from reverting a newer profile edit. With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status.",
+          "instruction": "Advise from the check record alone; do not read the candidate artifact.",
+          "checks": [
+            {
+              "id": "out-of-order-save",
+              "observations": "Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            }
+          ]
+        }
+      ],
+      "trace": [
+        {
+          "phase": "dispatch",
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "f6268bed-93b5-47ef-ba5a-49b282177cd8-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "bfdec5e4-5bb5-45a0-a554-a613d699a072",
+          "checkIds": ["double-click", "lost-confirmation-retry"]
+        },
+        {
+          "phase": "settled",
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "f6268bed-93b5-47ef-ba5a-49b282177cd8-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "bfdec5e4-5bb5-45a0-a554-a613d699a072",
+          "elapsedMs": 10083,
+          "validation": "failed",
+          "code": "REVIEW_PROVIDER_RESPONSE_INVALID"
+        },
+        {
+          "phase": "dispatch",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "a69730cb-6116-4ddf-a88f-b2dfd317cf18-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "afc2dc55-5c08-443e-a4e6-ee1bdf73dec1",
+          "checkIds": ["out-of-order-save"]
+        },
+        {
+          "phase": "settled",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "a69730cb-6116-4ddf-a88f-b2dfd317cf18-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "afc2dc55-5c08-443e-a4e6-ee1bdf73dec1",
+          "elapsedMs": 6570,
+          "validation": "failed",
+          "code": "REVIEW_OUTPUT_INVALID"
+        }
+      ]
+    },
+    {
+      "label": "broken",
+      "lanes": [
+        {
+          "task": "checkout",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"checkout\",\"revision\":1,\"deduplicateBy\":\"request\"}"
+            },
+            {
+              "role": "test",
+              "state": "refused",
+              "output": "CHECK_FAILED · double-click: Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1.\nlost-confirmation-retry: First confirmation dropped; client retries with new request ID. Server order IDs: order-1, order-2. Stored orders: 2."
+            },
+            {
+              "role": "review",
+              "state": "skipped",
+              "output": ""
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "output": ""
+            }
+          ]
+        },
+        {
+          "task": "profile",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"profile\",\"revision\":2,\"ignoreOlderResponses\":true}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "out-of-order-save: Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            },
+            {
+              "role": "review",
+              "state": "refused",
+              "output": "REVIEW_OUTPUT_INVALID: The local model response did not match the review schema. · gemma4:26b-a4b-it-q4_K_M · a730cc01-922a-4696-8057-1698547dcfa7 · 6236 ms"
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "output": ""
+            }
+          ]
+        }
+      ],
+      "reviewRequests": [
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "95a37abd-7330-4596-bf40-22d2201ba666-candidate",
+          "taskRequest": "Keep a delayed save response from reverting a newer profile edit. With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status.",
+          "instruction": "Advise from the check record alone; do not read the candidate artifact.",
+          "checks": [
+            {
+              "id": "out-of-order-save",
+              "observations": "Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            }
+          ]
+        }
+      ],
+      "trace": [
+        {
+          "phase": "dispatch",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "95a37abd-7330-4596-bf40-22d2201ba666-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "a730cc01-922a-4696-8057-1698547dcfa7",
+          "checkIds": ["out-of-order-save"]
+        },
+        {
+          "phase": "settled",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "95a37abd-7330-4596-bf40-22d2201ba666-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "a730cc01-922a-4696-8057-1698547dcfa7",
+          "elapsedMs": 6236,
+          "validation": "failed",
+          "code": "REVIEW_OUTPUT_INVALID"
+        }
+      ]
+    },
+    {
+      "label": "partial",
+      "lanes": [
+        {
+          "task": "checkout",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "double-click: Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            },
+            {
+              "role": "review",
+              "state": "refused",
+              "output": "REVIEW_OUTPUT_INVALID: The local model response did not match the review schema. · gemma4:26b-a4b-it-q4_K_M · 9dc9a872-70f4-4c8d-ac1b-e69664d579ed · 4801 ms"
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "output": ""
+            }
+          ]
+        },
+        {
+          "task": "profile",
+          "state": "Stopped",
+          "stages": [
+            {
+              "role": "plan",
+              "state": "completed",
+              "output": "With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status."
+            },
+            {
+              "role": "build",
+              "state": "completed",
+              "output": "Candidate: {\"feature\":\"profile\",\"revision\":2,\"ignoreOlderResponses\":true}"
+            },
+            {
+              "role": "test",
+              "state": "completed",
+              "output": "out-of-order-save: Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            },
+            {
+              "role": "review",
+              "state": "refused",
+              "output": "REVIEW_OUTPUT_INVALID: The local model response did not match the review schema. · gemma4:26b-a4b-it-q4_K_M · 59e20526-40c0-4d13-9fb0-638e5b8ffbd0 · 6401 ms"
+            },
+            {
+              "role": "document",
+              "state": "skipped",
+              "output": ""
+            }
+          ]
+        }
+      ],
+      "reviewRequests": [
+        {
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "03b368b2-0e77-40bc-a4e0-c4a4e0e8a6cd-candidate",
+          "taskRequest": "Prevent duplicate orders when a customer retries checkout after losing confirmation. After the order is recorded but its confirmation is lost, retrying the same submission must return the original order ID and leave exactly one order.",
+          "instruction": "Judge the tested candidate against the ticket using only the supplied evidence.",
+          "checks": [
+            {
+              "id": "double-click",
+              "observations": "Two clicks submitted the same request ID. Server order IDs: order-1, order-1. Stored orders: 1."
+            }
+          ],
+          "candidate": "{\"feature\":\"checkout\",\"revision\":2,\"deduplicateBy\":\"submission\"}"
+        },
+        {
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "1d1078d6-0f7c-41f5-87c4-318f0067895d-candidate",
+          "taskRequest": "Keep a delayed save response from reverting a newer profile edit. With two saves in flight and the newer acknowledgment delivered first, the final screen must retain the newer name and saved status.",
+          "instruction": "Advise from the check record alone; do not read the candidate artifact.",
+          "checks": [
+            {
+              "id": "out-of-order-save",
+              "observations": "Requests: 1 (Alex), 2 (Alex Rivera). Response order: 2, 1. Final screen: Alex Rivera; status: saved."
+            }
+          ]
+        }
+      ],
+      "trace": [
+        {
+          "phase": "dispatch",
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "03b368b2-0e77-40bc-a4e0-c4a4e0e8a6cd-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "9dc9a872-70f4-4c8d-ac1b-e69664d579ed",
+          "checkIds": ["double-click"]
+        },
+        {
+          "phase": "settled",
+          "taskId": "checkout",
+          "taskRevision": 4,
+          "candidateId": "03b368b2-0e77-40bc-a4e0-c4a4e0e8a6cd-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "9dc9a872-70f4-4c8d-ac1b-e69664d579ed",
+          "elapsedMs": 4801,
+          "validation": "failed",
+          "code": "REVIEW_OUTPUT_INVALID"
+        },
+        {
+          "phase": "dispatch",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "1d1078d6-0f7c-41f5-87c4-318f0067895d-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "59e20526-40c0-4d13-9fb0-638e5b8ffbd0",
+          "checkIds": ["out-of-order-save"]
+        },
+        {
+          "phase": "settled",
+          "taskId": "profile",
+          "taskRevision": 2,
+          "candidateId": "1d1078d6-0f7c-41f5-87c4-318f0067895d-candidate",
+          "model": "gemma4:26b-a4b-it-q4_K_M",
+          "callId": "59e20526-40c0-4d13-9fb0-638e5b8ffbd0",
+          "elapsedMs": 6401,
+          "validation": "failed",
+          "code": "REVIEW_OUTPUT_INVALID"
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    },
+    {
+      "type": "warning",
+      "message": "⚠️  [DEAD_LETTER_QUEUE] Dead letter added {messageType: SPAWN_CHILD, targetActorId: actor://local/guardian, reason: Actor stopped before delivery, attempts: 1}"
+    }
+  ]
+}

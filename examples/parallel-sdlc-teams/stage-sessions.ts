@@ -1,5 +1,5 @@
 import type { ActorAddress } from '@actor-web/runtime';
-import { type ActorSystem, defineBehavior } from '@actor-web/runtime/browser';
+import { type ActorSystem, defineBehavior } from '@actor-web/runtime';
 import {
   type Assignment,
   ok,
@@ -32,36 +32,81 @@ export function stageSessions(
   const records: StageRecord[] = structuredClone(recovery?.records ?? []);
   let reviewSessions = recovery?.reviewSessions ?? 0;
 
-  async function run<T>(role: Role, work: (sessionId: string) => T | Promise<T>) {
-    const behavior = defineBehavior<{ type: 'RUN_STAGE' }>()
+  // Host-side only. Each spawn captures its own identity and accepts exactly one invocation.
+  async function run<T>(
+    { role, dispatchId }: { role: Role; dispatchId: string },
+    work: (sessionId: string) => Result<T> | Promise<Result<T>>,
+    timeout = 2_000,
+    teamStopped?: AbortSignal
+  ) {
+    const sessionId = `${runId}-${role}`;
+    let finish: (result: Result<T>) => void;
+    const completed = new Promise<Result<T>>((resolve) => {
+      finish = resolve;
+    });
+    let closed = false;
+    let stopped = false;
+    function close(result: Result<T>) {
+      if (closed) return;
+      closed = true;
+      finish(result);
+    }
+    async function perform() {
+      try {
+        if (closed) return;
+        if (pace) await pace(role, { ...identity });
+        if (!closed) close(await work(sessionId));
+      } catch {
+        close(refuse('STAGE_FAILED'));
+      }
+    }
+    const behavior = defineBehavior<{ type: 'RUN_STAGE'; dispatchId: string }>()
       .withContext({ used: false })
-      .onMessage(async ({ message, context, actor }) => {
-        if (message?.type !== 'RUN_STAGE' || context.used) {
-          return { reply: refuse('INVALID_STAGE_RUN') };
-        }
-        try {
-          if (pace) await pace(role, { ...identity });
-          return { context: { used: true }, reply: ok(await work(actor.id)) };
-        } catch {
-          return { context: { used: true }, reply: refuse('STAGE_FAILED') };
-        }
+      .on({
+        RUN_STAGE({ context, message }) {
+          if (context.used || closed || dispatchId !== message.dispatchId) {
+            return { reply: refuse('INVALID_STAGE_RUN') };
+          }
+          return { context: { used: true }, reply: ok('accepted') };
+        },
+      })
+      .onStop(() => {
+        stopped = true;
+        close(refuse('STAGE_STOPPED'));
       });
     const session = await system.spawn(behavior, {
-      id: `${runId}-${role}`,
+      id: sessionId,
       supervision: { strategy: 'stop' },
     });
-    if (role === 'review') {
-      reviewSessions++;
-      recovery?.onReviewSpawn();
-    }
-    const { id, revision } = team[role];
-    const stage = { role, definition: { id, revision }, sessionAddress: session.address };
-    observe({ ...identity, ...stage, status: 'running' });
+    const timer = setTimeout(() => close(refuse('STAGE_TIMEOUT')), timeout);
+    const abort = () => close(refuse('TEAM_NOT_FOUND'));
+    teamStopped?.addEventListener('abort', abort, { once: true });
     try {
-      const result = await session.ask<Result<T>>({ type: 'RUN_STAGE' }, 2_000);
-      return { stage, result };
+      if (role === 'review') {
+        reviewSessions++;
+        recovery?.onReviewSpawn();
+      }
+      const { id, revision } = team[role];
+      const stage = { role, definition: { id, revision }, sessionAddress: session.address };
+      if (teamStopped?.aborted) return { stage, result: refuse('TEAM_NOT_FOUND') };
+      observe({ ...identity, ...stage, status: 'running' });
+      const admission = await session
+        .ask({ type: 'RUN_STAGE', dispatchId }, timeout)
+        .catch((error: unknown) => {
+          // No local reply was accepted. This says nothing about external work or receipts.
+          if (error instanceof Error && error.name === 'AskPatternTimeout')
+            return refuse('STAGE_TIMEOUT');
+          throw error;
+        });
+      if (!admission.ok) return { stage, result: admission };
+      // The actor owns the one-shot admission. The host invokes the authorized effect
+      // outside that turn; timeout/stop may settle completed even if the effect hangs.
+      void perform();
+      return { stage, result: await completed };
     } finally {
-      await session.stop();
+      teamStopped?.removeEventListener('abort', abort);
+      clearTimeout(timer);
+      if (!stopped) await session.stop();
     }
   }
 
@@ -75,18 +120,12 @@ export function stageSessions(
     return result;
   }
 
-  async function step<T, F extends StageFact>(
-    role: F['kind'],
-    work: () => T | Promise<T>,
-    accept: (value: T) => Result<F>
-  ) {
-    const { stage, result } = await run(role, work);
-    return settle(stage, result.ok ? accept(result.value) : result);
-  }
-
   const snapshot = () => ({
     reviewSessions,
     documented: records.some((stage) => stage.fact.kind === 'document'),
   });
-  return { run, settle, step, records, snapshot };
+  const readRecords = () => structuredClone(records);
+  return { run, settle, readRecords, snapshot };
 }
+
+export type StageSessions = ReturnType<typeof stageSessions>;

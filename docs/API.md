@@ -1,15 +1,20 @@
 # Actor-Web Runtime API
 
+This reference describes the checkout. For npm version compatibility and
+package entry points, start with the [public API map](site/api/index.md).
+
 Actor-Web provides actor runtimes, topology descriptors, browser/client sources,
 gateway projections, and runtime-to-runtime transports. The public API favors
 typed messages, topology-owned actors, and hexagonal boundaries.
 
 Read this guide in layers:
 
-1. Define actor behavior with `defineBehavior(...)`.
-2. Declare runtime ownership with `defineTopology(...)`.
-3. Start actor-owning locations with `serveNode(...)` or
-   `startNode(...)`.
+1. Define actor behavior with `defineBehavior(...).on({ ... })`.
+2. Declare placements with `defineTopology`, `actor`, and `node` from
+   `@actor-web/runtime/topology`. Start them with `startRuntime`; use
+   `runtime.actors.<key>` for a fixed actor and `.instance(params)` for a family.
+3. Only for separate deployment, host each participating node with `serveNode`
+   or `startNode`. This changes placement, not the behavior API.
 4. Connect thin UIs and dashboards with `createReadModelClient(...)` or
    `createGatewayReadModelSource(...)`.
 5. Add application ingress with `serveHttp(...)`.
@@ -19,14 +24,16 @@ Current guarantees:
 - Actor behavior handlers return `{ context, reply, emit }`.
 - Runtime-to-runtime transport uses the `MessageTransport` seam.
 - Gateway is a client projection/control channel, not cluster transport.
-- Built-in runtime transport is direct-peer and at-most-once.
+- Built-in runtime transport is direct-peer and uses bounded wire retry and
+  duplicate suppression; actor `send` remains best-effort.
 - Runtime peers and gateway clients can be authenticated before stream/peer
   admission.
 - Topology runners expose normalized runtime transport status with peer
   freshness and heartbeat-derived stale detection.
-- Gateway streams detect sequence gaps and resync from a bounded replay tail,
-  using in-memory storage by default and optionally restoring that tail from an
-  app-provided durable replay provider.
+- Gateway projection streams detect sequence gaps and resync from a contiguous
+  retained tail or fall back to the latest snapshot. Replay storage is in memory
+  by default; a lower-level hub can restore the tail from an app-provided
+  durable replay provider.
 - Topology runners can use a runtime peer discovery provider instead of only
   static `peers` maps.
 - Runtime transport telemetry, exporter plumbing, and the Node JSONL sink are
@@ -62,11 +69,12 @@ Use a gateway source when a page or client wants to observe/control an actor. Us
 `startNode(...)` or `serveNode(...)` when that process is an
 Actor-Web runtime location that owns actors.
 
-Recommended imports:
+For a local app use the [primary application imports](site/api/index.md#primary-application-imports).
+The following additional entries are for deployment and integration:
 
 ```ts
 // Shared topology and actor behavior.
-import { defineBehavior, defineFSM } from '@actor-web/runtime';
+import { defineBehavior, startRuntime } from '@actor-web/runtime';
 import { actor, defineTopology, node, supervisor, tool } from '@actor-web/runtime/topology';
 
 // Browser/client projection and browser worker runtime hosting.
@@ -74,7 +82,6 @@ import {
   createGatewayCommandSource,
   createReadModelClient,
   createGatewayReadModelSource,
-  startRuntime,
   startNode,
 } from '@actor-web/runtime/browser';
 
@@ -101,12 +108,9 @@ const shipmentBehavior = defineBehavior()
     routeNotes: 'pending route plan',
     timeline: [],
   })
-  .onMessage(({ message, context }) => {
-    if (message.type === 'GET_SHIPMENT_COUNT') {
-      return { reply: context.shipmentCount };
-    }
-  })
-  .build();
+  .on({
+    GET_SHIPMENT_COUNT: ({ context }) => ({ reply: context.shipmentCount }),
+  });
 ```
 
 `.build()` is optional everywhere it appears in this document — topology
@@ -118,9 +122,12 @@ Handler context:
 - `message`: incoming actor message.
 - `context`: current actor context when `.withContext(...)` or
   `.withMachine(...)` provides one.
-- `tools`: actor tool ports assigned by topology and implemented by the node
-  runner.
-- `actor`: advanced state/machine inspection when needed.
+
+These are the only fields on ordinary handlers. Use `.on({ TYPE: handler })`
+for an exhaustive table of commands with inferred replies, or `.onMessage(fn)`
+for a catch-all. An explicitly tool-enabled handler also receives `tools`.
+There is no actor instance or `ask` callback. Use `{ reply }` to answer the
+caller; hosts use `ref.ask(message)` outside the turn.
 
 Handler result:
 
@@ -148,6 +155,8 @@ emits, replies, and context updates stay in `onTransition(...)`.
 domain state, pair it with `withContext(...)` as shown below.
 
 ```ts
+import { defineFSM } from '@actor-web/runtime';
+
 const shipmentFSM = defineFSM({
   initial: 'idle',
   states: {
@@ -362,19 +371,19 @@ supervisors: {
   serverLogistics: supervisor({
     node: 'server',
     strategy: 'one-for-one',
-    children: ['shipment', 'routing'],
+    children: ['shipment'],
   }),
 }
 ```
 
-The topology builder validates supervisor node keys and child actor keys. Current
-runtime enforcement is intentionally basic: actor failures are restarted through
-the runtime's per-actor restart guardrails. Topology-specific group strategies
-such as `one-for-all` and `rest-for-one` are metadata-only until the supervision
-enforcement slice is completed; today they fall back to independent per-actor
-restart behavior rather than restarting or stopping sibling actors as a group.
+The topology builder requires the supervisor and its children to run on the
+same node. `serveNode` and `startNode` register and enforce the groups owned by
+their node. In-process `startRuntime` uses `startNode` for each selected node,
+so those same supervisor groups and per-actor policies apply.
+See [Supervision & fault tolerance](site/concepts/supervision.md) for restart
+strategies, restart budgets, and restrictions on parameterized children.
 
-### Tools For Agents
+### Tools for effectful actors
 
 Tools are topology ports. Declare them once, assign them to actors, and implement
 them in the node runner that hosts those actors.
@@ -388,77 +397,21 @@ Tool access has three layers:
 Root tools do not automatically become available to every actor. Actor behavior
 only receives tools explicitly assigned to that actor.
 
-```ts
-import type { ActorToolExecutor } from '@actor-web/runtime';
-
-type ScanInput = { label: string; destination: string };
-type ScanResult = { accepted: boolean; label: string };
-type RouteResult = { carrier: string; eta: string; routeNotes: string };
-type LogisticsTools = {
-  'provider.scan.verify': ActorToolExecutor<ScanInput, ScanResult>;
-  'route.plan': ActorToolExecutor<ScanInput, RouteResult>;
-};
-
-const scanShipmentBehavior = defineBehavior()
-  .withContext({ status: 'idle', latestScan: null })
-  .withTools<LogisticsTools>()
-  .onMessage(async ({ message, context, tools }) => {
-    if (message.type === 'SCAN_LABEL') {
-      const scan = await tools.execute('provider.scan.verify', message);
-
-      return {
-        context: {
-          ...context,
-          latestScan: scan,
-        },
-        emit: [{ type: 'PROVIDER_SIGNAL_RECORDED' }],
-      };
-    }
-  })
-  .build();
-
-const logistics = defineTopology({
-  tools: [tool('provider.scan.verify'), tool('route.plan')],
-  nodes: {
-    server: node('logistics-server-runtime'),
-  },
-  actors: {
-    shipment: actor({
-      id: 'logistics-shipment',
-      node: 'server',
-      behavior: scanShipmentBehavior,
-      tools: ['provider.scan.verify', 'route.plan'],
-    }),
-  },
-});
-
-const server = await serveNode(logistics, {
-  node: 'server',
-  tools: {
-    'provider.scan.verify': async (input) => ({
-      accepted: true,
-      label: String(input.label),
-    }),
-    'route.plan': async (input) => ({
-      carrier: 'Northline Express',
-      eta: '24h',
-      routeNotes: `Route through ${String(input.destination)}`,
-    }),
-  },
-});
-```
+See [Wire a tool end to end](site/concepts/tools.md#wire-a-tool-end-to-end) for a
+complete, type-checked example of a command, nullable actor context, tool
+implementation, and topology allowlist. The same `tools` registry can be
+supplied to `serveNode(...)` for a separate Node host.
 
 Actor behavior uses assigned tools from the handler context. The node runner
 implements those tool ports at the process boundary. `withTools<TRegistry>()`
-is type-only; it makes `tools.execute(...)` infer tool payload and result
-shapes, while topology actor `tools` still controls runtime least-privilege
-access. A runner can register additional tools, but an actor cannot execute a
-tool that is not assigned to that actor.
+adds the typed `tools` field to the handler at runtime. It does not grant a
+capability: a node may register tools the actor is not allowed to execute.
 
-This is the recommended agent pattern: the actor owns state, routing, emitted
-facts, and transition constraints; tools are explicit ports for outside
-capabilities such as model calls, scanners, payment providers, search, or
-workflow engines.
+For a bounded model assignment, see the
+[checkout `createAgent` walkthrough](site/guides/hosted-agent.md).
+The host registers the provider as the loop's internal `llm` tool.
+Application tools are declared in `spec.tools` and need both a grant and a
+handler; the model cannot request `llm`.
 
 ## Common Deployment Shapes
 
@@ -551,6 +504,8 @@ share a `MessagePort`. This is useful for browser-local demos, embedded worker
 edges, or service worker proofs.
 
 ```ts
+import { createMessagePortTransport } from '@actor-web/runtime/transport';
+
 const channel = new MessageChannel();
 
 const transport = createMessagePortTransport({
@@ -595,8 +550,8 @@ Topology actors expose the same source factory names everywhere:
 | --- | --- | --- |
 | `readModel(opts)` | the host only projects snapshots/events | pass as `igniteCore({ source })` |
 | `source(opts)` | the host projects state and intentionally sends commands | pass as `igniteCore({ source })` |
-| `commands(opts)` | the host owns command/control without projection replay | pass as `igniteCore({ source })` |
-| `session(opts)` | the host intentionally separates read and command handles with one lifecycle hook | pass `session.commands` when Ignite commands; pass `session.readModel` for read-only projection |
+| `commands(opts)` | the host sends commands without gateway snapshots, emitted events, or replay | pass as `source` only for command-only use |
+| `session(opts)` | the host manages separate read and command handles with one `close()` | pass `session.readModel` for display or `session.commands` for command-only use |
 
 `opts` is `GatewaySourceOptions`: `{ gateway: { url, scope?, auth? },
 streamId?, createSocket?, clientVersion? }`. It is gateway/transport
@@ -604,11 +559,13 @@ configuration, not actor identity. The actor is selected by the topology path
 (`logistics.actors.shipment`); `gateway.scope.params` carries product filters
 such as tenant, document, shipment, or vehicle ids.
 
-For Ignite Element, the target API keeps this read-model source as the default
-`source` for `ignite-element/actor-web`. Components that only render live
-projection state should not need a command-capable source:
+For Ignite Element `3.0.0-beta.19`, use `ignite-element/actor-web/web` when
+a custom element should create and own its source. A display-only element
+only needs a read model:
 
 ```ts
+import { igniteCore } from 'ignite-element/actor-web/web';
+
 const shipmentCard = igniteCore({
   source: () =>
     logistics.actors.shipment.readModel({
@@ -616,8 +573,8 @@ const shipmentCard = igniteCore({
     }),
 
   states: ({ context, transport }) => ({
-    shipmentId: context.shipmentId,
-    status: context.status,
+    shipmentId: context?.shipmentId,
+    status: context?.status ?? 'pending',
     syncState: transport.state,
   }),
 });
@@ -636,9 +593,8 @@ const shipmentCard = igniteCore({
       gateway: { url: 'ws://127.0.0.1:4100' },
     }),
 
-  commands: ({ actor }) => ({
-    cancel: (shipmentId: string) =>
-      actor.send({ type: 'CANCEL_SHIPMENT', shipmentId }),
+  commands: ({ source: actor }) => ({
+    reset: () => actor.send({ type: 'RESET_SHIPMENT' }),
   }),
 });
 ```
@@ -646,41 +602,34 @@ const shipmentCard = igniteCore({
 Generic browser clients that do not use Ignite can still compose a read-model
 client and command-capable source explicitly when that is the product shape.
 
-`ignite-element/actor-web` should treat `close()` as the Actor-Web cleanup hook,
-equivalent to `stop()` for handles, so product code does not need to adapt
-`{ source, stop: () => source.close() }` by hand.
+The `/web` adapter closes factory-created Actor-Web handles on element detach.
+Use `ignite-element/actor-web` to pass an existing (borrowed) source to a web
+host or to a DOM-free runtime. Ignite releases its own subscriptions; the
+application calls `source.close()` separately.
 
 For single-process proofs, use `startRuntime(...)` instead of
 hand-starting every topology node and manually adapting ActorRefs. It starts the
 selected topology nodes over an in-memory transport network and exposes each
-actor at the top level with the Ignite-friendly source shape:
+actor under `runtime.actors`, including its Ignite-friendly source factories:
 
 ```ts
-const runtime = await startRuntime(logistics, {
-  tools: {
-    'routing.plan': async (input) => ({
-      carrier: 'Northline Express',
-      eta: '24h',
-      routeNotes: `Route through ${String(input.destination)}`,
-    }),
-  },
-});
+const runtime = await startRuntime(logistics, { nodes: ['server', 'worker'] });
 
-const dashboard = igniteCore({
-  source: ({ host }) => runtime.dashboard.readModel({ host }),
+const shipmentDashboard = igniteCore({
+  source: () => runtime.actors.shipment.readModel(),
+  states: ({ context }) => ({ status: context.status }),
 });
 ```
 
-`readModel({ host })` accepts Ignite's host-context object so product code can
-pass the source factory arguments straight through. Use `commands({ host })` as
-the Ignite `source` when a host intentionally owns command/control but does not
-need projection replay. Use `source({ host })` when the same component needs
-both projection and command capability.
+With the same `/web` import, call `.readModel()` inside the per-mount
+factory, or `.source()` if the dashboard also sends commands. For headless
+execution pass `runtime.actors.shipment.source()` as a handle to the base
+`ignite-element/actor-web` entry point instead.
 `source.close()` closes that source's subscriptions; `runtime.stop()` closes
 every source the runtime opened and then stops all started Actor-Web nodes.
-App-owned runtimes should call `runtime.stop()` during teardown. Ignite-owned
-isolated sources can rely on `close()` or an `AbortSignal` passed to
-`readModel(...)`/`commands(...)`.
+App-owned runtimes should call `runtime.stop()` during teardown. See the
+[headless runtime guide](./site/guides/agent-runtime.md) for command results
+and projection/event subscriptions.
 
 Outside Ignite, use an explicit command helper when the host owns
 command/control without a projection stream:
@@ -800,7 +749,6 @@ const server = await serveNode(logistics, {
   },
 });
 
-const shipment = server.requireActor('shipment');
 console.log(server.getGatewayUrl());
 console.log(server.getTransportUrl());
 ```
@@ -1010,10 +958,10 @@ Ignite validation where the app owns runtime startup and teardown.
 ```ts
 const runtime = await startRuntime(logistics);
 
-const shipmentProjection = runtime.shipment.readModel();
-const shipmentCommands = runtime.shipment.commands();
+const shipment = runtime.actors.shipment;
+const shipmentProjection = shipment.readModel();
 
-await shipmentCommands.send({
+await shipment.send({
   type: 'CREATE_SHIPMENT',
   shipmentId: 'shipment-1001',
 });
@@ -1023,15 +971,16 @@ await runtime.stop();
 
 The returned runtime exposes:
 
-- `runtime.actorKey.readModel({ host?, signal? })`
-- `runtime.actorKey.source({ host?, signal? })`
-- `runtime.actorKey.commands({ host?, signal? })`
-- `runtime.actorKey.session({ host?, signal? })`
-- `runtime.actorKey.actor()`
-- `runtime.actors.actorKey` for the same helpers without top-level access
-- `runtime.nodes` for node handles and focused test flushing
-- `runtime.getActor(key)` / `runtime.requireActor(key)`
-- `runtime.stop()`
+- `runtime.actors.actorKey.send(message)` / `.ask(message)` for a fixed actor.
+- `runtime.actors.actorFamily.instance(params)` to select a concrete actor before messaging it.
+- `runtime.actors.actorKey.readModel()` for read-only UI, or `.commands()` /
+  `.session()` when an integration needs a closable source.
+- `runtime.nodes` for node handles and focused test flushing.
+- `runtime.stop()` for shutdown.
+
+Use the keyed handle for application messages and sources. For node-level
+integrations that need a fixed actor's full ref, use the owning node's `actors`
+map: `node.actors.shipment.require()`.
 
 ## Gateway
 
@@ -1092,9 +1041,10 @@ Gateway replay/resync:
 - The served gateway keeps a bounded replay tail for snapshots, events, and
   transition frames.
 - By default that replay tail is in-memory only. `createRuntimeGatewayHub()`
-  also accepts an optional `replayStorage` provider that can load/store the
-  bounded tail by `replaySessionId` plus an internal scoped storage stream key
-  derived from the visible `streamId` and subscription `scope`.
+  from `@actor-web/runtime/node` also accepts an optional `replayStorage`
+  provider that can load/store the bounded tail by `replaySessionId` plus an
+  internal scoped storage stream key derived from the visible `streamId` and
+  subscription `scope`.
 - Authenticated resume uses owner-bound replay session ids as an intentional
   storage-key rotation. The gateway does not dual-read legacy plain
   `lastConnectionId` storage keys because that would weaken the owner binding
@@ -1102,9 +1052,9 @@ Gateway replay/resync:
 - Replay storage load/store failures stay non-fatal. Use
   `onReplayStorageError` if you need an operator hook for degraded durable
   recovery; those events still report the visible client `streamId`.
-- If the requested range is still buffered, the gateway replays those frames.
-- If the range is unavailable, the gateway sends a fresh latest snapshot and
-  then resumes live status/events.
+- For full streams, if the retained frames begin at the requested sequence and
+  are contiguous, the gateway replays them. Otherwise it sends the latest
+  snapshot and resumes live status/events.
 - Rolling forward to owner-bound replay keys and then rolling back to older
   binaries can lose replay continuity for existing sessions. Preserve continuity
   only by planning a separate replay-storage migration or storage-contract task;
@@ -1112,8 +1062,8 @@ Gateway replay/resync:
 
 This is projection recovery, not event sourcing, exactly-once delivery, or
 cluster transport. The optional provider only hardens the gateway-owned replay
-tail; if the stored range is unavailable, clients still recover to the latest
-snapshot.
+tail. It stores observed frames, not events emitted while the stream was
+detached. Snapshot recovery does not reconstruct those missed events.
 
 ## Runtime Transport
 
@@ -1128,7 +1078,7 @@ Read the current state through `system.getClusterState()` or the `clusterState`
 field returned by `system.getSystemStats()`:
 
 ```ts
-import type { ClusterState, DirectoryReadinessFact } from '@actor-web/runtime';
+import type { ClusterState, DirectoryReadinessFact } from '@actor-web/runtime/transport';
 
 const cluster: ClusterState = system.getClusterState();
 const readiness: readonly DirectoryReadinessFact[] | undefined =
@@ -1153,7 +1103,8 @@ Compatibility semantics are explicit:
   not support readiness reporting;
 - `directoryReadiness: []` means the producer supports it and has no remote
   peers;
-- Actor-Web's `ActorSystemImpl` always supplies the collection.
+- The actor system returned by `createActorSystem()` always supplies the
+  collection.
 
 Automatic transport connection, explicit `join()`, and a connected-peer
 `lookup()` miss share one deduplicated readiness attempt. `join()` remains
@@ -1170,15 +1121,16 @@ latency and failure remain observable. Ordinary `send()` remains at-most-once;
 Actor-Web does not buffer or retry application messages while directory sync is
 pending.
 
-`DirectoryReadinessFact` is exported from both `@actor-web/runtime` and
-`@actor-web/runtime/browser`. It is ActorSystem lifecycle observability, not a
-new actor behavior, topology, transport, or delivery primitive. See
+`ClusterState` and `DirectoryReadinessFact` are public types on
+`@actor-web/runtime/transport`. They describe ActorSystem lifecycle
+observations, not new actor behavior or delivery primitives. See
 [Actor-Web Directory Readiness](./actor-web-directory-readiness-design.md) for
 the architecture and non-goals.
 
 ### `MessageTransport`
 
-`MessageTransport` is the distributed runtime seam:
+`MessageTransport` from `@actor-web/runtime/transport` is the distributed
+runtime seam:
 
 ```ts
 interface MessageTransport {
@@ -1224,9 +1176,11 @@ transport URLs.
 ## MessagePort Transport
 
 `createMessagePortTransport(options)` adapts an existing `MessagePort` into the
-`MessageTransport` seam. It is exported from `@actor-web/runtime/browser`.
+`MessageTransport` seam. Import it from `@actor-web/runtime/transport`.
 
 ```ts
+import { createMessagePortTransport } from '@actor-web/runtime/transport';
+
 const channel = new MessageChannel();
 worker.postMessage({ type: 'bind-runtime-port' }, [channel.port2]);
 
@@ -1246,8 +1200,8 @@ owns creating and transferring the port.
 ## BroadcastChannel Transport
 
 `createBroadcastChannelMessageTransport(options)` adapts the browser
-`BroadcastChannel` API into the `MessageTransport` seam. It is exported from
-`@actor-web/runtime/browser`.
+`BroadcastChannel` API into the `MessageTransport` seam. Import it from
+`@actor-web/runtime/transport`.
 
 Use this for same-origin browser contexts that can share a named channel, such
 as tabs, workers, and embedded browser runtime hosts. BroadcastChannel is a
@@ -1257,10 +1211,12 @@ node identity before delivering peer payloads to the transport core.
 ## WebRTC Transport
 
 `createWebRtcMessageTransport(options)` adapts browser `RTCDataChannel`
-connections into the `MessageTransport` seam. It is exported from
-`@actor-web/runtime/browser`.
+connections into the `MessageTransport` seam. Import it from
+`@actor-web/runtime/transport`.
 
 ```ts
+import { createWebRtcMessageTransport } from '@actor-web/runtime/transport';
+
 const transport = createWebRtcMessageTransport({
   nodeAddress: 'browser-a',
   bootstrap: {
@@ -1283,22 +1239,12 @@ shared transport core.
 
 ## Runtime Transport Contract
 
-The runtime transport contract exports:
-
-- `RuntimeNodeIdentity`
-- `RuntimeTransportFrame`
-- `RuntimeTransportAckFrame`
-- `RuntimeTransportHandshake`
-- `RuntimeTransportHeartbeatFrame`
-- `createRuntimeTransportMessageId(...)`
-- `RUNTIME_TRANSPORT_PROTOCOL_VERSION`
-- `DEFAULT_RUNTIME_TRANSPORT_MAX_FRAME_BYTES`
-- `createRuntimeTransportStreamHost(...)`
-- validation helpers for identity, handshake, runtime frames, ack frames, and
-  heartbeat frames
-- `measureRuntimeTransportFrameBytes(...)`,
-  `normalizeRuntimeTransportMaxFrameBytes(...)`, and
-  `validateRuntimeTransportFramePayloadSize(...)`
+Use `@actor-web/runtime/transport` to implement `MessageTransport` or
+`RemoteMessageRouter`, adapt a duplex link with `defineTransport` or
+`fromDuplex`, or obtain peer and projection status. Connect built-in peers
+through `serveNode` or `startNode`. The frame envelope, handshake/ACK types,
+protocol constants, and wire validators are runtime implementation details,
+not package exports.
 
 Runtime transport frames include a `messageId`. Built-in WebSocket,
 BroadcastChannel, and WebRTC transports keep a bounded per-peer idempotency
@@ -1315,32 +1261,36 @@ the frame `messageId`. This is opt-in and additive:
   not treated as accepted.
 
 Node and browser WebSocket transports also exchange `runtime.transport.ack`
-frames for valid runtime frames. Bounded retry is limited to internal
-`__runtime.*` control traffic. User actor `send` still remains at-most-once by
-default.
+frames for valid runtime frames. Bounded retry covers `__runtime.*` frames,
+including `__runtime.remote.send` and `__runtime.topology.event`. These ACKs
+confirm receipt at the transport, not a mailbox enqueue or handler completion.
+User actor `send` retains at-most-once semantics, not guaranteed delivery.
 
 Both WebSocket transports keep a bounded per-peer outbound queue. The default
-limit is `1024` queued data frames. When the queue is full, `send(...)` rejects
-and the transport emits backpressure telemetry instead of buffering without a
-limit. Ack and heartbeat control frames stay minimal and direct.
+limit is `1024` queued data frames. When the queue is full,
+`MessageTransport.send(...)` rejects and the transport emits backpressure
+telemetry. The runtime can log and dead-letter remote delivery failures without
+rejecting actor `send(...)`. Ack and heartbeat control frames stay minimal and
+direct.
 
-Both WebSocket transports also enforce a max serialized runtime-frame size before
-enqueueing. The default is `DEFAULT_RUNTIME_TRANSPORT_MAX_FRAME_BYTES` (`1 MiB`)
-and can be overridden with `maxFrameBytes` on the Node or browser WebSocket
-transport options. Oversized sends reject with `payload_too_large`, emit
+Both WebSocket transports also enforce a `1 MiB` serialized runtime-frame
+limit before enqueueing. Oversized sends reject with `payload_too_large`, emit
 `frame.dropped` telemetry with `frameBytes` and `maxFrameBytes`, and do not
 consume the peer sequence or hit the wire.
 
-`createRuntimeTransportStreamHost(...)` adds a credit-based stream protocol over
-the existing `MessageTransport`. It is intended for incremental agent and tool
-output such as LLM tokens, progress facts, and stdout-like text chunks. Stream
-messages are ordinary `__runtime.stream.*` runtime control frames, so existing
-ordering, max-frame validation, ack/retry for runtime control traffic, and
+`createRuntimeTransportStreamHost(...)` from `@actor-web/runtime/transport`
+adds a credit-based stream protocol over the existing `MessageTransport`. It is
+intended for incremental agent and tool output such as LLM tokens, progress
+facts, and stdout-like text chunks. Stream messages are ordinary
+`__runtime.stream.*` runtime control frames, so existing
+ordering, max-frame validation, runtime-frame ack/retry, and
 transport queue backpressure still apply. A sender can write only while it has
 receiver credit; the receiver grants more credit after each chunk handler
 settles.
 
 ```ts
+import { createRuntimeTransportStreamHost } from '@actor-web/runtime/transport';
+
 const outputStreams = createRuntimeTransportStreamHost({
   transport,
   nodeAddress: 'worker',
@@ -1376,11 +1326,12 @@ Runtime transport rejection covers:
 
 ## Telemetry And Stats
 
-Runtime-native telemetry is available without adding OpenTelemetry:
+Runtime-native telemetry from `@actor-web/runtime/transport` is available
+without adding OpenTelemetry:
 
 - `RuntimeTransportTelemetryEvent`
 - `RuntimeTransportStats`
-- `RuntimeTransportPeerStats`
+- `RuntimeTransportStatus` and `RuntimePeerStatus`
 - `RuntimeTransportTelemetryObserver`
 - `createRuntimeTransportTelemetryExporter(...)`
 - `createInMemoryRuntimeTransportTelemetrySink(...)`
@@ -1392,8 +1343,8 @@ cache evictions, idempotency provider claim/duplicate/error counters, outbound
 queue depth, backpressure drops, validation drops, sequence gaps, and last-seen
 timestamps.
 
-`getRuntimeTransportStatus(...)` and `getRuntimePeerStatus(...)` also expose an
-additive `idempotency` view with:
+Started nodes expose an `idempotency` view through their
+`getTransportStatus()` and `getPeerStatus(nodeAddress)` methods, with:
 
 - cache window size,
 - provider enabled/disabled state,
@@ -1405,10 +1356,10 @@ instance:
 
 ```ts
 import {
-  createRuntimeTransportTelemetryExporter,
   createRuntimeTransportTelemetryJsonlFileSink,
   serveNode,
 } from '@actor-web/runtime/node';
+import { createRuntimeTransportTelemetryExporter } from '@actor-web/runtime/transport';
 
 const telemetry = createRuntimeTransportTelemetryExporter({
   sink: createRuntimeTransportTelemetryJsonlFileSink('./runtime-telemetry.jsonl'),
@@ -1439,14 +1390,24 @@ WebSocket transport path, see
 
 ## Package Boundaries
 
-- `@actor-web/runtime`: universal actor behavior, actor system,
-  `MessageTransport`, runtime contracts, telemetry types, and low-level shared
-  types.
-- `@actor-web/runtime/topology`: browser-safe topology descriptor helpers.
-- `@actor-web/runtime/browser`: browser-safe Actor-Web client/source,
-  MessagePort and BroadcastChannel transports, and browser worker runtime
-  hosting.
-- `@actor-web/runtime/node`: Node/server topology runner and HTTP ingress
-  adapter.
+- `@actor-web/runtime`: portable behavior and system factories and public
+  actor, ref, message, and tool contracts.
+- `@actor-web/runtime/topology`: topology descriptors, types, and declarations.
+- `@actor-web/runtime/browser`: gateway-backed sources and clients, and
+  browser/worker node hosting.
+- `@actor-web/runtime/node`: server node hosting and HTTP ingress, the gateway
+  hub, and Node filesystem/provider adapters.
+- `@actor-web/runtime/source`: platform-neutral source contracts and adapters
+  for an existing actor ref.
+- `@actor-web/runtime/transport`: transport/router contracts, worker adapters,
+  discovery and auth, status, and telemetry.
+- `@actor-web/runtime/execution`: command admission, receipts and traces,
+  tool delivery, and checkpoints.
+- `@actor-web/runtime/event-sourcing`: event-store factories and contracts.
+- `@actor-web/runtime/definition`: checkout-only validation for a limited
+  XState v5 JSON profile; does not execute a machine.
 
-Node-only APIs are not exported from the browser entrypoint.
+Use the runtime root for shared actor logic in Node, browser, and worker code.
+Keep `/node` out of browser bundles. See the
+[migration guide](site/api/index.md#migrating-existing-imports) for former
+aliases and moved contracts.

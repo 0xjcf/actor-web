@@ -2,15 +2,15 @@
 
 ## Status and purpose
 
-This is a living, non-normative learning guide for understanding Actor-Web's
-architecture from the bottom up. It connects foundational material to the
-actual APIs and guarantees in this repository so that study produces usable
-design judgment, not just vocabulary.
+**Historical study guide.** The architecture and maturity claims below
+describe the July 2026 snapshot, not today's runtime or workflow policy. FAS
+references are preserved for context; FAS is retired from Actor-Web. See
+[repository guidance](../AGENTS.md#work-queue) for current workflow ownership
+and the companion workspace fixture.
 
-Completed weekly modules live in the
-[Actor-Web learning product](./learning/README.md), which separates a readable
-book from a hands-on workbook and interactive labs. Week 1 is complete across
-all three surfaces; later weeks remain planned until their content is complete.
+Start with the [current learning guide, workbook, and labs](./learning/README.md)
+for exercises, or the [API map](./site/api/index.md) for current package and
+release details.
 
 Snapshot used for this guide: `@actor-web/runtime` and `@actor-web/testing`
 `0.2.0`, plus the recoverable CLI-host work merged by
@@ -109,11 +109,10 @@ Design question I can now answer:
 
 ## The architecture in one picture
 
-This is the **accepted target-state authority map**, not a claim that every
-box is a current published guarantee. It combines the current actor/runtime
-foundation with candidate admission, checkpoint, receipt, and recovery seams
-and the still-target FAS conformance boundary. The maturity table below is the
-authority for what is current, candidate, accepted target, or deferred.
+This diagram records the **target-state authority map from the snapshot**.
+It combines the runtime foundation at that time with candidate admission,
+checkpoint, receipt, and recovery seams and the former FAS conformance
+boundary. The maturity table below describes that snapshot only.
 
 ```mermaid
 flowchart TB
@@ -720,7 +719,7 @@ admitted command
 
 Read:
 
-1. [`index.ts` in `@actor-web/agent`](../packages/actor-agent/src/index.ts)
+1. [`agent-loop.ts` in `@actor-web/agent`](../packages/actor-agent/src/agent-loop.ts)
 2. [`agent-session-checkpoint-store.ts`](../packages/actor-core-runtime/src/agent-session-checkpoint-store.ts)
 3. [`node-agent-session-checkpoint-store.ts`](../packages/actor-core-runtime/src/node-agent-session-checkpoint-store.ts)
 4. [`agent-session-checkpoint-conformance.ts`](../packages/actor-core-testing/src/agent-session-checkpoint-conformance.ts)

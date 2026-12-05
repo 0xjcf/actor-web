@@ -119,16 +119,28 @@ export function formatTerminalTraceEvent(event: AgentTraceEvent, { color = false
           code: event.payload.failure.code,
         }
       );
-    case 'output.validated':
+    case 'output.validated': {
+      const { validator, checks } = event.payload;
+      const verdict =
+        event.payload.outcome === 'passed'
+          ? validator
+          : { validator, code: event.payload.failure.code };
+      const detail = checks?.length
+        ? [
+            JSON.stringify(verdict, null, 2),
+            ...checks.map(
+              (check) =>
+                `CHECK ${check.outcome.toUpperCase()} · ${check.id}${'code' in check ? ` · ${check.code}` : ''}`
+            ),
+          ].join('\n')
+        : verdict;
       return event.payload.outcome === 'passed'
         ? [
-            block('VALIDATION · PASSED', 32, event.payload.validator),
+            block('VALIDATION · PASSED', 32, detail),
             block('VALIDATED OUTPUT', 32, content(event.payload.output)),
           ].join('\n\n')
-        : block('VALIDATION · FAILED', 31, {
-            validator: event.payload.validator,
-            code: event.payload.failure.code,
-          });
+        : block('VALIDATION · FAILED', 31, detail);
+    }
     case 'run.completed':
       return block(
         'EXECUTION COMPLETED',

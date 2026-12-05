@@ -5,30 +5,70 @@ description: Declared effects, the functional core / imperative shell boundary, 
 
 # Tools
 
-Actors are deterministic: a behavior must not reach out to the network, the
-clock, the filesystem, or a database directly. All of that — every effect — goes
-through a **tool**. Tools are the actor model's version of dependency injection,
-and they keep the **functional core** pure while the **imperative shell** owns
-I/O.
+Ordinary behavior handlers use only the message and current context. When an actor
+needs I/O, the host can provide a **tool**: a named function for an operation such
+as running checks or reading a database. This keeps domain decisions independent
+of the implementation. An actor doesn't need an agent loop to call a tool.
 
-## Using a tool
+## Wire a tool end to end
 
-A behavior's handler receives a `tools` toolbox scoped to what the actor is
-allowed to use:
+The verifier accepts `VERIFY` commands and calls a tool by name. The topology
+declares the tool and grants it to the verifier. The host supplies the
+implementation; this example uses an in-memory fixture, not an external service.
 
-```ts
-.onMessage(async ({ message, tools }) => {
-  const result = await tools.execute('verification.run', {
-    taskId: message.taskId,
-    patch: message.patch,
+```ts twoslash
+import { defineBehavior, startRuntime, type ActorToolExecutor } from '@actor-web/runtime';
+import { actor, defineTopology, node, tool } from '@actor-web/runtime/topology';
+
+type VerificationInput = { revision: string };
+type VerificationResult = { passed: boolean };
+type Verify = { type: 'VERIFY' } & VerificationInput;
+type VerifierContext = { lastResult: VerificationResult | null };
+
+type VerificationTools = {
+  'verification.run': ActorToolExecutor<VerificationInput, VerificationResult>;
+};
+
+const verifier = defineBehavior<Verify>()
+  .withContext<VerifierContext>({ lastResult: null })
+  .withTools<VerificationTools>()
+  .on({
+    VERIFY: async ({ message, tools }) => {
+      const result = await tools.execute('verification.run', { revision: message.revision });
+      return { context: { lastResult: result }, reply: result };
+    },
   });
-  return { reply: { result } };
+
+const topology = defineTopology({
+  nodes: { local: node('local') },
+  tools: [tool('verification.run')],
+  actors: {
+    verifier: actor({
+      id: 'verifier',
+      node: 'local',
+      behavior: verifier,
+      tools: ['verification.run'],
+    }),
+  },
 });
+
+const tools: VerificationTools = {
+  'verification.run': async ({ revision }) => ({ passed: revision === 'rev-42' }),
+};
+
+const runtime = await startRuntime(topology, { tools });
+try {
+  const result = await runtime.actors.verifier.ask({ type: 'VERIFY', revision: 'rev-42' });
+  console.log(result.passed); // true
+} finally {
+  await runtime.stop();
+}
 ```
 
-The toolbox exposes `has(name)`, `list()`, and
-`execute(name, input, options?)`. Calling a tool the actor wasn't granted is an
-error, not a silent no-op.
+`.withTools<VerificationTools>()` gives the handler a typed toolbox, not a
+grant. The actor's `tools` list controls which names it can use. The toolbox
+exposes `has(name)`, `list()`, and `execute(name, input, options?)`. Calling a
+tool the actor wasn't granted is an error, not a silent no-op.
 
 ## Timeouts and cancellation
 
@@ -40,8 +80,7 @@ Use `timeoutMs` when a tool can wait on an external system:
     const result = await tools.execute(
       'verification.run',
       {
-        taskId: message.taskId,
-        patch: message.patch,
+        revision: message.revision,
       },
       { timeoutMs: 30_000 }
     );
@@ -64,9 +103,8 @@ model clients:
 
 ```ts
 const tools = {
-  'verification.run': async (input, context) => {
-    const response = await fetch(input.url, { signal: context.signal });
-    return { ok: response.ok };
+  'verification.run': async ({ revision }, { signal }) => {
+    return checkRevision(revision, { signal });
   },
 };
 ```
@@ -74,26 +112,6 @@ const tools = {
 When the deadline expires, `tools.execute` aborts the signal and rejects with an
 `ActorToolTimeoutError` whose `code` is `ACTOR_TOOL_TIMEOUT`. Treat that timeout
 as data at the actor boundary, then decide whether to retry, block, or continue.
-
-## Declaring tools
-
-Tools are declared on the topology and granted to actors via an allowlist:
-
-```ts
-defineTopology({
-  tools: [tool('repo.diff'), tool('verification.run')],
-  actors: {
-    verifier: actor({
-      id: 'verifier',
-      node: 'local',
-      behavior: createVerifier,
-      tools: ['repo.diff', 'verification.run'], // least privilege
-    }),
-  },
-});
-```
-
-Each actor sees only its granted tools — least privilege by construction.
 
 ## Functional core / imperative shell
 
@@ -103,6 +121,5 @@ Each actor sees only its granted tools — least privilege by construction.
 | Imperative shell | Coordination, lifecycle, wiring. |
 | Adapters (tools) | The actual I/O. Return **facts**, don't throw expected errors. |
 
-Because effects are injected and adapters return facts, behaviors are
-deterministic and testable: feed a message and a context, assert the result — no
-network, no mocks of global state.
+Test pure decisions with a message and context alone. For an effectful actor,
+supply a test adapter at the runtime boundary; no global network mock is needed.

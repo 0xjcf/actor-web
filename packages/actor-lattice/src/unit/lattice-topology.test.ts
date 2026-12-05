@@ -131,23 +131,15 @@ describe('lattice topology helpers', () => {
     const plannerRef = {};
     const unsubscribe = vi.fn(async () => undefined);
     const subscribe = vi.fn(async () => unsubscribe);
+    const stopRouter = vi.fn(async () => undefined);
     const runtime = {
       topology,
+      actors: { workspace: workspaceRef },
       nodes: {
         local: {
-          getActor: (key: string) =>
-            key === 'workspace' ? workspaceRef : key === 'planner' ? plannerRef : undefined,
-          system: { subscribe },
+          actors: { workspace: { get: () => workspaceRef }, planner: { get: () => plannerRef } },
+          system: { subscribe, spawn: async () => ({ stop: stopRouter }) },
         },
-      },
-      requireActor: (key: string) => {
-        if (key === 'workspace') {
-          return workspaceRef;
-        }
-        if (key === 'planner') {
-          return plannerRef;
-        }
-        throw new Error(`Unexpected actor ${key}`);
       },
     };
     let scheduledTask: (() => Promise<void> | void) | undefined;
@@ -175,5 +167,13 @@ describe('lattice topology helpers', () => {
 
     expect(stopSchedule).toHaveBeenCalledTimes(1);
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(stopRouter).toHaveBeenCalledTimes(1);
+
+    subscribe.mockRejectedValueOnce(new Error('subscribe failed'));
+    await expect(wireLatticeRuntime(runtime as never, { scheduler })).rejects.toThrow(
+      'subscribe failed'
+    );
+    expect(stopRouter).toHaveBeenCalledTimes(2);
+    expect(scheduler.scheduleEvery).toHaveBeenCalledTimes(1);
   });
 });

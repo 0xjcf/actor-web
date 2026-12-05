@@ -23,9 +23,9 @@ const counter = defineBehavior<{ type: 'INC' }>()
 ## XState machines
 
 For real state-machine semantics — guarded transitions, hierarchical states —
-attach an XState machine with `withMachine`. The machine **is** the behavior, so
-no handlers are required: each event transitions the machine and `ask(...)`
-resolves with the snapshot.
+attach an XState machine with `withMachine`. No handlers are required: by
+default, an allowed event transitions the machine and `ask(...)` resolves
+with `{ value, context }`.
 
 ```ts
 // the machine owns transitions, guards, and (via XState actions) effects
@@ -36,8 +36,9 @@ Domain events can be emitted from the machine: an XState v5 `emit(...)` action i
 bridged onto the actor's event stream, reaching subscribers and the agent runtime
 just like a handler's `emit` (see [Subscriptions & events](/concepts/subscriptions-and-events)).
 
-Add an `onTransition` handler only for an event that needs an imperative effect;
-un-handled events keep the default:
+Add an `onTransition` handler when an event needs a custom reply, context
+update, or emitted fact in addition to the transition. Events with no handler
+keep the default unless `onMessage` is present as a fallback:
 
 ```ts
 defineBehavior<CompareEvent>()
@@ -48,13 +49,16 @@ defineBehavior<CompareEvent>()
   .build();
 ```
 
-The machine decides whether a transition is legal; the runtime rejects
-impossible transitions before any handler runs.
+If the machine refuses a transition, `ask(...)` resolves with an
+`INVALID_TRANSITION` result and the transition handler does not run. A
+synchronous XState action fault instead rejects the local `ask()`. See
+[Using XState machines](/guides/xstate-transitions#synchronous-action-faults).
 
 ## Lightweight FSM constraint maps
 
-When you want transition constraints without pulling in XState, `withFSM` takes a
-small `{ initial, states }` map:
+When you want transition constraints without authoring an XState machine,
+`withFSM` takes a small `{ initial, states }` map. The runtime itself still
+depends on XState.
 
 ```ts
 const fsm = defineFSM({

@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import * as agent from '@actor-web/agent';
+import * as runner from '@actor-web/agent/runner';
 import { build } from 'vite';
 import { smoke } from './runner-smoke.mjs';
 
@@ -20,16 +22,33 @@ const events = [
   'LOCAL_CLEANUP_OUTCOME',
   'LOCAL_OUTPUT_VALIDATION',
 ];
+function assertPublicEntries(hosted, raw) {
+  assert.deepEqual(Object.keys(hosted).sort(), [
+    'AGENT_TRACE_SCHEMA_VERSION',
+    'AgentRunnerError',
+    'createAgent',
+    'createLlmProvider',
+    'serializeAgentTraceJsonl',
+  ]);
+  assert.deepEqual(Object.keys(raw).sort(), ['createAgentRunner']);
+}
+
+assertPublicEntries(agent, runner);
 assert.deepEqual(await smoke(), { text: 'verified' });
 assert.deepEqual(await smoke(undefined, undefined, {}, true), {
   text: 'verified',
   status: 'settled',
   evidence: events,
 });
-await assert.rejects(smoke(undefined, undefined, { maxModelTurns: 1 }), {
-  name: 'AgentRunnerError',
-  code: 'MODEL_TURN_LIMIT',
+assert.deepEqual(await smoke(undefined, undefined, {}, 'runner'), {
+  text: 'verified',
+  status: 'settled',
+  evidence: events,
 });
+await assert.rejects(
+  smoke(undefined, undefined, { maxModelTurns: 1 }, 'runner'),
+  (error) => error instanceof agent.AgentRunnerError && error.code === 'MODEL_TURN_LIMIT'
+);
 
 const require = createRequire(import.meta.url);
 const originalRequire = Module.prototype.require;
@@ -39,19 +58,20 @@ Module.prototype.require = function (id) {
 };
 try {
   const agent = require('@actor-web/agent');
-  assert.equal(agent.LLM_TOOL_NAME, 'llm');
-  assert.equal(typeof agent.createLlmProvider, 'function');
-  const { createAgentRunner, createAgent } = require('@actor-web/agent/runner');
+  const runner = require('@actor-web/agent/runner');
+  assertPublicEntries(agent, runner);
+  const { createAgentRunner } = runner;
+  const { createAgent } = agent;
   assert.deepEqual(await smoke(createAgentRunner, createAgent), { text: 'verified' });
   assert.deepEqual(await smoke(createAgentRunner, createAgent, {}, true), {
     text: 'verified',
     status: 'settled',
     evidence: events,
   });
-  await assert.rejects(smoke(createAgentRunner, createAgent, { maxToolAttempts: 0 }), {
-    name: 'AgentRunnerError',
-    code: 'TOOL_ATTEMPT_LIMIT',
-  });
+  await assert.rejects(
+    smoke(createAgentRunner, createAgent, { maxToolAttempts: 0 }, 'runner'),
+    (error) => error instanceof agent.AgentRunnerError && error.code === 'TOOL_ATTEMPT_LIMIT'
+  );
 } finally {
   Module.prototype.require = originalRequire;
 }

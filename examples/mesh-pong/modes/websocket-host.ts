@@ -1,5 +1,6 @@
+import type { ActorToolRegistry } from '@actor-web/runtime';
 import { type StartedNode, startNode } from '@actor-web/runtime/browser';
-import { type ActorToolRegistry, type ServedNode, serveNode } from '@actor-web/runtime/node';
+import { type ServedNode, serveNode } from '@actor-web/runtime/node';
 import { PONG_NODE_ADDRESSES } from '../pong-contract';
 import { createPongControllerTools } from '../pong-controller';
 import { createPongTopology, pong } from '../pong-topology';
@@ -111,7 +112,7 @@ export async function startMeshPongWebSocketHost(
     startedNodes.push(client);
 
     const transportUrl = requireTransportUrl(server, 'server');
-    const matchAddress = server.requireActor('matchCoordinator').address;
+    const matchAddress = server.actors.matchCoordinator.require().address;
     const runtime: StartedMeshPongWebSocketHost = {
       mode: 'websocket',
       clientNodeAddress,

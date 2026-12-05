@@ -6,56 +6,75 @@
 
 ## Install
 
+<!-- Published quick start uses the 0.3.0 runtime API; the entry-point map below tracks package.json exports for the checkout. -->
+
 ```bash
-npm install @actor-web/runtime
+npm install @actor-web/runtime@0.3.0
 ```
 
 ## Quick start
 
-```typescript
+Save this as `counter.mjs` and run `node counter.mjs`. It prints `1` and exits.
+
+```js
 import { createActorSystem, defineBehavior } from '@actor-web/runtime';
 
-const counter = defineBehavior<{ type: 'INCREMENT' | 'GET_COUNT' }>()
+const counterBehavior = defineBehavior()
   .withContext({ count: 0 })
-  .onMessage(({ message, actor }) => {
-    const { count } = actor.getSnapshot().context;
-
-    switch (message.type) {
-      case 'INCREMENT':
-        return {
-          context: { count: count + 1 },
-          emit: [{ type: 'COUNT_CHANGED', newValue: count + 1 }],
-        };
-      case 'GET_COUNT':
-        return { reply: { count } };
-    }
+  .onMessage(({ message, context }) => {
+    if (message.type !== 'INCREMENT') return;
+    const count = context.count + 1;
+    return { context: { count }, reply: count };
   });
-// .build() is optional — the framework builds the behavior when you spawn it
 
-const system = await createActorSystem({ nodeAddress: 'localhost:0' });
+const system = createActorSystem({ nodeAddress: 'local' });
 await system.start();
 
-const ref = await system.spawn(counter, { id: 'counter-1' });
-await ref.send({ type: 'INCREMENT' });
-const { count } = await ref.ask({ type: 'GET_COUNT' });
+try {
+  const counter = await system.spawn(counterBehavior, { id: 'counter' });
+  console.log(await counter.ask({ type: 'INCREMENT' })); // 1
+} finally {
+  await system.stop();
+}
 ```
 
-For multi-actor applications, declare a topology and let the runtime own
-placement, lifecycle, supervision, and event wiring — see
-[Topology & local runtime](https://0xjcf.github.io/actor-web/getting-started/topology-and-runtime).
+For applications where the runtime owns the actors, declare a topology and let it own
+placement, lifecycle, and event wiring. See the
+[npm topology example](https://0xjcf.github.io/actor-web/getting-started/topology-and-runtime#from-npm).
 
 ## Entry points
 
 <!-- Public entry points from package.json exports; keep import names and responsibilities aligned. -->
 
+This table uses the checkout's API names. In npm `0.3.0`, use
+`defineActorWebTopology`, `startActorWebNode`, `createActorWebClient`,
+`createActorWebReadModelClient`, and `serveActorWebHttp` in place of the shorter
+names below. The `/definition`, `/execution`, and `/transport` entries and
+`.on({ ... })` are not in npm `0.3.0`.
+See the [API version notes](https://0xjcf.github.io/actor-web/api/#published-versions).
+
 | Import | Use for |
 | --- | --- |
-| `@actor-web/runtime` | `defineBehavior`, `createActorSystem`, message-plan types, testing hooks |
+| `@actor-web/runtime` | Portable behavior, actor system, ref, message, and tool contracts; use `defineBehavior` and `startRuntime` for a topology or `createActorSystem` for host-owned spawning |
 | `@actor-web/runtime/source` | Platform-neutral source contracts and `createActorSource`, `createActorCommandSource`, `createActorReadModelSource` for caller-owned actor refs |
-| `@actor-web/runtime/topology` | `defineTopology`, `actor`, `node`, `supervisor`, `tool` — declarative, import-safe topology definitions |
-| `@actor-web/runtime/node` | `serveNode`, `serveHttp` — host a topology node in Node.js with WebSocket transport and gateway |
-| `@actor-web/runtime/browser` | `startNode`, `createClient`, `createReadModelClient` — browser/worker nodes and gateway clients |
-| `@actor-web/runtime/definition` | Pure, bounded validation of a limited XState-v5 JSON definition profile; no runtime startup |
+| `@actor-web/runtime/topology` | `defineTopology`, `actor`, `node`, `supervisor`, `tool`, and topology/descriptor types — declarative, import-safe topology definitions |
+| `@actor-web/runtime/node` | `serveNode`, `serveHttp`, the gateway hub, and Node filesystem/provider adapters |
+| `@actor-web/runtime/browser` | `startNode` for browser/worker nodes, plus gateway clients and gateway-backed sources |
+| `@actor-web/runtime/execution` | Command admission, receipts and traces, tool delivery, and checkpoint contracts |
+| `@actor-web/runtime/transport` | Custom transport and router contracts, adapters, peer discovery/auth, status, and telemetry |
+| `@actor-web/runtime/event-sourcing` | `createEventStore`, `InMemoryEventStore`, and event-store types |
+| `@actor-web/runtime/definition` | Checkout only: bounded validation of a limited XState v5 JSON definition profile; no runtime startup |
+
+In a checkout, start with `defineBehavior`, `startRuntime`, `defineTopology`,
+`actor`, and `node`. Use the runtime root for the core factories even in
+browser and worker bundles. All topology declarations are only on `/topology`;
+add `tool` for effects or `supervisor` for a restart group. See
+[migrating existing imports](https://0xjcf.github.io/actor-web/api/#migrating-existing-imports)
+for removed aliases and the supported adapter and testing paths.
+
+The source-only entry observes an existing actor; it does not create a host,
+start a transport, or take over actor shutdown. Releasing a source subscription
+ends that observation only. The application still owns the actor and runtime.
 
 ## Declarative definition validation
 
@@ -160,12 +179,6 @@ receive events. Rejecting eventless transitions does not make arbitrary action
 implementations safe; ordinary event-loop timeouts cannot fence synchronous
 infinite loops.
 
-The source-only entrypoint observes an existing actor; it does not create a host,
-start a transport, or take over actor shutdown. A source subscription's release
-ends that observation only. The application still owns the actor and runtime.
-Use the platform entrypoints for host construction. This source-only boundary
-does not make the root/browser/Node declaration graphs interchangeable.
-
 ## What you get
 
 - **Unified behavior builder** — one `defineBehavior()` API for stateless,
@@ -175,8 +188,10 @@ does not make the root/browser/Node declaration graphs interchangeable.
   answer an `ask`, broadcast domain events to subscribers.
 - **Topology-declared runtime** — declare nodes, actors, supervisors, and
   inter-actor `subscriptions` once; the runtime wires them on every start.
-- **Supervision trees** — `one-for-one` / `one-for-all` / `rest-for-one` /
-  `escalate` strategies with bounded restart policies ("let it crash").
+- **Supervision** — `serveNode`, `startNode`, and in-process `startRuntime`
+  enforce each started node's supervisor groups and per-actor policies. See
+  [Supervision & fault tolerance](https://0xjcf.github.io/actor-web/concepts/supervision)
+  for the group strategies and limits.
 - **Bounded mailboxes** — FIFO per-actor processing with configurable
   backpressure (drop, park, or fail on overflow).
 - **Tool ports** — actors declare the capabilities they need; concrete
@@ -184,17 +199,36 @@ does not make the root/browser/Node declaration graphs interchangeable.
   keeping behavior logic free of direct I/O.
 - **Transports & gateway** — WebSocket transports for Node and browser nodes,
   plus a projection gateway for UI read models and commands.
-- **Test utilities** — `system.enableTestMode()`, `system.flush()`, and
-  event-collector actors for deterministic tests without timing hacks.
+- **Test utilities** — `system.enableTestMode()` and `system.flush()` stay on
+  the actor system. Observe emitted events with `collectActorEvents` from
+  `@actor-web/testing`.
 
 ## Delivery semantics (read this)
 
-Message delivery is **at-most-once**: a send enqueues to the target mailbox
-once and is never retried or acknowledged by the runtime. Per-actor ordering
-is FIFO. For request/response confirmation use `ask` with a timeout; for
-stronger guarantees build an application-level acknowledgement protocol.
+<!-- Actor delivery from src/actor-system-impl.ts and wire acknowledgements from src/transport/transport-core.ts. -->
+
+Actor `send` is **at-most-once** by default. A resolved send does not confirm
+delivery or handler completion. The built-in transport can retry unacknowledged
+runtime frames, including frames carrying remote actor sends. That wire ACK is
+not an actor reply. Use `ask` with a timeout when you need a reply; a timeout
+does not prove that the command didn't run. See
+[Transport delivery guarantees](https://0xjcf.github.io/actor-web/concepts/transport#delivery-guarantees).
+
+Mail waiting for a stopped actor is not delivered to a replacement at the
+same address. Stopping does not cancel handler code that is already running.
+Await `stop()` before respawning at the same address; `spawn()` rejects while
+the previous actor's teardown is still in progress.
 Actor restarts begin from the behavior's initial context — durable state
 belongs in external stores, re-derived in `onStart`.
+
+A `defineBehavior()` message handler receives `message` and `context`. Return
+`{ reply }` to answer a request. For work that completes later, retain a pending
+operation ID and handle its completion in a separate message. Do not await a
+child's `ref.ask()` from the handler: browser runtimes can queue that request
+behind the turn waiting for it. Host-side `ref.ask(...)` is unchanged.
+
+A non-agent actor can opt in to a toolbox via `.withTools<TRegistry>()`;
+registration and per-actor access are still configured by the host.
 
 ## Part of Actor-Web
 

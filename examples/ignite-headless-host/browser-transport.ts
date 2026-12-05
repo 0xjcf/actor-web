@@ -1,6 +1,9 @@
 /// <reference types="vite/client" />
 
-import { createMessagePortTransport, type MessagePortTransport } from '@actor-web/runtime/browser';
+import {
+  createMessagePortTransport,
+  type MessagePortTransport,
+} from '@actor-web/runtime/transport';
 import { logistics } from './logistics-topology';
 import {
   isServiceWorkerTransportEnvelope,

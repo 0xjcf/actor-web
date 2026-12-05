@@ -1,32 +1,33 @@
 import { runInNewContext } from 'node:vm';
+import { startRuntime } from '@actor-web/runtime';
 import {
   type AgentExecutionEventReceipt,
   parseAgentExecutionTrace,
-  startRuntime,
-} from '@actor-web/runtime/browser';
+} from '@actor-web/runtime/execution';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import type {
-  ActorAgentLlmMessage,
-  ActorAgentLlmProvider,
-  ActorAgentLlmRequest,
-  ActorAgentLlmResult,
-  ActorAgentToolCall,
+import {
+  type ActorAgentLlmMessage,
+  type ActorAgentLlmProvider,
+  type ActorAgentLlmRequest,
+  type ActorAgentLlmResult,
+  type ActorAgentToolCall,
+  AgentRunnerError,
+  type AgentToolHandler,
+  type AgentTraceEvent,
+  createAgent,
 } from '../src/index.js';
 import type { AgentRunRequest, AgentToolExample } from '../src/portable.js';
 import {
-  AgentRunnerError,
   type AgentRunnerOptions,
-  type AgentToolHandler,
-  createAgent,
   createAgentRunner,
   type ObservedAgentRunHandle,
 } from '../src/runner.js';
 import { createExecutionEvidence } from '../src/runner-evidence.js';
 import { defineTool, structured } from '../src/zod.js';
 
-vi.mock('@actor-web/runtime/browser', async (importOriginal) => {
-  const runtime = await importOriginal<typeof import('@actor-web/runtime/browser')>();
+vi.mock('@actor-web/runtime', async (importOriginal) => {
+  const runtime = await importOriginal<typeof import('@actor-web/runtime')>();
   return { ...runtime, startRuntime: vi.fn(runtime.startRuntime) };
 });
 
@@ -218,6 +219,10 @@ function fixture(provider: ActorAgentLlmProvider, overrides: Partial<Options> = 
   };
   return {
     options,
+    get hostedOptions() {
+      const { tools: toolHandlers, ...host } = options;
+      return { ...host, toolHandlers };
+    },
     execute,
     unauthorized,
     make: () => createAgentRunner(options),
@@ -239,10 +244,10 @@ describe('createAgent factory', () => {
     const provider = vi.fn<ActorAgentLlmProvider>(({ messages }) =>
       messages.length === 1 ? assistant('', [call()]) : assistant('done')
     );
-    const { options, execute, unauthorized } = fixture(provider);
+    const { hostedOptions, execute, unauthorized } = fixture(provider);
     const parse = vi.fn((raw: string, task: Task) => ({ raw, text: task.text }));
     const agent = createAgent({
-      ...options,
+      ...hostedOptions,
       spec: { ...spec, output: { ...spec.output, parse } },
     });
     expect(runtimeStart).not.toHaveBeenCalled();
@@ -268,14 +273,51 @@ describe('createAgent factory', () => {
     }
   });
 
+  it('does not advertise or execute declared and granted tools without handlers', async () => {
+    const provider = vi
+      .fn<ActorAgentLlmProvider>()
+      .mockReturnValueOnce(assistant('done'))
+      .mockReturnValueOnce(assistant('', [call()]));
+    const agent = createAgent({
+      spec: { ...spec, output: { ...spec.output, parse: (raw: string) => raw } },
+      provider,
+      grants: ['read'],
+      limits,
+    });
+    const { task, signal } = turn();
+    await expect(agent.run({ ...task, signal })).resolves.toBe('done');
+    await expect(agent.start(task, { signal }).result).rejects.toMatchObject({
+      code: 'TOOL_DENIED',
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+    for (const [request] of provider.mock.calls) {
+      expect(request.tools).toEqual([]);
+      expect(request.toolDefinitions ?? []).toEqual([]);
+    }
+  });
+
+  it('rejects the old hosted handler option before starting a session', () => {
+    const provider = vi.fn<ActorAgentLlmProvider>();
+    const { options } = fixture(provider);
+    const legacy = { ...options, spec: { ...spec, output: { ...spec.output, parse: String } } };
+    expect(() => createAgent(legacy)).toThrow(
+      expect.objectContaining({
+        code: 'INVALID_RUNTIME_CONFIG',
+        message: expect.stringContaining('Use toolHandlers'),
+      })
+    );
+    expect(runtimeStart).not.toHaveBeenCalled();
+    expect(provider).not.toHaveBeenCalled();
+  });
+
   it('appends structured output instructions once and checks the original assignment', async () => {
     const provider = vi.fn<ActorAgentLlmProvider>(() => assistant('{"name":"public"}'));
-    const { options } = fixture(provider);
+    const { hostedOptions } = fixture(provider);
     const check = vi.fn((content: { name: string }, task: Task) =>
       content.name === task.name ? undefined : 'Wrong assignment.'
     );
     const output = structured(z.strictObject({ name: z.string() }), { check });
-    const agent = createAgent({ ...options, spec: { ...spec, output } });
+    const agent = createAgent({ ...hostedOptions, spec: { ...spec, output } });
     const task = { name: 'public', text: 'one' };
     await expect(agent.run({ ...task, signal: new AbortController().signal })).resolves.toEqual({
       name: 'public',
@@ -287,13 +329,13 @@ describe('createAgent factory', () => {
 
   it('supports plain parsers and preserves parser errors without retrying', async () => {
     const provider = vi.fn<ActorAgentLlmProvider>(() => assistant('done'));
-    const { options } = fixture(provider);
+    const { hostedOptions } = fixture(provider);
     const { output: _output, ...method } = spec;
     const failure = new Error('Invalid answer.');
     const parse = vi.fn((_raw: string, _task: Task) => {
       throw failure;
     });
-    const agent = createAgent({ ...options, spec: { ...method, parse } });
+    const agent = createAgent({ ...hostedOptions, spec: { ...method, parse } });
     await expect(
       agent.run({ name: 'public', text: 'one', signal: new AbortController().signal })
     ).rejects.toBe(failure);
@@ -304,10 +346,10 @@ describe('createAgent factory', () => {
 
   it('rejects pre-aborted assignments before startup or parsing', async () => {
     const provider = vi.fn<ActorAgentLlmProvider>();
-    const { options, execute } = fixture(provider);
+    const { hostedOptions, execute } = fixture(provider);
     const parse = vi.fn((raw: string) => raw);
     const agent = createAgent({
-      ...options,
+      ...hostedOptions,
       spec: { ...spec, output: { ...spec.output, parse } },
     });
     const controller = new AbortController();
@@ -321,15 +363,119 @@ describe('createAgent factory', () => {
     expect(parse).not.toHaveBeenCalled();
   });
 
+  it('records the same bound gate and checks for run and observed start', async () => {
+    const { hostedOptions } = fixture(() => assistant('{"name":"public"}'));
+    const events: AgentTraceEvent[] = [];
+    const validator = { id: 'review-output', revision: '2' };
+    const output = structured(z.strictObject({ name: z.string() }), {
+      validator,
+      check: ({ name }, { name: assigned }: Task) =>
+        name === assigned ? undefined : 'Wrong name.',
+    });
+    const agent = createAgent({
+      ...hostedOptions,
+      spec: { ...spec, output },
+      trace: {
+        profile: 'metadata',
+        methodRevision: 'review-v1',
+        model: {
+          provider: 'fixture',
+          model: 'scripted',
+          settings: { status: 'omitted', reason: 'unavailable' },
+        },
+        onEvent(event) {
+          events.push(event);
+        },
+      },
+    });
+    validator.revision = '3';
+    const { task, signal } = turn();
+    await expect(agent.run({ ...task, signal })).resolves.toEqual({ name: 'public' });
+    const observed = agent.start(task, { signal, evidence: evidenceBinding });
+    await expect(observed.validateOutput()).resolves.toEqual({ name: 'public' });
+    const event = {
+      type: 'output.validated',
+      payload: {
+        validator: { id: 'review-output', revision: '2' },
+        outcome: 'passed',
+        checks: [
+          { id: 'json.parse', outcome: 'passed' },
+          { id: 'schema.match', outcome: 'passed' },
+          { id: 'task.check', outcome: 'passed' },
+        ],
+      },
+    };
+    expect(events.filter(({ type }) => type === 'output.validated')).toMatchObject([event, event]);
+    expect(observed.readTrace()?.events.at(-1)).toMatchObject(event);
+    expect(facts(observed, 'LOCAL_OUTPUT_')).toEqual([
+      ['LOCAL_OUTPUT_VALIDATION', undefined, { outcome: 'passed' }],
+    ]);
+  });
+
+  it('preserves a bound check rejection and the raw candidate without tracing', async () => {
+    const candidate = '{"name":"wrong"}';
+    const { hostedOptions } = fixture(() => assistant(candidate));
+    const output = structured(z.strictObject({ name: z.string() }), {
+      checks: [
+        {
+          id: 'name.matches',
+          code: 'WRONG_NAME',
+          check: ({ name }, task: Task) => (name === task.name ? undefined : 'Wrong name.'),
+        },
+      ],
+    });
+    const agent = createAgent({ ...hostedOptions, spec: { ...spec, output } });
+    const { task, signal } = turn();
+    const handle = agent.start(task, { signal, evidence: evidenceBinding });
+    await expect(handle.validateOutput()).rejects.toMatchObject({
+      name: 'AgentOutputError',
+      code: 'taskMismatch',
+      check: { id: 'name.matches', code: 'WRONG_NAME' },
+      message: 'Wrong name.',
+    });
+    await expect(handle.result).resolves.toBe(candidate);
+    expect(handle.readTrace()).toBeUndefined();
+    expect(facts(handle, 'LOCAL_OUTPUT_')).toEqual([
+      ['LOCAL_OUTPUT_VALIDATION', undefined, { outcome: 'failed' }],
+    ]);
+  });
+
+  it('never accepts a bound parse when aborted before or during validation', async () => {
+    const { hostedOptions } = fixture(() => assistant('done'));
+    const during = new AbortController();
+    const reason = new Error('Superseded.');
+    const parse = vi.fn((raw: string) => {
+      during.abort(reason);
+      return { raw };
+    });
+    const agent = createAgent({ ...hostedOptions, spec: { ...spec, output: { parse } } });
+    const { task } = turn();
+    const before = new AbortController();
+    const early = agent.start(task, { signal: before.signal, evidence: evidenceBinding });
+    await expect(early.result).resolves.toBe('done');
+    before.abort(reason);
+    await expect(early.validateOutput()).rejects.toBe(reason);
+    expect(parse).not.toHaveBeenCalled();
+    expect(facts(early, 'LOCAL_OUTPUT_')).toEqual([]);
+
+    const late = agent.start(task, { signal: during.signal, evidence: evidenceBinding });
+    await expect(late.validateOutput()).rejects.toBe(reason);
+    await expect(late.result).resolves.toBe('done');
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(facts(late, 'LOCAL_OUTPUT_')).toEqual([
+      ['LOCAL_OUTPUT_VALIDATION', undefined, { outcome: 'interrupted' }],
+    ]);
+  });
+
   it('preserves provider failures without parsing or retrying', async () => {
     const provider = vi.fn<ActorAgentLlmProvider>(() => ({
       ok: false,
       error: { code: 'LLM_PROVIDER_UNAVAILABLE', message: 'Offline.' },
     }));
-    const { options } = fixture(provider);
+    const { hostedOptions } = fixture(provider);
     const parse = vi.fn((raw: string) => raw);
     const agent = createAgent({
-      ...options,
+      ...hostedOptions,
       spec: { ...spec, output: { ...spec.output, parse } },
     });
     await expect(
@@ -339,20 +485,86 @@ describe('createAgent factory', () => {
     expect(parse).not.toHaveBeenCalled();
   });
 
-  it('retains trusted spec checks if requested tools are mutated after construction', async () => {
-    const provider = vi.fn<ActorAgentLlmProvider>();
-    const { options } = fixture(provider);
+  it('pins the hosted prompt, tool declarations and parser at construction', async () => {
+    const provider = vi.fn<ActorAgentLlmProvider>(() => assistant('done'));
+    const { hostedOptions } = fixture(provider);
     const tools = [requested('read')];
-    const agent = createAgent({
-      ...options,
-      spec: { ...spec, tools, output: { parse: String } },
-    });
+    const output = { ...spec.output, parse: (raw: string) => ({ raw }) };
+    const method = { ...spec, tools, output };
+    const agent = createAgent({ ...hostedOptions, spec: method });
+    method.systemPrompt = 'Other prompt.';
+    output.instructions = 'Other instructions.';
+    output.parse = () => ({ raw: 'changed' });
+    tools[0].parameters.type = 'array';
     tools.push(requested('other'));
-    await expect(
-      agent.run({ name: 'public', text: 'one', signal: new AbortController().signal })
-    ).rejects.toMatchObject({ code: 'SPEC_MISMATCH' });
-    expect(runtimeStart).not.toHaveBeenCalled();
-    expect(provider).not.toHaveBeenCalled();
+    const { task, signal } = turn();
+    await expect(agent.run({ ...task, signal })).resolves.toEqual({ raw: 'done' });
+    await expect(agent.start(task, { signal }).result).resolves.toBe('done');
+    expect(agent.tools).toEqual([requested('read')]);
+    expect(provider.mock.calls.map(([request]) => request)).toEqual([requestOf(), requestOf()]);
+  });
+
+  it('keeps raw execution separate and shares one validation attempt with custom parsers', async () => {
+    const provider = vi.fn<ActorAgentLlmProvider>(() => assistant('done'));
+    const { hostedOptions } = fixture(provider);
+    const parse = vi.fn((raw: string, task: Task) => ({ raw, text: task.text }));
+    const agent = createAgent({
+      ...hostedOptions,
+      spec: { ...spec, output: { ...spec.output, parse } },
+      trace: {
+        profile: 'metadata',
+        methodRevision: 'review-v1',
+        model: {
+          provider: 'fixture',
+          model: 'scripted',
+          settings: { status: 'omitted', reason: 'unavailable' },
+        },
+      },
+    });
+    const { task, signal } = turn();
+    const plain = agent.start(task, { signal });
+    await expect(plain.result).resolves.toBe('done');
+    await expect(plain.waitForSettlement(0)).resolves.toEqual({ status: 'settled' });
+    expect(plain).not.toHaveProperty('readEvidence');
+    expect(plain.readTrace()?.events.at(-1)?.type).toBe('run.completed');
+    expect(parse).not.toHaveBeenCalled();
+    const validate = plain.validateOutput();
+    const override = vi.fn((raw: string) => raw.length);
+    await expect(plain.validateOutput(override)).rejects.toMatchObject({
+      code: 'VALIDATION_ALREADY_REQUESTED',
+    });
+    await expect(validate).resolves.toEqual({ raw: 'done', text: task.text });
+    expect(parse.mock.calls[0][1]).toBe(task);
+    expect(override).not.toHaveBeenCalled();
+    expect(plain.readTrace()?.events.at(-1)).toMatchObject({
+      type: 'output.validated',
+      payload: { validator: { id: 'spec-output', revision: 'unversioned' }, outcome: 'passed' },
+    });
+
+    const observed = agent.start(task, { signal, evidence: evidenceBinding });
+    await expect(observed.validateOutput((raw) => raw.length)).resolves.toBe(4);
+    await expect(observed.validateOutput()).rejects.toMatchObject({
+      code: 'VALIDATION_ALREADY_REQUESTED',
+    });
+    expect(observed.readEvidence()?.trace.correlationId).toBe(evidenceBinding.assignmentId);
+    expect(facts(observed, 'LOCAL_OUTPUT_')).toEqual([
+      ['LOCAL_OUTPUT_VALIDATION', undefined, { outcome: 'passed' }],
+    ]);
+    expect(observed.readTrace()?.events.at(-1)?.type).toBe('output.validated');
+    expect(parse).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts an assignment-only runner call and still verifies complete portable requests', async () => {
+    const provider = vi.fn<ActorAgentLlmProvider>(() => assistant('done'));
+    const { make } = fixture(provider);
+    const runner = make();
+    const { task, signal } = turn();
+    await expect(runner.run({ task, signal })).resolves.toBe('done');
+    await expect(runner.start({ task, signal }, evidenceBinding).result).resolves.toBe('done');
+    await expect(runner.run({ ...turn(), systemPrompt: 'Other prompt.' })).rejects.toMatchObject({
+      code: 'SPEC_MISMATCH',
+    });
+    expect(provider.mock.calls.map(([request]) => request)).toEqual([requestOf(), requestOf()]);
   });
 });
 
@@ -1903,9 +2115,7 @@ describe('local actor runtime runner', () => {
 
   it('keeps admission closed while the owned stop promise is pending', async () => {
     const original = (
-      await vi.importActual<typeof import('@actor-web/runtime/browser')>(
-        '@actor-web/runtime/browser'
-      )
+      await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime')
     ).startRuntime;
     const stopRequested = deferred();
     const stopGate = deferred();
@@ -1948,9 +2158,8 @@ describe('local actor runtime runner', () => {
   });
 
   it('closes a late-started runtime without dispatching', async () => {
-    const { startRuntime: original } = await vi.importActual<
-      typeof import('@actor-web/runtime/browser')
-    >('@actor-web/runtime/browser');
+    const { startRuntime: original } =
+      await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime');
     const startup = deferred();
     const stopped = deferred();
     runtimeStart.mockImplementationOnce(async (topology, options) => {
@@ -1989,9 +2198,8 @@ describe('local actor runtime runner', () => {
   });
 
   it('rejects success and remains fenced when owned stop fails', async () => {
-    const { startRuntime: original } = await vi.importActual<
-      typeof import('@actor-web/runtime/browser')
-    >('@actor-web/runtime/browser');
+    const { startRuntime: original } =
+      await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime');
     runtimeStart.mockImplementationOnce(async (topology, options) => {
       const host = await original(topology, options);
       return {

@@ -1,5 +1,6 @@
-import type { ActorMessage, ActorRef } from '@actor-web/runtime';
-import { ask } from '@actor-web/runtime/browser';
+import type { ActorMessage, ActorRef, TypedActorAddress } from '@actor-web/runtime';
+import { ask } from '@actor-web/runtime';
+import { createBrowserMlxTools } from '../mlx-provider';
 import { startMeshPongBroadcast } from '../modes/broadcast';
 import { startMeshPongLocal } from '../modes/local';
 import { startMeshPongMesh } from '../modes/mesh';
@@ -28,7 +29,6 @@ import type {
   PongControllerResult,
   PongMatchCommand,
   PongMatchCommandResult,
-  PongMatchMode,
   PongMatchPhase,
   PongMatchState,
   PongPlannerStrategy,
@@ -42,7 +42,6 @@ import {
   createInitialPlayerSession,
   createMergedControllerAim,
   createReflexControllerAim,
-  createSyntheticControllerSession,
   createSyntheticPlannerControllerInput,
   normalizePongControllerType,
   PONG_FIELD,
@@ -50,12 +49,19 @@ import {
   shouldLaunchPlannerControllerForSide,
   startMatchLifecycle,
   TWO_HUMAN_PONG_MATCH_MODE,
-  toLegacyPongControllerType,
   usesPlannerController,
   usesSyntheticControllerSlot,
 } from '../pong-contract';
-import type { PongRoomCommand, PongRoomState } from '../pong-room-contract';
+import {
+  type PongRoomCommand,
+  type PongRoomState,
+  planPongRoomLineup,
+} from '../pong-room-contract';
 import { pong } from '../pong-topology';
+import {
+  type MeshPongWorkflowProjection,
+  projectMeshPongWorkflow,
+} from '../workflow/mesh-pong-workflow-core';
 import { mountMeshPongWorkflowHost } from '../workflow/mesh-pong-workflow-host';
 import {
   createMeshPongWorkflowSource,
@@ -1082,16 +1088,6 @@ function selectedMatchMode(): PongShellMatchMode {
   };
 }
 
-function toLegacyMatchMode(mode: PongShellMatchMode): PongMatchMode {
-  return {
-    playerCount: mode.playerCount,
-    controllers: {
-      left: toLegacyPongControllerType(mode.controllers.left),
-      right: toLegacyPongControllerType(mode.controllers.right),
-    },
-  };
-}
-
 function installControllerVocabulary(select: HTMLSelectElement, side: PongSide): void {
   const legacyValue = normalizePongControllerType(select.value);
   const labels: Array<{ value: PongControllerMode; label: string }> = [
@@ -1171,6 +1167,12 @@ function renderPlayerSession(session: PongPlayerSessionState | null): void {
   }
 }
 
+function renderWorkflowProjection(projection: MeshPongWorkflowProjection): void {
+  renderMeshPongWorkflowScreen(workflowRootElement, projection);
+  startButtonElement.disabled = !projection.canStart;
+  lobbyValueElement.textContent = projection.readiness;
+}
+
 function mountCanonicalWorkflow(nextRefs: RuntimeRefs): void {
   stopWorkflowHost?.();
   workflowSource?.close();
@@ -1182,12 +1184,11 @@ function mountCanonicalWorkflow(nextRefs: RuntimeRefs): void {
     },
   });
   workflowSource = source;
-  stopWorkflowHost = mountMeshPongWorkflowHost(source, {
-    render: (projection) => {
-      renderMeshPongWorkflowScreen(workflowRootElement, projection);
-      startButtonElement.disabled = !projection.canStart;
-    },
-  });
+  stopWorkflowHost = mountMeshPongWorkflowHost(
+    source,
+    { render: renderWorkflowProjection },
+    selectedMatchMode
+  );
   void source.refresh().catch((error: unknown) => {
     if (workflowSource !== source) {
       return;
@@ -1212,13 +1213,15 @@ export function isProjectedMatchReadyToStart(options: {
     options.match,
     options.session.sessionId,
     options.expectedGeneration,
-    toLegacyMatchMode(options.mode)
+    options.mode
   ).ok;
 }
 
 function renderLobby(match: PongMatchState): void {
-  const readyControllers = match.controllers.filter((controller) => controller.ready).length;
-  lobbyValueElement.textContent = `${readyControllers} / 2`;
+  if (!workflowSource) {
+    const readyControllers = match.controllers.filter((controller) => controller.ready).length;
+    lobbyValueElement.textContent = `${readyControllers} / 2`;
+  }
 }
 
 function applyProjectedMatch(
@@ -1311,7 +1314,7 @@ export async function restoreAndSyncMeshPongPlayerSession(options: {
     return { ok: false, reason: 'cancelled' };
   }
 
-  const localSession = await options.playerSession.ask<PongPlayerSessionState>({
+  const localSession = await options.playerSession.ask({
     type: 'GET_SESSION',
   });
   if (!shouldApply()) {
@@ -1330,7 +1333,7 @@ export async function restoreAndSyncMeshPongPlayerSession(options: {
   );
   let session = localSession;
   if (authoritativeSession) {
-    const restoreResult = await options.playerSession.ask<PlayerSessionRestoreResult>({
+    const restoreResult = await options.playerSession.ask({
       type: 'RESTORE_SESSION',
       session: authoritativeSession,
     });
@@ -1366,7 +1369,7 @@ async function syncLocalMeshPongPlayerSession(options: {
   if (!options.shouldApply()) {
     return { ok: false, reason: 'cancelled' };
   }
-  const session = await options.playerSession.ask<PongPlayerSessionState>({
+  const session = await options.playerSession.ask({
     type: 'GET_SESSION',
   });
   if (!options.shouldApply()) {
@@ -1395,46 +1398,6 @@ function isCurrentWorkflowRuntimeContext(
   return (
     isCurrentRuntimeContext(candidateRuntime, candidateRefs) && workflowSource === candidateWorkflow
   );
-}
-
-async function syncMatchForMode(
-  nextRuntime: BrowserRuntime,
-  nextRefs: RuntimeRefs,
-  mode: PongShellMatchMode,
-  shouldContinue: () => boolean = () => true
-): Promise<boolean> {
-  const syncSession = async (session: PongPlayerSessionState): Promise<boolean> => {
-    const result = await ask(nextRefs.matchCoordinator, {
-      type: 'SYNC_SESSION',
-      requestSessionId: session.sessionId,
-      session,
-    });
-    if (!shouldContinue()) {
-      return false;
-    }
-    if (!result.ok) {
-      setStatus(formatMatchCommandFailure(result));
-      return false;
-    }
-    matchState = result.match;
-    return true;
-  };
-
-  if (playerSessionState) {
-    if (!(await syncSession(playerSessionState))) {
-      return false;
-    }
-  }
-  for (const side of ['left', 'right'] as const) {
-    if (usesSyntheticControllerSlot(mode.controllers[side])) {
-      const session = createSyntheticControllerSession(side);
-      if (!(await syncSession(session))) {
-        return false;
-      }
-    }
-  }
-  await flushRuntime(nextRuntime);
-  return shouldContinue();
 }
 
 async function syncCurrentSession(
@@ -1551,13 +1514,13 @@ function lookupNode(candidate: BrowserRuntime) {
   return server;
 }
 
-async function waitForActor<TContext, TMessage extends ActorMessage>(
+async function waitForActor<TContext, TMessage extends ActorMessage, TReplies extends object>(
   candidate: BrowserRuntime,
-  address: string
-): Promise<ActorRef<TContext, TMessage>> {
+  address: TypedActorAddress<TContext, TMessage, TReplies>
+) {
   const server = lookupNode(candidate);
   for (let attempt = 0; attempt < 80; attempt += 1) {
-    const actorRef = await server.system.lookup<TContext, TMessage>(address);
+    const actorRef = await server.system.lookup(address);
     if (actorRef) {
       return actorRef;
     }
@@ -1570,10 +1533,7 @@ async function waitForActor<TContext, TMessage extends ActorMessage>(
 
 async function resolveRefs(candidate: BrowserRuntime): Promise<RuntimeRefs> {
   const playerSession = isBrowserWebSocketRuntime(candidate)
-    ? await waitForActor<PongPlayerSessionState, PlayerSessionCommand>(
-        candidate,
-        candidate.playerSessionAddress
-      )
+    ? candidate.playerSession
     : isBrowserClusterRuntime(candidate)
       ? await candidate.client.actors.playerSession.instance({ sessionId: browserSessionId })
       : await (() => {
@@ -1584,21 +1544,15 @@ async function resolveRefs(candidate: BrowserRuntime): Promise<RuntimeRefs> {
           return clientNode.actors.playerSession.instance({ sessionId: browserSessionId });
         })();
   return {
-    controllerLeft: await waitForActor<PongControllerActorState, ControllerCommand>(
-      candidate,
-      pong.actors.controllerLeft.address
-    ),
-    controllerRight: await waitForActor<PongControllerActorState, ControllerCommand>(
-      candidate,
-      pong.actors.controllerRight.address
-    ),
-    matchCoordinator: await waitForActor<PongMatchState, PongMatchCommand>(
+    controllerLeft: await waitForActor(candidate, pong.actors.controllerLeft.address),
+    controllerRight: await waitForActor(candidate, pong.actors.controllerRight.address),
+    matchCoordinator: await waitForActor(
       candidate,
       isBrowserWebSocketRuntime(candidate)
         ? candidate.matchCoordinatorAddress
         : pong.actors.matchCoordinator.address
     ),
-    room: await waitForActor<PongRoomState, PongRoomCommand>(candidate, pong.actors.room.address),
+    room: await waitForActor(candidate, pong.actors.room.address),
     playerSession,
   };
 }
@@ -1737,7 +1691,7 @@ async function returnToRoom(): Promise<void> {
   }
 
   const currentMatch = await currentMatchState(currentRefs);
-  const result = await currentRefs.matchCoordinator.ask<PongMatchCommandResult>({
+  const result = await currentRefs.matchCoordinator.ask({
     type: 'RETURN_TO_ROOM',
     requestSessionId: browserSessionId,
     expectedGeneration: currentMatch.generation,
@@ -1783,21 +1737,25 @@ function failureStatusForMode(
 async function startRuntimeForMode(
   mode: BrowserMode
 ): Promise<BrowserRuntime | MeshPongBrowserWebSocketStartResult> {
+  if (mode === 'websocket') {
+    // The remote nodes own their tool grants, not the connecting browser.
+    return startMeshPongBrowserWebSocket({ sessionId: browserSessionId });
+  }
+  const tools = createBrowserMlxTools({ storage: window.localStorage });
   if (mode === 'local') {
-    return startMeshPongLocal({ sessionId: browserSessionId });
+    return startMeshPongLocal({ sessionId: browserSessionId, tools });
   }
   if (mode === 'broadcast') {
     return startMeshPongBroadcast({
       sessionId: browserSessionId,
       channelName: 'mesh-pong-demo',
+      tools,
     });
-  }
-  if (mode === 'websocket') {
-    return startMeshPongBrowserWebSocket({ sessionId: browserSessionId });
   }
   return startMeshPongMesh({
     sessionId: browserSessionId,
     channelName: 'mesh-pong-demo-mesh',
+    tools,
   });
 }
 
@@ -2073,7 +2031,7 @@ async function applyPaddleInput(
     return true;
   }
 
-  const input = await nextRefs.playerSession.ask<PongControllerInputResult>({
+  const input = await nextRefs.playerSession.ask({
     type: 'MOVE_CONTROLLER',
     direction,
   });
@@ -2227,14 +2185,14 @@ export function createMeshPongTurnStepper(deps: MeshPongTurnStepperDeps): MeshPo
     try {
       const result =
         request.side === 'left'
-          ? await request.refs.controllerLeft.ask<PongControllerResult>(
+          ? await request.refs.controllerLeft.ask(
               {
                 type: 'RUN_CONTROLLER',
                 snapshot: request.snapshot,
               },
               schedulePolicy.controllerAskTimeoutMs
             )
-          : await request.refs.controllerRight.ask<PongControllerResult>(
+          : await request.refs.controllerRight.ask(
               {
                 type: 'RUN_CONTROLLER',
                 snapshot: request.snapshot,
@@ -2728,6 +2686,10 @@ async function claimSide(side: 'left' | 'right'): Promise<void> {
   if (!currentRuntime || !currentRefs || !currentWorkflow) {
     return;
   }
+  if (usesSyntheticControllerSlot(selectedMatchMode().controllers[side])) {
+    setStatus(`Select a human controller to claim the ${side} seat.`);
+    return;
+  }
 
   await currentWorkflow.refresh();
   if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)) {
@@ -2867,10 +2829,7 @@ function formatMatchCommandFailure(
   return result.reason;
 }
 
-async function startMatch(
-  mode: PongShellMatchMode,
-  ownerSessionId: string = browserSessionId
-): Promise<void> {
+async function startMatch(mode: PongShellMatchMode): Promise<void> {
   const currentRuntime = runtime;
   const currentRefs = refs;
   const currentWorkflow = workflowSource;
@@ -2879,7 +2838,34 @@ async function startMatch(
   }
 
   clearControllerDiagnostics();
-  const roomStart = await currentWorkflow.send({ type: 'BEGIN_MATCH' });
+  const currentMatch = await currentMatchState(currentRefs);
+  if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)) {
+    return;
+  }
+  const room = currentWorkflow.snapshot().context.room;
+  if (room?.phase === 'open' && room.hostSessionId === browserSessionId) {
+    const lineup = planPongRoomLineup(room.members, mode);
+    if (lineup.ok) {
+      // Room readiness can arrive before the player session sync. Do not reserve the Room yet.
+      const preview = startMatchLifecycle(
+        currentMatch,
+        browserSessionId,
+        currentMatch.generation,
+        mode,
+        {
+          roomId: room.roomId,
+          roomRevision: room.revision + 1,
+          authoritySessionId: room.hostSessionId,
+          controllers: lineup.controllers,
+        }
+      );
+      if (!preview.ok) {
+        setStatus(formatMatchCommandFailure(preview));
+        return;
+      }
+    }
+  }
+  const roomStart = await currentWorkflow.send({ type: 'BEGIN_MATCH', mode });
   if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)) {
     return;
   }
@@ -2891,21 +2877,16 @@ async function startMatch(
     setStatus(roomStart.reason);
     return;
   }
-  const synced = await syncMatchForMode(currentRuntime, currentRefs, mode, () =>
-    isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)
-  );
-  if (!synced || !isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)) {
+  if (!roomStart.roster) {
+    setStatus('workflow start roster missing');
     return;
   }
-  const currentMatch = await currentMatchState(currentRefs);
-  if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)) {
-    return;
-  }
-  const result = await currentRefs.matchCoordinator.ask<PongMatchCommandResult>({
+  const result = await currentRefs.matchCoordinator.ask({
     type: 'START_MATCH',
-    requestSessionId: ownerSessionId,
+    requestSessionId: browserSessionId,
     expectedGeneration: currentMatch.generation,
-    mode: toLegacyMatchMode(mode),
+    mode,
+    roster: roomStart.roster,
   });
   if (!isCurrentWorkflowRuntimeContext(currentRuntime, currentRefs, currentWorkflow)) {
     return;
@@ -3004,8 +2985,10 @@ export function bootstrapMeshPongUI(): void {
     rightControllerSelectElement,
   ]) {
     select.addEventListener('change', () => {
-      if (matchState) {
-        renderLobby(matchState);
+      if (workflowSource) {
+        renderWorkflowProjection(
+          projectMeshPongWorkflow(workflowSource.snapshot().context, selectedMatchMode())
+        );
       }
     });
   }

@@ -111,7 +111,6 @@ function createRuntimeMock(label: string): {
         clusterState: { nodes: [label], leader: label, status: 'up' as const },
       })),
       subscribe: vi.fn(async () => async () => undefined),
-      spawnEventCollector: vi.fn(async () => actorRef),
       enableTestMode: vi.fn(),
       disableTestMode: vi.fn(),
       isTestMode: vi.fn(() => false),

@@ -16,8 +16,7 @@ export default defineConfig({
     hostname: 'https://0xjcf.github.io/actor-web/',
   },
   markdown: {
-    // Typecheck every ```ts twoslash fence against the real @actor-web/runtime
-    // types at build time — drift breaks the build.
+    // Check opted-in snippets against the built workspace package declarations.
     codeTransformers: [transformerTwoslash()],
   },
   themeConfig: {
@@ -28,8 +27,9 @@ export default defineConfig({
         link: 'https://0xjcf.github.io/actor-web/learning/',
         target: '_self',
       },
-      { text: 'Getting Started', link: '/getting-started/your-first-actor' },
+      { text: 'Getting Started', link: '/getting-started/installation' },
       { text: 'Concepts', link: '/concepts/actors-and-behaviors' },
+      { text: 'Examples', link: '/guides/examples-gallery' },
       { text: 'Guides', link: '/guides/ignite-element' },
       { text: 'API', link: '/api/' },
       { text: 'Community', link: '/community' },
@@ -64,10 +64,13 @@ export default defineConfig({
       {
         text: 'Guides',
         items: [
+          { text: 'Examples gallery', link: '/guides/examples-gallery' },
+          { text: 'Run a hosted agent assignment', link: '/guides/hosted-agent' },
           { text: 'Ignite Element integration', link: '/guides/ignite-element' },
           { text: 'Headless agent runtime', link: '/guides/agent-runtime' },
           { text: 'Using XState machines', link: '/guides/xstate-transitions' },
           { text: 'Coordinating actors', link: '/guides/coordinating-actors' },
+          { text: 'Artifact readiness with Lattice', link: '/guides/lattice-readiness' },
           { text: 'Multi-process deployment', link: '/guides/multi-process-deployment' },
           { text: 'Testing actors', link: '/guides/testing-actors' },
         ],

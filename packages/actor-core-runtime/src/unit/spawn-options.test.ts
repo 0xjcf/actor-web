@@ -21,9 +21,9 @@ import { parse } from '../utils/factories.js';
 function createEchoBehavior() {
   return defineBehavior<{ type: 'PING' }>()
     .withContext({ pings: 0 })
-    .onMessage(({ message, actor }) => {
+    .onMessage(({ message, context }) => {
       if (message.type === 'PING') {
-        return { reply: actor.getSnapshot().context.pings };
+        return { reply: context.pings };
       }
     })
     .build();

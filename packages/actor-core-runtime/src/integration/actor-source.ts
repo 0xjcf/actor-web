@@ -15,8 +15,9 @@ import {
   createProjectionTransportStatus,
   type ProjectionTransportStatus,
 } from '../projection-transport.js';
+import type { ActorReplyFor } from '../request-reply.js';
 import { deriveStateLabel } from '../runtime-projection.js';
-import type { ActorSnapshot, JsonValue, Message } from '../types.js';
+import type { ActorSnapshot } from '../types.js';
 
 export interface ActorSourceSnapshot<TContext = unknown> extends ActorSnapshot<TContext> {
   address: ActorAddress;
@@ -43,16 +44,21 @@ export interface ActorCommandSource<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
 > extends ActorReadModelSource<TContext, TEvent> {
-  send(message: TMessage): Promise<void>;
-  ask<TResponse = JsonValue>(message: TMessage, timeout?: number): Promise<TResponse>;
+  send<TCommand extends TMessage>(message: TCommand): Promise<void>;
+  ask<TCommand extends TMessage>(
+    message: TCommand,
+    timeout?: number
+  ): Promise<ActorReplyFor<TMessage, TCommand, TReplies>>;
 }
 
 export type ActorSource<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
-> = ActorCommandSource<TContext, TMessage, TEvent>;
+  TReplies extends object = object,
+> = ActorCommandSource<TContext, TMessage, TEvent, TReplies>;
 
 export type ActorSourceEvent<TEvent extends ActorMessage = ActorMessage> = TEvent & {
   address: ActorAddress;
@@ -62,7 +68,8 @@ export type ActorSourceEvent<TEvent extends ActorMessage = ActorMessage> = TEven
 export interface SnapshotSubscribableActorRef<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
-> extends ActorRef<TContext, TMessage> {
+  TReplies extends object = object,
+> extends ActorRef<TContext, TMessage, TReplies> {
   subscribeSnapshot(listener: (snapshot: ActorSnapshot<TContext>) => void): () => void;
 }
 
@@ -70,7 +77,8 @@ export interface EventSubscribableActorRef<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
-> extends ActorRef<TContext, TMessage> {
+  TReplies extends object = object,
+> extends ActorRef<TContext, TMessage, TReplies> {
   subscribeEvent(
     listener: (event: TEvent) => void,
     options?: ActorEventSubscriptionOptions
@@ -80,7 +88,8 @@ export interface EventSubscribableActorRef<
 export interface TransportStatusSubscribableActorRef<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
-> extends ActorRef<TContext, TMessage> {
+  TReplies extends object = object,
+> extends ActorRef<TContext, TMessage, TReplies> {
   getTransportStatus(): ProjectionTransportStatus;
   subscribeTransportStatus(listener: (status: ProjectionTransportStatus) => void): () => void;
 }
@@ -102,7 +111,10 @@ export interface CreateActorSourceOptions<
 export function isSnapshotSubscribableActorRef<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
->(value: ActorRef<TContext, TMessage>): value is SnapshotSubscribableActorRef<TContext, TMessage> {
+  TReplies extends object = object,
+>(
+  value: ActorRef<TContext, TMessage, TReplies>
+): value is SnapshotSubscribableActorRef<TContext, TMessage, TReplies> {
   return typeof value.subscribeSnapshot === 'function';
 }
 
@@ -110,18 +122,20 @@ export function isEventSubscribableActorRef<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
 >(
-  value: ActorRef<TContext, TMessage>
-): value is EventSubscribableActorRef<TContext, TMessage, TEvent> {
+  value: ActorRef<TContext, TMessage, TReplies>
+): value is EventSubscribableActorRef<TContext, TMessage, TEvent, TReplies> {
   return typeof value.subscribeEvent === 'function';
 }
 
 export function isTransportStatusSubscribableActorRef<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
 >(
-  value: ActorRef<TContext, TMessage>
-): value is TransportStatusSubscribableActorRef<TContext, TMessage> {
+  value: ActorRef<TContext, TMessage, TReplies>
+): value is TransportStatusSubscribableActorRef<TContext, TMessage, TReplies> {
   return (
     typeof value.getTransportStatus === 'function' &&
     typeof value.subscribeTransportStatus === 'function'
@@ -164,8 +178,9 @@ export function createActorReadModelSource<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
 >(
-  actorRef: ActorRef<TContext, TMessage>,
+  actorRef: ActorRef<TContext, TMessage, TReplies>,
   options: CreateActorSourceOptions<TContext, TEvent> = {}
 ): ActorReadModelSource<TContext, TEvent> {
   const getSnapshot = options.getSnapshot ?? actorRef.getSnapshot.bind(actorRef);
@@ -176,7 +191,7 @@ export function createActorReadModelSource<
       : undefined);
   const subscribeActorEvent =
     options.subscribeEvent ??
-    (isEventSubscribableActorRef<TContext, TMessage, TEvent>(actorRef)
+    (isEventSubscribableActorRef<TContext, TMessage, TEvent, TReplies>(actorRef)
       ? actorRef.subscribeEvent.bind(actorRef)
       : undefined);
   const getTransportStatus =
@@ -238,10 +253,11 @@ export function createActorCommandSource<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
 >(
-  actorRef: ActorRef<TContext, TMessage>,
+  actorRef: ActorRef<TContext, TMessage, TReplies>,
   options: CreateActorSourceOptions<TContext, TEvent> = {}
-): ActorCommandSource<TContext, TMessage, TEvent> {
+): ActorCommandSource<TContext, TMessage, TEvent, TReplies> {
   const readModel = createActorReadModelSource(actorRef, options);
 
   return {
@@ -249,8 +265,8 @@ export function createActorCommandSource<
     send(message: TMessage): Promise<void> {
       return actorRef.send(message);
     },
-    ask<TResponse = JsonValue>(message: TMessage, timeout?: number): Promise<TResponse> {
-      return actorRef.ask<TResponse>(message as unknown as Message, timeout);
+    ask(message, timeout) {
+      return actorRef.ask(message, timeout);
     },
   };
 }
@@ -259,9 +275,10 @@ export function createActorSource<
   TContext = unknown,
   TMessage extends ActorMessage = ActorMessage,
   TEvent extends ActorMessage = ActorMessage,
+  TReplies extends object = object,
 >(
-  actorRef: ActorRef<TContext, TMessage>,
+  actorRef: ActorRef<TContext, TMessage, TReplies>,
   options: CreateActorSourceOptions<TContext, TEvent> = {}
-): ActorSource<TContext, TMessage, TEvent> {
+): ActorSource<TContext, TMessage, TEvent, TReplies> {
   return createActorCommandSource(actorRef, options);
 }

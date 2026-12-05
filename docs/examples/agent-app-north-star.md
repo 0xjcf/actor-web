@@ -1,5 +1,9 @@
 # Agent application DX: learning path
 
+For the full progression from actor basics to evaluated model workflows and
+recovery, see the [examples gallery](../site/guides/examples-gallery.md).
+This walkthrough takes a deeper look at actor ownership and SDLC coordination.
+
 Start with **Actor Basics**, then follow the **SDLC** lessons in order. The
 **Transport/UI** examples answer a different question: how to move or project
 state without giving the transport or view workflow authority.
@@ -8,9 +12,9 @@ state without giving the transport or view workflow authority.
 
 ### Ping/Pong: behaviors only
 
-Ping asks Pong when it receives `START`. Pong replies `PONG` when it receives
-`PING`. Both rules live in `defineBehavior`. Spawn the two actors directly,
-without a topology or a model.
+Ping replies to `START` with a `PING` command. The host delivers that command to
+Pong and receives `PONG`. Both actors finish their turn before the next request;
+neither needs a handle to the other actor.
 
 ```ts
 import { createActorSystem, defineBehavior } from '@actor-web/runtime';
@@ -20,22 +24,25 @@ await system.start();
 
 try {
   const pong = await system.spawn(
-    defineBehavior<{ type: 'PING' }>().onMessage(() => ({ reply: 'PONG' })),
+    defineBehavior<{ type: 'PING' }>().on({
+      PING: () => ({ reply: 'PONG' as const }),
+    }),
     { id: 'pong' },
   );
   const ping = await system.spawn(
-    defineBehavior<{ type: 'START' }>().onMessage(async () => ({
-      reply: await pong.ask<'PONG'>({ type: 'PING' }),
-    })),
+    defineBehavior<{ type: 'START' }>().on({
+      START: () => ({ reply: { type: 'PING' } as const }),
+    }),
     { id: 'ping' },
   );
-  console.log(await ping.ask<'PONG'>({ type: 'START' })); // PONG
+  const command = await ping.ask({ type: 'START' });
+  console.log(await pong.ask(command)); // PONG
 } finally {
   await system.stop();
 }
 ```
 
-The caller starts the exchange; Ping's behavior owns the handoff. A
+The host routes the exchange; the behaviors decide the replies. A
 [topology](../site/getting-started/topology-and-runtime.md) declares where stable
 actors start. It does not decide how they respond.
 
@@ -59,8 +66,9 @@ Run `pnpm examples:dev:local` from Actor-Web and open
    revisions, definition revisions, and grants. Retirement then blocks new
    allocations that use the reviewer without changing either pin. No specialist
    sessions have opened yet.
-3. **Run both teams.** Each team opens a new, single-use actor for each stage,
-   with its own session address. Plan, Build, and Test produce typed facts.
+3. **Run both teams.** A team admits one stage at a time. Outside the Team's
+   mailbox turn, the host runs a single-use stage actor and delivers its
+   correlated result in a new turn. Plan, Build, and Test produce typed facts.
    Review sees only its pinned, task-local evidence: v1 gets the Test record
    and candidate artifact; v2 gets the Test record alone. The scripted advisor
    is not a provider and does not own a transition. The team accepts a
@@ -78,8 +86,10 @@ The [terminal demo](../../examples/parallel-sdlc-teams/demo.ts) uses the same
 `pnpm examples:parallel-teams` or
 `pnpm examples:parallel-teams --fail-checkout`. Both run in-process with no
 credentials, provider calls, network transport, or workspace writes. The
-example stops its local session actors and team actors; this does not establish
-settlement of external work.
+example stops its local session actors and team actors. A local reply deadline
+ends the stage with `STAGE_TIMEOUT`: no stage result was accepted. This does
+not establish settlement of external work. Completed reports are detached
+snapshots; changing a report cannot change live progress.
 
 #### Test to Review: what if the receipt arrives late?
 
@@ -103,7 +113,7 @@ actor, not recovery after a process restart.
 
 | Current state | Event and condition | Next state |
 | --- | --- | --- |
-| `ready` | Team asks owner to `DISPATCH_CHECK` | `awaitingReceipt` |
+| `ready` | Host delivers the admitted `DISPATCH_CHECK` to the task owner | `awaitingReceipt` |
 | `awaitingReceipt` | `RECEIPT_TIMEOUT` names this `attemptId` | `unknown` (hold; no retry) |
 | `awaitingReceipt` or `unknown` | `HOST_RECEIPT` matches; `passed` is `true` | `reviewReady` |
 | `awaitingReceipt` or `unknown` | `HOST_RECEIPT` matches; `passed` is `false` | `checkFailed` |
@@ -128,10 +138,11 @@ closes and the call returns **before** a receipt exists. The successful result
 contains the candidate, the execution request, the task owner's address for
 observation, and a local `deliver(event)` method.
 
-Deliver `RECEIPT_TIMEOUT` or `HOST_RECEIPT` through that method. The team
-retains its candidate and forwards the event to its pinned owner. A timeout
-leaves the attempt held; a matching failure ends the lane. Only the owner's
-accepted pass produces the handoff that opens the pinned Review session.
+Deliver `RECEIPT_TIMEOUT` or `HOST_RECEIPT` through that method. The host
+asks the pinned task owner, then delivers its decision in a separate Team
+turn. The Team checks the attempt binding before advancing. A timeout leaves
+the attempt held; a matching failure ends the lane. Only the owner's accepted
+pass produces the handoff that opens the pinned Review session.
 In this in-memory path, the team refuses a caller-supplied `START_REVIEW`;
 a duplicate receipt cannot start more work. The owner stays observable until
 `app.stop()`.
@@ -164,8 +175,8 @@ count and Document fact. It receives no command handles. These measurements
 are for one task and attempt, not counts of deliveries or UI events.
 
 1. Start `checkout@3` (local fixture, `reviewer@1`) and `profile@1` (cloud
-   fixture, `reviewer@2`). Use a barrier to establish overlap: both teams must
-   have started before either can finish.
+   fixture, `reviewer@2`). Both teams can make progress independently;
+   a held receipt in one lane must not stall the other.
 2. Let Checkout execute and store a passing receipt. Withhold **delivery**,
    not execution. Signal the timeout for that attempt and keep the receipt held
    until Profile has reached Document. Checkout must still be `unknown`.
@@ -271,7 +282,7 @@ not send them.
 | --- | --- | --- |
 | `EXECUTE_CHECK` | Control → assigned worker | Run the Test session's prepared request against the admitted `expectedLabel`. This is distinct from the owner's local `DISPATCH_CHECK` transition. |
 | `LOOKUP_RECEIPT` | Control → assigned worker | Read the existing result for the original binding. A miss never executes the check. |
-| `HOST_RECEIPT` / `RECEIPT_UNAVAILABLE` | Worker → control | Control admits the source and binding, then delivers the receipt or a timeout through the team to the owner. Unavailable is not `passed: false`. |
+| `HOST_RECEIPT` / `RECEIPT_UNAVAILABLE` | Worker → control | Control admits the source and binding, delivers a receipt or timeout to the task owner, then presents the decision to the Team. Unavailable is not `passed: false`. |
 | `START_REVIEW` | Within control → pinned team | Deliver the saved handoff derived from the owner's `reviewReady` decision. Neither worker nor browser can send it to the team. |
 
 The artifact reference is the pair `(workspaceId, candidateDigest)` already in
@@ -299,26 +310,28 @@ the session boundary, not task allocation or stage orchestration. See the
 [specialist execution contract](../specialist-execution-contract.md) for the
 reusable execution baseline and its limits.
 
-### 3. agent-starter Queue Board: operator policy
+### 3. agent-starter Board Ignite workspace fixture
 
-The [sibling board](../../../agent-starter/apps/board/README.md) is a separate
-application. Stop the examples server before running `pnpm board:dev` from
-agent-starter, then open its [operator console](http://127.0.0.1:4173/queue-board/).
+Install the sibling `agent-starter` checkout using its
+`workflows/console/README.md`. Run `pnpm board:dev` there or use
+`pnpm examples:queue-board` from Actor-Web. Open the
+[workspace fixture](http://127.0.0.1:5174/console/). It runs on a different
+port from the Actor-Web examples gallery.
 
-- The operator edits the request, confirms checks, and reviews kickoff.
-- The board owns admission, including dependencies, the ticket revision,
-  and the current workflow lease. Its workflow issues one assignment at a
-  time for the ticket, and specialists open in fresh purpose-specific sessions.
-- Workers return results; the board validates them and owns stage
-  transitions, recovery, and workspace policy. The console observes this state.
+The fixture projects two scripted teams across seven stages: Idle, Plan,
+Build, Test, Review, Shipped, and Errored. Open two browser sessions to
+compare the same team rows and scripted Delivery Lead receipts. A fixture
+request does not admit a ticket, start a specialist, or advance a stage.
+The previous operator UI and its saved data are not part of this fixture.
 
-Document in Parallel SDLC Teams is a generated summary, not a board column.
+Workflow policy stays in `agent-starter`. In Parallel SDLC Teams, Document
+is a generated summary, not a board column.
 
 ## Transport/UI
 
-- [Actor Workflow Dashboard](../../examples/fas-agent-loop/README.md) shows
-  headless workflow projection and compares coordination styles. Its gateway,
-  lattice, and projection fixtures are integration examples, not SDLC lessons.
+- The archived [Actor Workflow Dashboard](../../examples/fas-agent-loop/README.md)
+  remains runnable as a headless projection and coordination fixture. It is
+  not the agent-starter console or the current SDLC walkthrough.
 - [Ignite Headless Host](ignite-element-host.md) projects Actor-Web snapshots
   and events into a UI.
 - [Mesh Pong](../../examples/mesh-pong/ui/index.html) runs one topology across
@@ -326,7 +339,7 @@ Document in Parallel SDLC Teams is a generated summary, not a board column.
 
 ## Design note: proposed API names
 
-`toolHandlers`, `reply.ok`, `reply.refuse`, `ActorResult`,
+`reply.ok`, `reply.refuse`, `ActorResult`,
 and `runtime.createClient` are design ideas, not the APIs used by these lessons.
 Current examples use `defineTopology`, `startRuntime`, plain
 `{ reply, context }` handler returns, and refs from the started runtime.

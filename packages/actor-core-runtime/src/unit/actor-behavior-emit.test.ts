@@ -22,9 +22,9 @@ describe.skip('Layer 1: Actor Behavior Definition - Emit', () => {
     // Build actor behavior that emits events
     const counterBehavior = defineBehavior<IncrementMessage>()
       .withContext<CounterContext>({ count: 0 })
-      .onMessage(({ message, actor }) => {
+      .onMessage(({ message, context }) => {
         if (message.type === 'INCREMENT') {
-          const currentCount = actor.getSnapshot().context.count;
+          const currentCount = context.count;
           const newCount = currentCount + message.value;
 
           return {
@@ -98,8 +98,8 @@ describe.skip('Layer 1: Actor Behavior Definition - Emit', () => {
 
     const behavior = defineBehavior<ControlMessage>()
       .withContext<StatusContext>({ status: 'idle' })
-      .onMessage(({ message, actor }) => {
-        const currentStatus = actor.getSnapshot().context.status;
+      .onMessage(({ message, context }) => {
+        const currentStatus = context.status;
         switch (message.type) {
           case 'START':
             return {
@@ -139,9 +139,9 @@ describe.skip('Layer 1: Actor Behavior Definition - Emit', () => {
 
     const behavior = defineBehavior<ThresholdMessage>()
       .withContext<ThresholdContext>({ total: 0, threshold: 100 })
-      .onMessage(({ message, actor }) => {
+      .onMessage(({ message, context }) => {
         if (message.type === 'ADD') {
-          const { total, threshold } = actor.getSnapshot().context;
+          const { total, threshold } = context;
           const newTotal = total + message.value;
 
           const emit = [];

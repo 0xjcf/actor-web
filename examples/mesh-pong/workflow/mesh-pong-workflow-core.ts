@@ -1,5 +1,15 @@
-import type { PongMatchState, PongSide } from '../pong-contract';
-import type { PongRoomRejection, PongRoomState } from '../pong-room-contract';
+import {
+  type PongMatchMode,
+  type PongMatchState,
+  type PongSide,
+  TWO_HUMAN_PONG_MATCH_MODE,
+  usesSyntheticControllerSlot,
+} from '../pong-contract';
+import {
+  type PongRoomRejection,
+  type PongRoomState,
+  planPongRoomLineup,
+} from '../pong-room-contract';
 
 export type MeshPongConnectionState = 'connected' | 'connecting' | 'disconnected';
 export type MeshPongWorkflowScreen = 'lobby' | 'table' | 'match' | 'result';
@@ -40,6 +50,9 @@ export interface MeshPongWorkflowProjection {
   readonly readyCount: number;
   readonly requiredReadyCount: number;
   readonly canStart: boolean;
+  readonly startBlocker: 'invalid-mode' | 'seat-taken' | 'player-not-ready' | null;
+  readonly blockedSide: PongSide | null;
+  readonly plannedControllers: PongMatchMode['controllers'];
   readonly rejection: PongRoomRejection['reason'] | null;
   readonly winner: PongSide | null;
 }
@@ -74,11 +87,21 @@ export function reduceMeshPongWorkflow(
   }
 }
 
-export function projectMeshPongWorkflow(state: MeshPongWorkflowState): MeshPongWorkflowProjection {
-  const readyCount =
-    state.room?.members.filter((member) => member.connected && member.side && member.ready)
-      .length ?? 0;
-  const requiredReadyCount = 2;
+export function projectMeshPongWorkflow(
+  state: MeshPongWorkflowState,
+  mode: PongMatchMode = TWO_HUMAN_PONG_MATCH_MODE
+): MeshPongWorkflowProjection {
+  const members = state.room?.members ?? [];
+  const readyCount = members.filter(
+    (member) =>
+      member.connected &&
+      member.side &&
+      member.ready &&
+      member.controller === 'human' &&
+      !usesSyntheticControllerSlot(mode.controllers[member.side])
+  ).length;
+  const requiredReadyCount = mode.playerCount;
+  const lineup = planPongRoomLineup(members, mode);
   const screen: MeshPongWorkflowScreen =
     state.match.phase === 'finished'
       ? 'result'
@@ -90,9 +113,11 @@ export function projectMeshPongWorkflow(state: MeshPongWorkflowState): MeshPongW
   // Only the Room aggregate may nominate the host. Inferring it from a local seat made a
   // joining tab appear authorized while the canonical host projection was unavailable.
   const isHost = state.room?.hostSessionId === state.sessionId;
-  const hasBothSeats =
-    Boolean(state.room?.members.some((member) => member.side === 'left')) &&
-    Boolean(state.room?.members.some((member) => member.side === 'right'));
+  const hostSeated =
+    lineup.ok &&
+    lineup.controllers.some(
+      (controller) => controller.controller === 'human' && controller.sessionId === state.sessionId
+    );
 
   return {
     screen,
@@ -104,16 +129,23 @@ export function projectMeshPongWorkflow(state: MeshPongWorkflowState): MeshPongW
     roomRevision: state.room?.revision ?? null,
     hostSessionId: state.room?.hostSessionId ?? null,
     isHost,
-    members: state.room?.members ?? [],
+    members,
     readiness: `${readyCount} / ${requiredReadyCount}`,
     readyCount,
     requiredReadyCount,
     canStart:
       state.connection === 'connected' &&
       state.room?.phase === 'open' &&
+      state.match.phase === 'lobby' &&
       isHost &&
-      hasBothSeats &&
-      readyCount === requiredReadyCount,
+      hostSeated,
+    startBlocker: lineup.ok
+      ? null
+      : lineup.reason === 'invalid-command'
+        ? 'invalid-mode'
+        : lineup.reason,
+    blockedSide: lineup.ok ? null : (lineup.side ?? null),
+    plannedControllers: mode.controllers,
     rejection: state.rejection?.reason ?? null,
     winner: state.match.winner,
   };

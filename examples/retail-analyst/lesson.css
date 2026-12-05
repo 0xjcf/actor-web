@@ -1,0 +1,115 @@
+.analyst-results {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 20px;
+}
+
+.analyst-results dd {
+  margin: 0;
+}
+
+#reveal-advice:disabled {
+  background: rgba(30, 41, 59, 0.92);
+  color: #e2e8f0;
+  cursor: default;
+}
+
+.analyst-advice {
+  margin-top: 16px;
+}
+
+.analyst-advice .note-item p {
+  margin: 0 0 8px;
+}
+
+.analyst-controls {
+  align-items: center;
+}
+
+.analyst-controls select {
+  padding: 9px;
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #e2e8f0;
+  font: inherit;
+}
+
+.analyst-timeline {
+  margin-top: 20px;
+}
+
+.analyst-timeline h2 {
+  margin: 0;
+}
+
+.analyst-stages {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.analyst-stages button {
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #e2e8f0;
+  text-align: start;
+  cursor: pointer;
+}
+
+.analyst-stages button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.analyst-stages button[aria-pressed="true"] {
+  border-color: #93c5fd;
+  background: #1e3a5f;
+}
+
+.analyst-stages button[data-observed] {
+  animation: analyst-receipt 500ms ease-out;
+}
+
+@keyframes analyst-receipt {
+  from {
+    transform: translateY(3px);
+    background: #305586;
+  }
+}
+
+.analyst-inspector pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.analyst-inspector details {
+  margin-top: 12px;
+}
+
+.analyst-inspector summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analyst-stages button[data-observed] {
+    animation: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .analyst-results {
+    grid-template-columns: 1fr;
+  }
+
+  .analyst-stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

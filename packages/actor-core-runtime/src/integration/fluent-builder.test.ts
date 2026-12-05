@@ -87,8 +87,7 @@ describe.skip('Fluent Builder API Integration', () => {
       // Arrange: Create counter behavior with smart defaults
       const behavior = defineBehavior<CounterMessage>()
         .withContext<CounterContext>({ count: 0, status: 'idle' })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context as CounterContext;
+        .onMessage(({ message, context }) => {
           log.debug('Processing message', { type: message.type, currentCount: context.count });
 
           if (message.type === 'INCREMENT') {
@@ -181,14 +180,15 @@ describe.skip('Fluent Builder API Integration', () => {
       // Arrange & Act: Create behavior with type inference
       const behavior = defineBehavior<CounterMessage>()
         .withContext<CounterContext>({ count: 0, status: 'idle' })
-        .onMessage(({ message, actor, tools }) => {
+        .withTools()
+        .onMessage(({ message, context, tools }) => {
           // TypeScript should infer all types correctly
           expect(typeof message.type).toBe('string');
-          expect(actor).toBeDefined();
+          expect(context).toBeDefined();
           expect(tools).toBeDefined();
           log.debug('Type inference working correctly', {
             messageType: typeof message.type,
-            hasMachine: !!actor,
+            hasContext: !!context,
             hasTools: !!tools,
           });
 
@@ -204,7 +204,7 @@ describe.skip('Fluent Builder API Integration', () => {
       defineBehavior<CounterMessage>()
         .withContext<CounterContext>({ count: 0, status: 'idle' })
         .onMessage((params) => {
-          expect(params.tools).toBeDefined();
+          expect(params.context).toBeDefined();
           // @ts-expect-error self is an advanced runtime internal, not public handler API.
           params.self;
           // @ts-expect-error dependencies are runtime internals, not public handler API.
@@ -265,8 +265,7 @@ describe.skip('Fluent Builder API Integration', () => {
 
       const behavior = defineBehavior<CounterMessage>()
         .withContext<CounterContext>({ count: 0, status: 'idle' })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context as CounterContext;
+        .onMessage(({ message, context }) => {
           if (message.type === 'INCREMENT') {
             return {
               context: { count: context.count + 1, status: 'active' as const },
@@ -311,9 +310,7 @@ describe.skip('Fluent Builder API Integration', () => {
       let processedCount = 0;
       const behavior = defineBehavior<CounterMessage>()
         .withContext<CounterContext>({ count: 0, status: 'idle', processedItems: [] })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context as CounterContext;
-
+        .onMessage(({ message, context }) => {
           if (message.type === 'BATCH_PROCESS') {
             processedCount++;
             const items = message.items;
@@ -396,9 +393,7 @@ describe.skip('Fluent Builder API Integration', () => {
       let errorCount = 0;
       const behavior = defineBehavior<CounterMessage>()
         .withContext<CounterContext>({ count: 0, status: 'idle' })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context as CounterContext;
-
+        .onMessage(({ message, context }) => {
           if (message.type === 'TRIGGER_ERROR') {
             errorCount++;
             log.warn('Simulated error triggered', { errorCount });

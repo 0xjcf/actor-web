@@ -13,7 +13,27 @@ console.log(analysis.advisory); // Model hypotheses, not established causes.
 
 ## Run
 
-<!-- Build, demo, live, and evaluation scripts from package.json; CLI flags from demo.ts and evaluate.ts. -->
+For the interactive lesson, run `pnpm examples` from the workspace root and
+open **Retail Analyst** in the gallery. **Run analysis** animates the observed
+host, provider, and validation stages. Select **Request advice** to see the
+Actor-Web API and the actual evidence passed to the provider. **Reveal advice**
+shows only validated output. The default is scripted. Select **Live local
+model** to use the loopback configuration below through the gallery server;
+the browser sends no prompt or endpoint and never calls a cloud model. If
+oMLX or another local server requires authentication, set
+`ACTOR_WEB_LOCAL_API_KEY` to its key in the repository root's `.env.local`
+and restart `pnpm examples`. Do not prefix the key with `VITE_`. Only the
+gallery server uses it, in the upstream Bearer header.
+
+The **Receive candidate** stage shows the upstream HTTP status when one was
+received. The live gallery allows 75 seconds for one provider call. For
+Inkling 2, it asks for at most one short hypothesis, caps generation at
+1,280 tokens, and requests no reasoning or tool calls. The provider can
+still spend tokens reasoning; only final advice that passes the same host
+validation is shown. On timeout or rejection, host facts remain visible.
+Static builds are scripted-only.
+
+<!-- Build, demo, local, live, and evaluation scripts from package.json; CLI flags from demo.ts and evaluate.ts. -->
 
 From the Actor-Web root, install the workspace and build the public packages:
 
@@ -25,6 +45,19 @@ pnpm examples:analyst
 ```
 
 The default is a scripted provider with no network or credentials. Its final result is January 12, 2024: 114 to 342 units, a 200% increase. It demonstrates execution, not model quality.
+
+To use an already running loopback OpenAI-compatible server, export its base URL
+as `ACTOR_WEB_LOCAL_BASE_URL` (for example, `http://127.0.0.1:8000/v1`) and its
+generation model ID as `ACTOR_WEB_LOCAL_MODEL`, then run:
+
+```sh
+pnpm examples:analyst:local
+```
+
+This selects `--local`: Chat Completions only, with no cloud key, redirects, or
+provider fallback. Do not combine it with `--live`, `--responses`, or
+`--reasoning-summary`. `--baseline`, trace settings, and output flags also work
+in local mode; the baseline needs a model that supports tool calls.
 
 For a bounded live run, reuse the existing `OPENAI_API_KEY` in the root `.env.local`:
 
@@ -52,7 +85,7 @@ Use `node examples/retail-analyst/dist/demo.js --baseline` for the previous scri
 
 The LLM cannot choose the next operation, override numeric fact fields, or acquire tool grants. Its hypotheses include explicit evidence references and `causation: 'not-established'`; an empty list is allowed. These structural checks **do not prove narrative truth**. A valid reference can still accompany an unsupported explanation. The regression suite deliberately demonstrates this limitation.
 
-The model trace covers the advisory session, not earlier data reads. `observations` / `readObservations()` describe successful host stages separately; `hostReads` counts successful data reads and `calculations` counts the pure maximum calculation. Zero model tool calls does not mean zero I/O. A failure before model startup has no model trace. Read timeout/abort invalidates this assignment but is not a cleanup receipt for an uncooperative adapter.
+The model trace covers the advisory session, not earlier data reads. `observations` / `readObservations()` describe successful host stages separately; `hostReads` counts successful data reads and `calculations` counts the pure maximum calculation. Zero model tool calls does not mean zero I/O. A failure before model startup has no model trace. Each adapter gets a read-specific abort signal and should stop on cancellation. The host checks the one-second deadline before dispatch and before using a result, even if the timeout callback has not run. Timeout or cancellation does not prove that the adapter stopped.
 
 ## Controlled v4 versus v5 comparison
 
@@ -62,12 +95,14 @@ Run from the repository root:
 
 ```sh
 pnpm --filter @actor-web/example-retail-analyst evaluate
+pnpm examples:analyst:evaluate:local
 pnpm --filter @actor-web/example-retail-analyst evaluate:live
 ```
 
 The live command makes paid API calls. Each comparison runs three pairs in alternating order, with the same fixtures, `gpt-4.1-mini` alias, temperature 0, disabled parallel tool calls, and 600 maximum completion tokens per response. It allows at most 39 API calls, with no retries. The model alias is intentionally fixed for this comparison; the demo's model override does not change it. Results are written after every attempt, including failures. Each file records source/fixture hashes, prompts, responses, usage, observations, structural checks, and an unfilled semantic-review field.
 
-Default output files are `edge-evaluation-scripted.json` and `edge-evaluation-live.json` in the example directory; rerunning replaces that mode's report. To preserve a new trial separately, run the built CLI with `--output /path/to/new-report.json`. Do not silently combine a rerun with the recorded results.
+Local evaluation uses the configured model with the same call and token bounds.
+Default output files are `edge-evaluation-scripted.json`, `edge-evaluation-local.json`, and `edge-evaluation-live.json` in the example directory; rerunning replaces that mode's report. To preserve a new trial separately, run the built CLI with `--output /path/to/new-report.json`. Do not silently combine a rerun with the recorded results.
 
 The recorded live pilot used 15 calls total. All three runs per variant were accepted, numerically correct, and completed both reads and the calculation:
 
@@ -118,10 +153,13 @@ Compare the date, quantities, percentage, tool sequence, model calls, tokens, an
 <!-- Source and test modules in examples/retail-analyst. -->
 
 - `analyst.ts`: application-owned workflow, explicit data ports, bounded reads, and no-tools advisory runner.
+- `read-with-deadline.ts` and `read-with-deadline.test.ts`: example-local read boundary shared with the retail investigation and tests for deadline and cancellation cleanup.
 - `evidence.ts`: pure product/date checks, fact assembly, advisory schema, and reference validation.
 - `baseline-analyst.ts`, `baseline-scripted-provider.ts`, and `baseline-analyst.test.ts`: preserved v4 implementation, offline provider, and regression suite.
 - `sales-analysis.ts`: pure maximum-increase calculation and explicit edge-case outcomes.
-- `demo.ts`: Node environment access, provider configuration, console output, and baseline/candidate/live/scripted selection.
+- `demo.ts` and `demo.test.ts`: Node provider selection (scripted, local, or hosted), baseline/candidate selection, and console output plus CLI regression coverage.
+- `lesson-run.ts`, `lesson-live.ts`, and `lesson-host.ts`: shared lesson event projection, the live Actor-Web provider adapter, and the loopback gallery route.
+- `lesson.ts`: animated timeline, stage inspection, and reveal controls for the browser.
 - `scripted-provider.ts`: deterministic advisory response for offline protocol verification, not model-quality evidence.
 - `evaluate.ts`: bounded paired comparison CLI and result capture.
 - `evaluation.ts` and `evaluation.test.ts`: fixed-fixture oracle, mechanical indicators, and declared qualitative rubric.

@@ -10,12 +10,19 @@ on:
   pull_request:
     paths:
       - 'docs/site/**'
+      - 'packages/actor-agent/**'
       - 'packages/actor-core-runtime/**'
+      - 'packages/actor-core-testing/**'
+      - 'packages/actor-lattice/**'
       - '.github/workflows/docs-contrast.yml'
   push:
     branches: [main]
     paths:
       - 'docs/site/**'
+      - 'packages/actor-agent/**'
+      - 'packages/actor-core-runtime/**'
+      - 'packages/actor-core-testing/**'
+      - 'packages/actor-lattice/**'
       - '.github/workflows/docs-contrast.yml'
   workflow_dispatch:
 
@@ -37,9 +44,8 @@ jobs:
       - name: Lint docs-site markdown
         run: pnpm docs:lint:md
 
-      # Twoslash resolves @actor-web/runtime to its built type declarations.
-      - name: Build runtime type declarations
-        run: pnpm --filter @actor-web/runtime build
+      - name: Build type declarations used by Twoslash
+        run: pnpm --filter @actor-web/runtime --filter @actor-web/agent --filter @actor-web/testing --filter @actor-web/lattice -r run build
 
       - name: Install Playwright Chromium
         run: pnpm --filter docs-site exec playwright install --with-deps chromium

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createActorSystem } from '@actor-web/runtime/browser';
+import { createActorSystem } from '@actor-web/runtime';
 import { expect, test } from 'vitest';
 import {
   type ExecuteCheck,
@@ -11,7 +11,7 @@ import {
 } from './check-protocol.js';
 import { expectOk } from './definitions.js';
 import { checkout } from './scenario.js';
-import { type CheckBinding, type TaskCheckReply, taskCheckBehavior } from './task-check.js';
+import { type CheckBinding, taskCheckBehavior } from './task-check.js';
 
 const trace = { teamId: 'checkout-team', testSessionId: 'checkout-test-1' };
 const utf8 = new TextEncoder();
@@ -63,17 +63,19 @@ test('only an accepted task decision yields a Review handoff, not a timeout or d
   await system.start();
   try {
     const task = await system.spawn(taskCheckBehavior(binding));
-    const decide = (message: Parameters<typeof task.ask>[0]) => task.ask<TaskCheckReply>(message);
     const refused = { ok: false, reason: 'REVIEW_NOT_READY' };
-    expect(reviewHandoff(await decide({ type: 'DISPATCH_CHECK' }), trace)).toEqual(refused);
+    expect(reviewHandoff(await task.ask({ type: 'DISPATCH_CHECK' }), trace)).toEqual(refused);
     expect(
-      reviewHandoff(await decide({ type: 'RECEIPT_TIMEOUT', attemptId: binding.attemptId }), trace)
+      reviewHandoff(
+        await task.ask({ type: 'RECEIPT_TIMEOUT', attemptId: binding.attemptId }),
+        trace
+      )
     ).toEqual(refused);
     const found: ReceiptLookupReply = {
       type: 'HOST_RECEIPT',
       receipt: { ...binding, passed: true },
     };
-    const accepted = await decide(JSON.parse(JSON.stringify(found)));
+    const accepted = await task.ask(JSON.parse(JSON.stringify(found)));
     const handoff = expectOk(reviewHandoff(accepted, trace));
     expect(JSON.parse(JSON.stringify(handoff))).toEqual({
       type: 'START_REVIEW',
@@ -82,11 +84,11 @@ test('only an accepted task decision yields a Review handoff, not a timeout or d
       handoffId: handoff.handoffId,
     });
     expect(expectOk(reviewHandoff(structuredClone(accepted), { ...trace }))).toEqual(handoff);
-    expect(reviewHandoff(await decide(found), trace)).toEqual(refused);
+    expect(reviewHandoff(await task.ask(found), trace)).toEqual(refused);
 
     const other = await system.spawn(taskCheckBehavior(binding));
     await other.ask({ type: 'DISPATCH_CHECK' });
-    const failed = await other.ask<TaskCheckReply>({
+    const failed = await other.ask({
       type: 'HOST_RECEIPT',
       receipt: { ...binding, passed: false },
     });

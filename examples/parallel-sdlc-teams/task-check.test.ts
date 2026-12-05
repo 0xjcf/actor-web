@@ -1,8 +1,15 @@
 // @vitest-environment node
-import { createActorReadModelSource, createActorSystem } from '@actor-web/runtime/browser';
+
+import { createActorSystem } from '@actor-web/runtime';
+import { createActorReadModelSource } from '@actor-web/runtime/source';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { checkout, profile } from './scenario.js';
-import { type CheckBinding, taskCheckBehavior } from './task-check.js';
+import {
+  type CheckBinding,
+  type ReceiptEvent,
+  type ReceiptSignal,
+  taskCheckBehavior,
+} from './task-check.js';
 
 const local: CheckBinding = {
   taskId: checkout.id,
@@ -23,9 +30,9 @@ const cloud: CheckBinding = {
   executorId: 'cloud',
   candidateDigest: `sha256:${'b'.repeat(64)}`,
 };
-const dispatch = { type: 'DISPATCH_CHECK' };
-const timeout = (attemptId: string) => ({ type: 'RECEIPT_TIMEOUT', attemptId });
-const receipt = (binding: CheckBinding, passed: boolean) => ({
+const dispatch = { type: 'DISPATCH_CHECK' } as const;
+const timeout = (attemptId: string): ReceiptSignal => ({ type: 'RECEIPT_TIMEOUT', attemptId });
+const receipt = (binding: CheckBinding, passed: boolean): ReceiptEvent => ({
   type: 'HOST_RECEIPT',
   receipt: { ...binding, passed },
 });
@@ -122,6 +129,8 @@ test('a held task rejects stale or malformed evidence without blocking the other
       refusedIn('unknown')
     );
   }
+  const raw = await system.lookup(String(a.address));
+  if (!raw) throw new Error('Missing task check actor');
   for (const event of [
     { type: 'HOST_RECEIPT' },
     { type: 'HOST_RECEIPT', receipt: { ...local, passed: 'true' } },
@@ -129,7 +138,7 @@ test('a held task rejects stale or malformed evidence without blocking the other
     { type: 'PEER_CONNECTED' },
     { type: 'STAGE_COMPLETED' },
   ]) {
-    expect(await a.ask(event)).toMatchObject(refusedIn('unknown'));
+    expect(await raw.ask(event)).toMatchObject(refusedIn('unknown'));
   }
   expect(await a.ask(receipt(local, true))).toMatchObject({ value: 'reviewReady' });
 });

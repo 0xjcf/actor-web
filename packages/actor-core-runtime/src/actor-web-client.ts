@@ -1,6 +1,7 @@
 import type { ActorEventSubscriptionOptions, ActorRef } from './actor-ref.js';
 import type { ActorMessage, MessageTransport } from './actor-system.js';
 import type { ActorToolRegistry } from './actor-tools.js';
+import { isParameterizedActorWebActor } from './actor-web-node-runtime.js';
 import type {
   GatewaySocket,
   GatewaySourceOptions,
@@ -29,9 +30,14 @@ import type {
   ActorContextOf,
   ActorDescriptor,
   ActorEventOf,
+  ActorIdResolver,
+  ActorInstanceParams,
   ActorMessageOf,
+  ActorRefOf,
+  ActorRepliesOf,
   SourceSession,
   Topology,
+  TopologyActorSource,
   TopologyInput,
 } from './topology.js';
 import { createActorWebSourceSession } from './topology.js';
@@ -42,16 +48,12 @@ export interface ClientOptions {
   readonly clientVersion?: string;
 }
 
-export type ClientActorSource<TActor extends ActorDescriptor> = ClosableSource<
-  ActorContextOf<TActor>,
-  ActorMessageOf<TActor>,
-  ActorEventOf<TActor>
-> & {
+export type ClientActorSource<TActor extends ActorDescriptor> = TopologyActorSource<TActor> & {
   readModel(): ClosableReadModelSource<ActorContextOf<TActor>, ActorEventOf<TActor>>;
-  commands(): ClosableSource<ActorContextOf<TActor>, ActorMessageOf<TActor>, ActorEventOf<TActor>>;
+  commands(): TopologyActorSource<TActor>;
   session(): SourceSession<
     ClosableReadModelSource<ActorContextOf<TActor>, ActorEventOf<TActor>>,
-    ClosableSource<ActorContextOf<TActor>, ActorMessageOf<TActor>, ActorEventOf<TActor>>
+    TopologyActorSource<TActor>
   >;
 };
 
@@ -84,24 +86,32 @@ export interface LocalRuntimeSourceOptions extends SourceFactoryContext {
    */
 }
 
-export type LocalRuntimeActorSource<TActor extends ActorDescriptor> = {
-  source(
-    options?: LocalRuntimeSourceOptions
-  ): ClosableSource<ActorContextOf<TActor>, ActorMessageOf<TActor>, ActorEventOf<TActor>>;
+type LocalSourceFactories<TActor extends ActorDescriptor> = {
+  source(options?: LocalRuntimeSourceOptions): TopologyActorSource<TActor>;
   session(
     options?: LocalRuntimeSourceOptions
   ): SourceSession<
     ClosableReadModelSource<ActorContextOf<TActor>, ActorEventOf<TActor>>,
-    ClosableCommandSource<ActorContextOf<TActor>, ActorMessageOf<TActor>, ActorEventOf<TActor>>
+    TopologyActorSource<TActor>
   >;
   readModel(
     options?: LocalRuntimeSourceOptions
   ): ClosableReadModelSource<ActorContextOf<TActor>, ActorEventOf<TActor>>;
-  commands(
-    options?: LocalRuntimeSourceOptions
-  ): ClosableCommandSource<ActorContextOf<TActor>, ActorMessageOf<TActor>, ActorEventOf<TActor>>;
-  actor(): ActorRef<ActorContextOf<TActor>, ActorMessageOf<TActor>>;
+  commands(options?: LocalRuntimeSourceOptions): TopologyActorSource<TActor>;
+  /** @deprecated Message through `runtime.actors[key]`. Node hosts can access the ref through `node.actors[key].require()`. */
+  actor(): ActorRefOf<TActor>;
 };
+
+type LocalActorAccess<
+  TActor extends ActorDescriptor,
+  TId = TActor['id'],
+> = TId extends ActorIdResolver<infer TParams>
+  ? { instance(params: TParams): Promise<ActorRefOf<TActor>> }
+  : Pick<ActorRefOf<TActor>, 'send' | 'ask'>;
+
+/** Message a fixed actor directly; select an instance before messaging a family. */
+export type LocalRuntimeActorSource<TActor extends ActorDescriptor> = LocalSourceFactories<TActor> &
+  LocalActorAccess<TActor>;
 
 export type LocalRuntimeSources<TTopology extends Topology<TopologyInput>> = {
   readonly [K in keyof TTopology['actors']]: LocalRuntimeActorSource<TTopology['actors'][K]>;
@@ -114,11 +124,7 @@ export type LocalRuntimeTopology<TTopology extends Topology<TopologyInput>> = Om
   source<TKey extends keyof TTopology['actors'] & string>(
     key: TKey,
     options?: GatewaySourceOptions | LocalRuntimeSourceOptions
-  ): ClosableSource<
-    ActorContextOf<TTopology['actors'][TKey]>,
-    ActorMessageOf<TTopology['actors'][TKey]>,
-    ActorEventOf<TTopology['actors'][TKey]>
-  >;
+  ): TopologyActorSource<TTopology['actors'][TKey]>;
   readModel<TKey extends keyof TTopology['actors'] & string>(
     key: TKey,
     options?: GatewaySourceOptions | LocalRuntimeSourceOptions
@@ -129,11 +135,7 @@ export type LocalRuntimeTopology<TTopology extends Topology<TopologyInput>> = Om
   commands<TKey extends keyof TTopology['actors'] & string>(
     key: TKey,
     options?: GatewaySourceOptions | LocalRuntimeSourceOptions
-  ): ClosableSource<
-    ActorContextOf<TTopology['actors'][TKey]>,
-    ActorMessageOf<TTopology['actors'][TKey]>,
-    ActorEventOf<TTopology['actors'][TKey]>
-  >;
+  ): TopologyActorSource<TTopology['actors'][TKey]>;
   session<TKey extends keyof TTopology['actors'] & string>(
     key: TKey,
     options?: GatewaySourceOptions | LocalRuntimeSourceOptions
@@ -142,11 +144,7 @@ export type LocalRuntimeTopology<TTopology extends Topology<TopologyInput>> = Om
       ActorContextOf<TTopology['actors'][TKey]>,
       ActorEventOf<TTopology['actors'][TKey]>
     >,
-    ClosableSource<
-      ActorContextOf<TTopology['actors'][TKey]>,
-      ActorMessageOf<TTopology['actors'][TKey]>,
-      ActorEventOf<TTopology['actors'][TKey]>
-    >
+    TopologyActorSource<TTopology['actors'][TKey]>
   >;
 };
 
@@ -156,29 +154,35 @@ export interface StartLocalRuntimeOptions<TTopology extends Topology<TopologyInp
   readonly network?: InMemoryMessageTransportNetwork;
 }
 
+type LocalRuntimeHost<TTopology extends Topology<TopologyInput>> = {
+  readonly topology: LocalRuntimeTopology<TTopology>;
+  readonly nodes: Partial<
+    Record<keyof TTopology['nodes'] & string, StartedNode<TTopology, MessageTransport>>
+  >;
+  /** The application surface for topology-declared actors. */
+  readonly actors: LocalRuntimeSources<TTopology>;
+  stop(): Promise<void>;
+  /** @deprecated Use `runtime.actors[key]` for application access. Node hosts can use `node.actors[key].get()`. */
+  getActor<TKey extends keyof TTopology['actors'] & string>(
+    key: TKey
+  ): ActorRefOf<TTopology['actors'][TKey]> | undefined;
+  /** @deprecated Use `runtime.actors[key]` for application access. Node hosts can use `node.actors[key].require()`. */
+  requireActor<TKey extends keyof TTopology['actors'] & string>(
+    key: TKey
+  ): ActorRefOf<TTopology['actors'][TKey]>;
+};
+
+/** @deprecated Top-level actor keys are compatibility aliases. Use `runtime.actors[key]`. */
+type LegacyLocalActorAliases<TTopology extends Topology<TopologyInput>> = {
+  readonly [K in keyof TTopology['actors'] as Exclude<
+    K,
+    keyof LocalRuntimeHost<TTopology>
+  >]: LocalRuntimeActorSource<TTopology['actors'][K]>;
+};
+
+/** Use `runtime.actors` for applications. Top-level actor keys are deprecated. */
 export type StartedLocalRuntime<TTopology extends Topology<TopologyInput>> =
-  LocalRuntimeSources<TTopology> & {
-    readonly topology: LocalRuntimeTopology<TTopology>;
-    readonly nodes: Partial<
-      Record<keyof TTopology['nodes'] & string, StartedNode<TTopology, MessageTransport>>
-    >;
-    readonly actors: LocalRuntimeSources<TTopology>;
-    stop(): Promise<void>;
-    getActor<TKey extends keyof TTopology['actors'] & string>(
-      key: TKey
-    ):
-      | ActorRef<
-          ActorContextOf<TTopology['actors'][TKey]>,
-          ActorMessageOf<TTopology['actors'][TKey]>
-        >
-      | undefined;
-    requireActor<TKey extends keyof TTopology['actors'] & string>(
-      key: TKey
-    ): ActorRef<
-      ActorContextOf<TTopology['actors'][TKey]>,
-      ActorMessageOf<TTopology['actors'][TKey]>
-    >;
-  };
+  LocalRuntimeHost<TTopology> & LegacyLocalActorAliases<TTopology>;
 
 type ClosableLocalSource = { close(): void };
 type TrackedActorWebClientSource = { close(): void };
@@ -222,12 +226,13 @@ function createClosableLocalReadModelSource<
   TContext,
   TMessage extends ActorMessage,
   TEvent extends ActorMessage,
+  TReplies extends object,
 >(
-  actorRef: ActorRef<TContext, TMessage>,
+  actorRef: ActorRef<TContext, TMessage, TReplies>,
   options: LocalRuntimeSourceOptions | undefined,
   onClose: () => void
 ): ClosableReadModelSource<TContext, TEvent> {
-  const source = createActorReadModelSource<TContext, TMessage, TEvent>(actorRef);
+  const source = createActorReadModelSource<TContext, TMessage, TEvent, TReplies>(actorRef);
   const subscriptions = new Set<() => void>();
   let cleanupAbort = () => {};
   let closed = false;
@@ -295,13 +300,14 @@ function createClosableLocalCommandSource<
   TContext,
   TMessage extends ActorMessage,
   TEvent extends ActorMessage,
+  TReplies extends object,
 >(
-  actorRef: ActorRef<TContext, TMessage>,
+  actorRef: ActorRef<TContext, TMessage, TReplies>,
   options: LocalRuntimeSourceOptions | undefined,
   onClose: () => void
-): ClosableCommandSource<TContext, TMessage, TEvent> {
-  const commandSource = createActorCommandSource<TContext, TMessage, TEvent>(actorRef);
-  const readModel = createClosableLocalReadModelSource<TContext, TMessage, TEvent>(
+): ClosableCommandSource<TContext, TMessage, TEvent, TReplies> {
+  const commandSource = createActorCommandSource<TContext, TMessage, TEvent, TReplies>(actorRef);
+  const readModel = createClosableLocalReadModelSource<TContext, TMessage, TEvent, TReplies>(
     actorRef,
     options,
     onClose
@@ -485,11 +491,10 @@ export async function startRuntime<TTopology extends Topology<TopologyInput>>(
 
   const getActor = <TKey extends keyof TTopology['actors'] & string>(
     key: TKey
-  ):
-    | ActorRef<ActorContextOf<TTopology['actors'][TKey]>, ActorMessageOf<TTopology['actors'][TKey]>>
-    | undefined => {
+  ): ActorRefOf<TTopology['actors'][TKey]> | undefined => {
     for (const startedNode of startedNodes.values()) {
-      const actorRef = startedNode.getActor(key);
+      const handle = startedNode.actors[key];
+      const actorRef = handle && 'get' in handle ? handle.get() : undefined;
       if (actorRef) {
         return actorRef;
       }
@@ -500,10 +505,7 @@ export async function startRuntime<TTopology extends Topology<TopologyInput>>(
 
   const requireActor = <TKey extends keyof TTopology['actors'] & string>(
     key: TKey
-  ): ActorRef<
-    ActorContextOf<TTopology['actors'][TKey]>,
-    ActorMessageOf<TTopology['actors'][TKey]>
-  > => {
+  ): ActorRefOf<TTopology['actors'][TKey]> => {
     const actorRef = getActor(key);
     if (!actorRef) {
       throw new Error(`Actor-Web local runtime did not start actor "${key}".`);
@@ -512,42 +514,9 @@ export async function startRuntime<TTopology extends Topology<TopologyInput>>(
     return actorRef;
   };
 
-  // Wire topology-declared subscriptions: deliver each publisher's emitted events
-  // to its declared subscriber(s). Re-established from the topology on every start
-  // (durable across restart) and torn down in stop().
-  const subscriptionTeardowns: Array<() => Promise<void> | void> = [];
-  const hostNodeFor = (key: keyof TTopology['actors'] & string) => {
-    for (const startedNode of startedNodes.values()) {
-      if (startedNode.getActor(key)) {
-        return startedNode;
-      }
-    }
-    throw new Error(`Actor-Web local runtime did not start actor "${key}".`);
-  };
-  for (const subscription of topology.subscriptions) {
-    const fromKey = subscription.from as keyof TTopology['actors'] & string;
-    const publisher = requireActor(fromKey) as unknown as ActorRef;
-    const publisherSystem = hostNodeFor(fromKey).system;
-    const subscriberKeys =
-      typeof subscription.to === 'string' ? [subscription.to] : subscription.to;
-    for (const toKey of subscriberKeys) {
-      const subscriber = requireActor(
-        toKey as keyof TTopology['actors'] & string
-      ) as unknown as ActorRef;
-      const teardown = await publisherSystem.subscribe(publisher, {
-        subscriber,
-        ...(subscription.events && subscription.events.length > 0
-          ? { events: [...subscription.events] }
-          : {}),
-      });
-      subscriptionTeardowns.push(teardown);
-    }
-  }
-
-  const createActorSource = <TActor extends ActorDescriptor>(
-    actorKey: keyof TTopology['actors'] & string
-  ): LocalRuntimeActorSource<TActor> => {
-    const sourceApi: LocalRuntimeActorSource<TActor> = {
+  const createActorSource = <TKey extends keyof TTopology['actors'] & string>(actorKey: TKey) => {
+    type TActor = TTopology['actors'][TKey];
+    const sourceApi: LocalSourceFactories<TActor> = {
       source(sourceOptions) {
         return sourceApi.commands(sourceOptions);
       },
@@ -561,45 +530,55 @@ export async function startRuntime<TTopology extends Topology<TopologyInput>>(
         const source: ClosableReadModelSource<
           ActorContextOf<TActor>,
           ActorEventOf<TActor>
-        > = createClosableLocalReadModelSource(
-          requireActor(actorKey) as unknown as ActorRef<
-            ActorContextOf<TActor>,
-            ActorMessageOf<TActor>
-          >,
-          sourceOptions,
-          () => {
-            openedSources.delete(source);
-          }
-        );
+        > = createClosableLocalReadModelSource(requireActor(actorKey), sourceOptions, () => {
+          openedSources.delete(source);
+        });
         openedSources.add(source);
         return source;
       },
       commands(sourceOptions) {
-        const source: ClosableCommandSource<
+        const source = createClosableLocalCommandSource<
           ActorContextOf<TActor>,
           ActorMessageOf<TActor>,
-          ActorEventOf<TActor>
-        > = createClosableLocalCommandSource(
-          requireActor(actorKey) as unknown as ActorRef<
-            ActorContextOf<TActor>,
-            ActorMessageOf<TActor>
-          >,
-          sourceOptions,
-          () => {
-            openedSources.delete(source);
-          }
-        );
+          ActorEventOf<TActor>,
+          ActorRepliesOf<TActor>
+        >(requireActor(actorKey), sourceOptions, () => {
+          openedSources.delete(source);
+        });
         openedSources.add(source);
         return source;
       },
       actor() {
-        return requireActor(actorKey) as unknown as ActorRef<
-          ActorContextOf<TActor>,
-          ActorMessageOf<TActor>
-        >;
+        return requireActor(actorKey);
       },
     };
-    return sourceApi;
+    const descriptor = topology.actors[actorKey];
+    const access = isParameterizedActorWebActor(descriptor)
+      ? {
+          async instance(params: ActorInstanceParams<TActor>): Promise<ActorRefOf<TActor>> {
+            const owner = startedNodes.get(descriptor.node);
+            if (!owner) {
+              throw new Error(
+                `Actor "${actorKey}" requires node "${descriptor.node}" to be started.`
+              );
+            }
+            const handle = owner.actors[actorKey];
+            if (!('instance' in handle)) {
+              throw new Error(`Actor "${actorKey}" does not declare an instance ID function.`);
+            }
+            return handle.instance(params);
+          },
+        }
+      : ({
+          async send(message) {
+            return requireActor(actorKey).send(message);
+          },
+          async ask(message, timeout) {
+            return requireActor(actorKey).ask(message, timeout);
+          },
+        } satisfies Pick<ActorRefOf<TActor>, 'send' | 'ask'>);
+    // The descriptor's ID selects the same branch as LocalActorAccess at the type level.
+    return Object.assign(sourceApi, access as LocalActorAccess<TActor>);
   };
 
   const actorSources = Object.fromEntries(
@@ -658,18 +637,13 @@ export async function startRuntime<TTopology extends Topology<TopologyInput>>(
       return localSource.session(options);
     },
   }) as unknown as LocalRuntimeTopology<TTopology>;
-  const runtimeBase = {
+  const runtimeBase: LocalRuntimeHost<TTopology> = {
     topology: runtimeTopology,
     nodes: Object.fromEntries(startedNodes) as Partial<
       Record<keyof TTopology['nodes'] & string, StartedNode<TTopology, MessageTransport>>
     >,
     actors: actorSources,
     async stop(): Promise<void> {
-      for (const teardown of subscriptionTeardowns.reverse()) {
-        await teardown();
-      }
-      subscriptionTeardowns.length = 0;
-
       for (const source of Array.from(openedSources)) {
         source.close();
       }
@@ -684,7 +658,18 @@ export async function startRuntime<TTopology extends Topology<TopologyInput>>(
     requireActor,
   };
 
-  return Object.assign(runtimeBase, actorSources) as StartedLocalRuntime<TTopology>;
+  // Legacy aliases must not shadow the application namespace or host methods.
+  for (const [key, value] of Object.entries(actorSources)) {
+    if (!Object.hasOwn(runtimeBase, key)) {
+      Object.defineProperty(runtimeBase, key, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+  }
+  return runtimeBase as StartedLocalRuntime<TTopology>;
 }
 
 export type {

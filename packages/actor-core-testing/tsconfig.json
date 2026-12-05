@@ -21,6 +21,9 @@
     "types": ["node"],
     "baseUrl": "../..",
     "paths": {
+      "@actor-web/runtime/execution": ["packages/actor-core-runtime/src/execution-entry.ts"],
+      "@actor-web/runtime/transport": ["packages/actor-core-runtime/src/transport-entry.ts"],
+      "@actor-web/runtime/source": ["packages/actor-core-runtime/src/source.ts"],
       "@actor-web/runtime": ["packages/actor-core-runtime/src/index.ts"]
     }
   },

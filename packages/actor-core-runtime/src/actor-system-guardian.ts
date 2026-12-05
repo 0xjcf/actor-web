@@ -1,3 +1,4 @@
+import { internalBehavior } from './internal-behavior.js';
 /**
  * Guardian Actor - Root Supervisor for Pure Actor Model
  *
@@ -8,16 +9,7 @@
  * - Actor directory integration point
  */
 
-import type { ActorInstance } from './actor-instance.js';
-import type { ActorRef } from './actor-ref.js';
-import type {
-  ActorAddress,
-  ActorBehavior,
-  ActorDependencies,
-  ActorMessage,
-  ActorSystem,
-  JsonValue,
-} from './actor-system.js';
+import type { ActorAddress, ActorMessage, ActorSystem, JsonValue } from './actor-system.js';
 import { SupervisionDirective } from './actor-system.js';
 import { Logger } from './logger.js';
 import { generateActorId, generateSystemId } from './utils/factories.js';
@@ -138,18 +130,9 @@ const initialJsonContext: JsonValue = {
   messageCount: initialContext.messageCount,
 };
 
-export const guardianBehavior: ActorBehavior<GuardianMessage, GuardianContext> = {
+export const guardianBehavior = internalBehavior<GuardianMessage, GuardianContext>({
   context: initialJsonContext,
-
-  onMessage: (async ({
-    message,
-    actor,
-    dependencies,
-  }: {
-    message: GuardianMessage;
-    actor: ActorInstance;
-    dependencies: ActorDependencies;
-  }): Promise<void> => {
+  async onMessage({ message, actor, dependencies }) {
     log.debug('🔍 GUARDIAN DEBUG: onMessage called with:', (message as { type: string }).type);
     log.debug('🔍 GUARDIAN DEBUG: Full message:', message);
 
@@ -248,14 +231,14 @@ export const guardianBehavior: ActorBehavior<GuardianMessage, GuardianContext> =
     }
 
     return;
-  }) as unknown as ActorBehavior<GuardianMessage, GuardianContext>['onMessage'],
+  },
 
   supervisionStrategy: {
     onFailure: () => SupervisionDirective.RESTART,
     maxRetries: 5,
     retryDelay: 1000,
   },
-};
+});
 
 // Message Handlers - Pure Functions returning ActorHandlerResult
 
@@ -457,7 +440,7 @@ export const GUARDIAN_ADDRESS: ActorAddress = 'actor://local/guardian' as ActorA
  * Creates the Guardian Actor instance
  * The Guardian is the root supervisor in the pure actor model
  */
-export async function createGuardianActor(actorSystem: ActorSystem): Promise<ActorRef> {
+export async function createGuardianActor(actorSystem: ActorSystem) {
   // The guardian uses external state, so we can spawn it directly
   const guardianRef = await actorSystem.spawn(guardianBehavior, {
     id: 'guardian',

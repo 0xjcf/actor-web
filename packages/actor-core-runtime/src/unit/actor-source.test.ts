@@ -185,9 +185,8 @@ describe('actor source', () => {
     try {
       const behavior = defineBehavior<CounterMessage>()
         .withMachine(counterMachine)
-        .onMessage(({ message, actor }) => {
-          const snapshot = actor.getSnapshot();
-          const currentCount = (snapshot.context as { count?: number }).count ?? 0;
+        .onMessage(({ message, context }) => {
+          const currentCount = context.count ?? 0;
 
           if (message.type === 'INCREMENT') {
             return {
@@ -338,9 +337,7 @@ describe('actor source', () => {
     try {
       const behavior = defineBehavior<CheckoutMessage>()
         .withContext({ submittedOrders: [] as string[] })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context as { submittedOrders: string[] };
-
+        .onMessage(({ message, context }) => {
           if (message.type === 'GET_COUNT') {
             return { reply: context.submittedOrders.length };
           }
@@ -423,9 +420,7 @@ describe('actor source', () => {
     try {
       const behavior = defineBehavior<CheckoutMessage>()
         .withContext({ submittedOrders: [] as string[] })
-        .onMessage(({ message, actor }) => {
-          const context = actor.getSnapshot().context as { submittedOrders: string[] };
-
+        .onMessage(({ message, context }) => {
           if (message.type === 'SUBMIT') {
             return {
               context: {

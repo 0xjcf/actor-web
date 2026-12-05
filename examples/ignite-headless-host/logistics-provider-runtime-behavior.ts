@@ -1,4 +1,4 @@
-import { defineBehavior } from '@actor-web/runtime/browser';
+import { defineBehavior } from '@actor-web/runtime';
 import type {
   ProviderRuntimeCommand,
   ProviderShipmentSignalResult,

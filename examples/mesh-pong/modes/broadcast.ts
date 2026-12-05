@@ -1,11 +1,10 @@
-import type { MessageTransport } from '@actor-web/runtime/browser';
+import type { ActorToolRegistry } from '@actor-web/runtime';
+import { startNode as defaultStartNode, type StartedNode } from '@actor-web/runtime/browser';
+import type { MessageTransport } from '@actor-web/runtime/transport';
 import {
-  type ActorToolRegistry,
   type BroadcastChannelLike,
   createBroadcastChannelMessageTransport,
-  startNode as defaultStartNode,
-  type StartedNode,
-} from '@actor-web/runtime/browser';
+} from '@actor-web/runtime/transport';
 import { createPongClientNodeAddress, PONG_NODE_ADDRESSES } from '../pong-contract';
 import { createPongControllerTools } from '../pong-controller';
 import { createPongTopology } from '../pong-topology';

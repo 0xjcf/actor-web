@@ -2,7 +2,10 @@
 
 ## Status
 
-Spike result. Current-fact review, not an adoption ADR.
+**Historical spike result, not an adoption ADR.** Findings describe the
+reviewed checkouts, including bridges and dependencies that were later
+removed. See the [decoupling record](../actor-web-decoupling-design.md) and
+[repository guidance](../../AGENTS.md) before relying on this material.
 
 Actor-Web is conceptually aligned with the ADR-003 cross-repo architecture as the
 candidate orchestration/runtime layer, but it is not yet operationally aligned as a
@@ -49,14 +52,14 @@ Actor-Web files reviewed:
 - `packages/agent-workflow-cli/package.json`
 - `packages/actor-core-testing/package.json`
 
-Cross-repo context reviewed from local sibling checkouts:
+Cross-repo context reviewed from local sibling checkouts (historical paths):
 
-- [FAS shared architecture roadmap](../../../fas/docs/adr/0006%20-%20shared-architecture-roadmap.md)
-- [FAS ADR-003 boundary foundation](../../../fas/docs/adr/0007-fas-adr-003-boundary-foundation.md)
-- [FAS shared contracts README](../../../fas/packages/shared-contracts/README.md)
-- [FAS shared contracts types](../../../fas/packages/shared-contracts/index.d.ts)
-- [ignite-element ADR-003 shared architecture](../../../ignite-element/docs/adr-003-shared-arc.md)
-- [ignite-element shared architecture model](../../../ignite-element/docs/shared-architecture-model.md)
+- `fas/docs/adr/0006 - shared-architecture-roadmap.md`
+- `fas/docs/adr/0007-fas-adr-003-boundary-foundation.md`
+- `fas/packages/shared-contracts/README.md`
+- `fas/packages/shared-contracts/index.d.ts`
+- `ignite-element/docs/adr-003-shared-arc.md`
+- `ignite-element/docs/shared-architecture-model.md`
 
 No local Blueprint checkout was available alongside the reviewed sibling repos.
 Blueprint conclusions in this review are therefore inferred from FAS and

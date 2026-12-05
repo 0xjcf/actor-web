@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { RuntimeGatewayServerFrame } from '@actor-web/runtime';
+import type { RuntimeGatewayServerFrame } from '@actor-web/runtime/node';
 import { serveNode } from '@actor-web/runtime/node';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import WebSocket from 'ws';

@@ -1,8 +1,14 @@
-import type {
-  PongControllerSlot,
-  PongControllerType,
-  PongMatchRosterHandoff,
-  PongSide,
+import type { ActorRequest } from '@actor-web/runtime';
+import {
+  createPlannerSessionId,
+  isPongMatchMode,
+  type PongControllerSlot,
+  type PongControllerType,
+  type PongMatchMode,
+  type PongMatchRosterHandoff,
+  type PongSide,
+  TWO_HUMAN_PONG_MATCH_MODE,
+  usesSyntheticControllerSlot,
 } from './pong-contract';
 
 export type PongRoomPhase = 'empty' | 'open' | 'starting';
@@ -47,7 +53,9 @@ interface PongRoomRevisionedCommand {
   readonly expectedRevision: number;
 }
 
-export type PongRoomCommand =
+export type PongRoomCommand = ActorRequest<PongRoomMessage, PongRoomResult>;
+
+type PongRoomMessage =
   | { readonly type: 'GET_ROOM' }
   | (PongRoomRevisionedCommand & { readonly type: 'CREATE_ROOM'; readonly code: string })
   | (PongRoomRevisionedCommand & { readonly type: 'JOIN_ROOM' })
@@ -63,7 +71,7 @@ export type PongRoomCommand =
       readonly controller: PongControllerType;
     })
   | (PongRoomRevisionedCommand & { readonly type: 'SET_READY'; readonly ready: boolean })
-  | (PongRoomRevisionedCommand & { readonly type: 'BEGIN_MATCH' });
+  | (PongRoomRevisionedCommand & { readonly type: 'BEGIN_MATCH'; readonly mode?: PongMatchMode });
 
 export type PongRoomResult =
   | { readonly ok: true; readonly room: PongRoomState; readonly roster?: PongMatchRosterHandoff }
@@ -164,20 +172,43 @@ function requireOpenMember(
   return null;
 }
 
-function controllerSlots(state: PongRoomState): readonly PongControllerSlot[] {
-  return (['left', 'right'] as const).flatMap((side) => {
-    const member = state.members.find((candidate) => candidate.side === side);
-    return member
-      ? [
-          {
-            sessionId: member.sessionId,
-            side,
-            controller: member.controller,
-            ready: member.ready,
-          },
-        ]
-      : [];
-  });
+export function planPongRoomLineup(
+  members: PongRoomState['members'],
+  mode: PongMatchMode = TWO_HUMAN_PONG_MATCH_MODE
+):
+  | { readonly ok: true; readonly controllers: readonly PongControllerSlot[] }
+  | {
+      readonly ok: false;
+      readonly reason: 'invalid-command' | 'player-not-ready' | 'seat-taken';
+      readonly side?: PongSide;
+    } {
+  const sides = ['left', 'right'] as const;
+  if (
+    !isPongMatchMode(mode) ||
+    sides.filter((side) => !usesSyntheticControllerSlot(mode.controllers[side])).length !==
+      mode.playerCount
+  ) {
+    return { ok: false, reason: 'invalid-command' };
+  }
+  const controllers: PongControllerSlot[] = [];
+  for (const side of sides) {
+    const member = members.find((candidate) => candidate.side === side);
+    if (usesSyntheticControllerSlot(mode.controllers[side])) {
+      if (member) return { ok: false, reason: 'seat-taken', side };
+      controllers.push({
+        sessionId: createPlannerSessionId(side),
+        side,
+        controller: 'mlx',
+        ready: true,
+      });
+    } else {
+      if (!member?.connected || !member.ready || member.controller !== 'human') {
+        return { ok: false, reason: 'player-not-ready', side };
+      }
+      controllers.push({ sessionId: member.sessionId, side, controller: 'human', ready: true });
+    }
+  }
+  return { ok: true, controllers };
 }
 
 export function reducePongRoom(state: PongRoomState, command: PongRoomCommand): PongRoomTransition {
@@ -324,11 +355,18 @@ export function reducePongRoom(state: PongRoomState, command: PongRoomCommand): 
   if (state.hostSessionId !== command.requestSessionId) {
     return reject(state, { reason: 'not-host', requestSessionId: command.requestSessionId });
   }
-  const controllers = controllerSlots(state);
+  const lineup = planPongRoomLineup(state.members, command.mode);
+  if (!lineup.ok)
+    return reject(state, {
+      reason: lineup.reason,
+      side: lineup.side,
+      requestSessionId: command.requestSessionId,
+    });
   if (
-    controllers.length !== 2 ||
-    controllers.some((controller) => !controller.ready) ||
-    state.members.some((member) => member.side && !member.connected)
+    !lineup.controllers.some(
+      (controller) =>
+        controller.sessionId === command.requestSessionId && controller.controller === 'human'
+    )
   ) {
     return reject(state, {
       reason: 'player-not-ready',
@@ -339,7 +377,7 @@ export function reducePongRoom(state: PongRoomState, command: PongRoomCommand): 
     roomId: state.roomId,
     authoritySessionId: command.requestSessionId,
     roomRevision: state.revision + 1,
-    controllers,
+    controllers: lineup.controllers,
   };
   return accept(state, { phase: 'starting' }, roster);
 }

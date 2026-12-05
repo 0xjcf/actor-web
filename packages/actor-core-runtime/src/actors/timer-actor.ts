@@ -12,6 +12,7 @@ import type { ActorRef } from '../actor-ref.js';
 import type { ActorMessage } from '../actor-system.js';
 import { Logger } from '../logger.js';
 import { createSendInstruction, type SendInstruction } from '../message-plan.js';
+import type { ActorRequest } from '../request-reply.js';
 import type { Message } from '../types.js';
 import { defineBehavior } from '../unified-actor-builder.js';
 
@@ -39,9 +40,10 @@ export interface AdvanceTimeMessage extends ActorMessage {
   by: number;
 }
 
-export interface GetScheduledMessage extends ActorMessage {
-  type: 'GET_SCHEDULED';
-}
+export type GetScheduledMessage = ActorRequest<
+  { type: 'GET_SCHEDULED' },
+  Awaited<ReturnType<TimerActorRef['getScheduled']>>
+>;
 
 export interface ScheduleDelayMessage extends ActorMessage {
   type: 'SCHEDULE_DELAY';
@@ -87,9 +89,8 @@ export const createTimerActor = (testMode = false) => {
       nextId: 1,
       testMode,
     })
-    .onMessage(({ message, actor }) => {
+    .onMessage(({ message, context }) => {
       log.debug('🎯 Timer actor received message:', message.type);
-      const context = actor.getSnapshot().context;
 
       switch (message.type) {
         case 'SCHEDULE': {

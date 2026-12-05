@@ -1,56 +1,78 @@
 # @actor-web/agent
 
-LLM tool and agent-loop utilities for Actor-Web runtime hosts.
+> **Checkout API:** The hosted `createAgent` factory, `createLlmProvider`, and
+> agent subpaths shown below are not available in the published `0.2.2` release.
+> To use this API, build the repository as described in [Development setup](#development-setup).
 
-This package is the agent layer for Actor-Web. It does not introduce a second
-behavior authoring model: `createAgentLoopBehavior()` returns a normal
-Actor-Web behavior built with `defineBehavior()`. Use `defineBehavior()` for
-custom agent behavior and this package when you want the standard LLM tool loop.
+Use `createAgent` from `@actor-web/agent` and `agent.run()` for one-purpose
+assignments with parsed output. The host supplies grants, limits, and either
+its own provider or one built with `createLlmProvider`. Use `agent.start()`
+only when you need the raw result, observation, separate validation, or settlement.
+The hosted agent registers its provider as a private `llm` tool; do not declare
+or grant `llm` as an application tool.
 
-## Install
+Start with the [type-checked hosted assignment](https://0xjcf.github.io/actor-web/guides/hosted-agent),
+which uses a scripted provider and needs no credentials or model server.
+
+## Install from npm
+
+<!-- Published agent setup uses the 0.2.2 root entry; hosted and subpath examples track this checkout. -->
 
 ```bash
-npm install @actor-web/runtime @actor-web/agent
+npm install @actor-web/runtime@0.3.0 @actor-web/agent@0.2.2
 ```
 
-The examples below use APIs added after `@actor-web/agent@0.2.1`. If you are
-pinned to `0.2.1`, use `createOpenAiCompatibleLlmProvider` and the Chat
-Completions API. That version does not include Responses support, `START_AGENT`
-with `reset`, or the `./portable`, `./runner` and `./zod` entry points.
+This version exports `createAgentLoopBehavior`, `createActorAgentTools`, and
+`createOpenAiCompatibleLlmProvider` from the root entry. It does not have the
+hosted runner or the `loop`, `portable`, `runner`, `terminal`, or `zod` subpaths.
+For topology setup with runtime `0.3.0`, see the
+[published runtime quickstart](https://0xjcf.github.io/actor-web/getting-started/topology-and-runtime#from-npm).
+
+## Development setup
+
+Run `pnpm install` and `pnpm build` from the Actor-Web repository root before
+trying the checkout examples below.
 
 ## Public API
 
-<!-- Public exports from src/index.ts, src/portable.ts, and src/runner.ts. -->
+<!-- Public exports from src/index.ts, src/loop.ts, src/portable.ts, and src/runner.ts. -->
+
+| Primary checkout import from `@actor-web/agent` | Use for |
+| --- | --- |
+| `createAgent({ spec, provider, grants, limits, toolHandlers? })` | Bind a spec to the built-in host; `agent.run({ ...task, signal })` invokes its parser. |
+| `createLlmProvider({ endpoint, model, timeoutMs?, ... })` | Optional model adapter for Chat Completions, or the Responses wire when the endpoint ends in `/responses`. |
+
+### Integration and observation contracts
+
+Use these when writing a provider, inspecting a session, or integrating your
+own executor. None is required to start a hosted assignment.
 
 | Export | Use for |
 | --- | --- |
-| `createAgentLoopBehavior(options?)` | Standard agent loop behavior that accepts `START_AGENT`, observes tool results, and emits agent step/tool events |
-| `createLlmToolRegistry({ llm })` | Typed `llm` registration; the published `createActorAgentToolRegistry` name remains a deprecated alias |
-| `createActorAgentTools({ llm })` | Runtime-ready tool registry for `startRuntime(..., { tools })` |
-| `createLlmProvider({ endpoint, model, timeoutMs?, ... })` | Chat Completions adapter. An endpoint path that ends in `/responses` uses the Responses wire. The host supplies the endpoint, model, and headers |
-| `LLM_TOOL_NAME` | Stable tool name for the injected LLM provider |
-| `ModelToolDefinition` | Provider-facing tool metadata (`inputSchema`); `ActorAgentToolDefinition` is the deprecated name |
-| `ActorAgent*` types | Message, event, provider, tool-call, and error contracts |
+| `createAgentLoopBehavior(options?)` from `@actor-web/agent/loop` | Standard agent loop behavior that accepts `START_AGENT`, observes tool results, and emits agent step/tool events |
+| `createLlmToolRegistry({ llm })`, `LLM_TOOL_NAME` from `@actor-web/agent/loop` | Typed `llm` registration for `startRuntime(..., { tools })` and its stable tool name |
+| `ActorAgentLoopMessage`, `ActorAgentLoopReply`, `ActorAgentLoopEvent` from `@actor-web/agent/loop` | The protocol for hosts that drive the behavior directly |
+| `ActorAgentLlmProvider`, `ActorAgentLlmRequest`, `ActorAgentLlmResult`, `ModelToolDefinition` from `@actor-web/agent` | Custom provider contract and provider-facing tool metadata (`inputSchema`) |
 | `AgentTracePayload`, `AgentTraceEvent`, `AgentTraceEventMap` | Typed evaluation observations and their correlated runtime event envelope |
 | `AgentTraceCapture<T>`, `AgentTraceCompleteness` | Explicit content availability and event-stream loss |
 | `AgentTraceProfile`, `AgentTraceConfiguration`, `AgentTraceOptions` | Named runner capture profiles or low-level options, with limits, redaction, and an isolated sink |
 | `createTerminalTraceReporter`, `formatTerminalTraceEvent` from `@actor-web/agent/terminal` | Stream human-readable events to a host-selected writer, or format one event without writing |
 | `AGENT_TRACE_SCHEMA_VERSION`, `AgentRunTraceSnapshot`, `AgentTraceRecord`, `AgentTraceRunSummary`, `serializeAgentTraceJsonl` | Canonical version, snapshot and JSONL records, and portable serialization |
 | `AgentSpec<Content, Task, Purpose>` from `@actor-web/agent/portable` | Purpose, instructions, requested tools, and output contract |
-| `createAgent({ spec, ...options })`, `CreateAgentOptions` from `@actor-web/agent/runner` | Typed agent with a built-in fresh-session runner |
-| `createAgent(runner, spec)` from `@actor-web/agent/portable` | Portable binding for a custom runner |
+| `HostedAgent`, `AgentRunnerError` from `@actor-web/agent` | Hosted assignment contract and error constructor for both hosted and raw execution |
+| `bindAgentSpec(runner, spec)` from `@actor-web/agent/portable` | Portable binding for a custom runner |
 | `createAgentRunner(options)` from `@actor-web/agent/runner` | Local runner implementing the portable `AgentRunner` contract |
 
 ## Evaluation trace schema
 
-<!-- Evaluation trace types from src/trace.ts and runner instrumentation in src/runner.ts and src/runner-trace.ts. -->
+<!-- Evaluation trace types from src/trace.ts and runner instrumentation in src/hosted-agent.ts and src/runner-trace.ts. -->
 
 `AgentTracePayload` is a discriminated TypeScript union for evaluation capture.
 The local runner emits this vocabulary in `AgentTraceEvent` envelopes when its
 `trace` option is supplied. Tracing is off by default; configured tracing defaults
 to metadata-only capture. These APIs are available in this checkout, not the
-published 0.2.1 package. There is no general parser for untrusted trace JSON or
-built-in durable storage.
+published `0.2.2` package. There is no general parser for untrusted trace JSON
+or built-in durable storage.
 
 - `run.started` records the task, method revision, safe experiment configuration,
   and optional versioned dataset/case and code revision.
@@ -68,8 +90,9 @@ built-in durable storage.
   `modelCallId` and `toolCallId`, never by tool name. Execution attempts carry an
   `attempt` number.
 - `output.validated` identifies the validator and revision, with either a passed
-  parsed output or a failed code. Raw final candidate text remains in the model
-  response. Validation is not a quality score or workflow acceptance.
+  parsed output or a failed code. Optional `checks` record individual host
+  outcomes in order. Raw final candidate text remains in the model response.
+  Validation is not a quality score or workflow acceptance.
 - `run.completed`, `run.failed`, and `run.cancelled` describe raw runner execution,
   not whether an evaluator considers the answer correct. `run.completed` carries
   raw text and precedes host validation; an invalid final answer can have
@@ -77,7 +100,7 @@ built-in durable storage.
 
 ### Capture profiles
 
-Set `trace.profile` in `createAgentRunner` from your application's settings.
+Set `trace.profile` in `createAgent` from your application's settings.
 All enabled profiles emit the same versioned `AgentTraceEvent` envelope.
 
 | Profile | Behavior |
@@ -86,15 +109,19 @@ All enabled profiles emit the same versioned `AgentTraceEvent` envelope.
 | `metadata` | Events, identifiers, timings, usage, and failure codes; content fields are omitted |
 | `evaluation` | Same events with bounded content capture and optional host redaction |
 
-An enabled profile requires `methodRevision` and a `model` descriptor
-(`provider`, `model`, and explicitly captured/omitted `settings`). For example:
+An enabled profile requires `methodRevision`. The runner uses an explicit
+`trace.model` descriptor first, then an own `modelMetadata` data property on
+the provider (supplied by `createLlmProvider`). Without either, the trace
+records provider `custom` and model `unspecified`. Model settings are content:
+the metadata profile does not reveal their values. To label a custom provider
+explicitly, for example:
 
 ```ts
-import { createAgentRunner } from '@actor-web/agent/runner';
+import { createAgent } from '@actor-web/agent';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
 
-const runner = createAgentRunner({
-  ...runnerOptions,
+const agent = createAgent({
+  ...agentOptions,
   trace: {
     profile: 'metadata',
     methodRevision: 'source-review-v1',
@@ -126,9 +153,9 @@ such. For a custom UI, `formatTerminalTraceEvent(event, { color: false })`
 returns the same text without writing. Start with `metadata` for real assignments;
 the reporter does not redact content on the host's behalf.
 
-Every `start(request)` handle exposes `readTrace()`: a detached snapshot containing
+Every `agent.start(task, { signal })` handle exposes `readTrace()`: a detached snapshot containing
 events, completeness, delivery failures, and model/tool/token metrics. It returns
-`undefined` when tracing is off. `run(request)` also emits to the configured sink,
+`undefined` when tracing is off. `agent.run(context)` also emits to the configured sink,
 but does not expose a handle. Metrics count actual dispatches independently of
 retained events, and missing token usage remains unknown.
 
@@ -149,14 +176,37 @@ destination to avoid writing duplicate events.
 
 ### Validation and capture guarantees
 
-To trace host validation, use `start(request, evidenceBinding)` and call
-`handle.validateOutput(parse, { id, revision })`. The parser runs once against the
-raw result. Existing callers may omit the validator identity, recorded as
-`host-output` / `unversioned`. `createAgent(...).run()` still owns its separate
-portable parser; it does not automatically emit `output.validated`. See the
-[retail analyst](../../examples/retail-analyst/analyst.ts) for the explicit host
-validation path. Parsing and business validation must not depend on retained
-diagnostic events.
+With tracing enabled, `handle.validateOutput()` and `agent.run(context)` both
+emit `output.validated` when the bound parser runs. Configure the trace identity
+on `spec.output.validator: { id, revision }`; it defaults to `spec-output` /
+`unversioned`. An output contract can report individual checks through the
+optional third argument to `parse(raw, task, reportCheck)`. See the
+[retail analyst](../../examples/retail-analyst/analyst.ts) for a bound gate.
+
+To override that gate for one invocation, pass a custom validator instead:
+
+```ts
+await handle.validateOutput({
+  id: 'review-override',
+  revision: '1',
+  parse: (raw, reportCheck) => validateForAudit(raw, reportCheck),
+});
+```
+
+The simpler `validateOutput(parse, { id, revision })` form runs a raw-text
+parser without a reporter and defaults to `host-output` / `unversioned` when
+the identity is omitted. All forms share one validation attempt per handle.
+Returning a value passes; throwing rejects. Check reports do not change the
+verdict, and the parser must not depend on retained trace events.
+
+The reporter accepts `{ id, outcome }` for a pass and `{ id, outcome, code }`
+for a failure or skip. Use stable, non-sensitive tokens rather than data or
+exception messages. Enabled traces, including metadata-only traces, retain up
+to 32 distinct check IDs per validation. Invalid, duplicate, and excess reports
+mark the trace incomplete without changing the parser's result. An absent
+`checks` field means no details were retained, not that checks passed or were
+skipped. An eval can score the recorded verdict against independent expectations
+or record a separate replay under a different validator revision.
 
 Limits default to 256 events, 1 MiB total compact event JSON, and 64 KiB per
 content field (`maxEvents`, `maxBytes`, `maxContentBytes`). A full event buffer
@@ -206,55 +256,66 @@ incomplete stream should silently pass an evaluator that needs that evidence.
 Versioned evaluation scores/findings remain separate records referencing the
 run/events, so saved runs can be re-scored without changing the original facts.
 
-## Usage
+## Host the loop yourself
+
+This offline example uses the checkout API. Its topology grants one actor
+access to the scripted `llm` provider. The low-level loop returns the provider's
+reply; it does not supply the hosted runner's application-tool execution, run
+budgets, or output parser. After building the checkout, save this as
+`docs/site/plan.mts` and run `node docs/site/plan.mts` from the repository root
+with Node.js 22.18 or later.
 
 ```ts
-import { createAgentLoopBehavior, createActorAgentTools } from '@actor-web/agent';
+import { createAgentLoopBehavior, createLlmToolRegistry } from '@actor-web/agent/loop';
 import { startRuntime } from '@actor-web/runtime';
-import { actor, defineTopology, node } from '@actor-web/runtime/topology';
+import { actor, defineTopology, node, tool } from '@actor-web/runtime/topology';
 
 const topology = defineTopology({
   nodes: { local: node('local') },
+  tools: [tool('llm')],
   actors: {
     planner: actor({
       id: 'planner',
       node: 'local',
-      behavior: createAgentLoopBehavior({
-        system: 'You are a careful planner.',
-      }),
-      tools: ['llm', 'repo.status'],
+      behavior: createAgentLoopBehavior({ system: 'Draft a one-step plan.' }),
+      tools: ['llm'],
     }),
   },
 });
 
 const runtime = await startRuntime(topology, {
-  tools: {
-    ...createActorAgentTools({ llm: myLlmProvider }),
-    'repo.status': async () => ({ ok: true, clean: true }),
-  },
+  tools: createLlmToolRegistry({
+    llm: () => ({
+      ok: true,
+      value: { message: { role: 'assistant', content: 'Identify all command callers.' } },
+    }),
+  }),
 });
 
-const planner = runtime.requireActor('planner');
-const result = await planner.ask({
-  type: 'START_AGENT',
-  prompt: 'Plan task-1.',
-});
+try {
+  const result = await runtime.actors.planner.ask({
+    type: 'START_AGENT',
+    prompt: 'Plan a command rename.',
+  });
+  if (!result.ok || result.status !== 'responded') throw new Error('No plan returned.');
+  console.log(result.message.content); // Identify all command callers.
+} finally {
+  await runtime.stop();
+}
 ```
 
-Tests may drive the returned behavior directly, but application code should host
-it through an actor or topology so mailbox, tool access, cancellation, and
-supervision stay under the runtime.
+The reply type comes from the loop's message contract; the caller does not
+supply a reply type to `ask()`.
 
 ## Portable agent specs
 
-<!-- AgentSpec and portable createAgent behavior from src/portable.ts. -->
+<!-- AgentSpec and portable binding from src/portable.ts. -->
 
 `AgentSpec<Content, Task, Purpose>` describes a purpose, system prompt, requested
 tools, and output contract (`output` or `parse`). It requests capabilities; the
 host supplies grants and implementations.
 
-`@actor-web/agent/portable` exports `createAgent(runner, spec)`. Unlike
-`createAgentLoopBehavior`, it does not start an actor or drive a tool loop. Each
+`@actor-web/agent/portable` exports `bindAgentSpec(runner, spec)`. It does not start an actor or drive a tool loop. Each
 call to `run` sends one assignment to the supplied runner, forwarding its signal
 separately from the flat task data, and returns the decoded result. Supply a
 plain data object for the task; `signal` is reserved. The host still owns tool
@@ -262,7 +323,7 @@ grants, cancellation, independent sessions, and acceptance of the candidate.
 
 The [portable tests](tests/portable.test.ts) use supplied functions to exercise
 assignment binding, task-aware output checks, and error propagation. A cancellation
-test uses a runner that honors the signal. `createAgent` forwards the
+test uses a runner that honors the signal. `bindAgentSpec` forwards the
 signal, but does not enforce pre-dispatch abort, reject late output from a
 runner that ignores abort, or wait for cleanup. Those are runner concerns.
 The [specialist execution contract](../../docs/specialist-execution-contract.md)
@@ -270,39 +331,43 @@ specifies what that host must enforce from assignment through settlement.
 
 ### In-process agent runner
 
-<!-- createAgent, CreateAgentOptions, and createAgentRunner from src/runner.ts; shipment inquiry in ../../examples/ignite-headless-host/logistics-inquiry.ts. -->
+<!-- Hosted implementation in src/hosted-agent.ts; shipment inquiry in ../../examples/ignite-headless-host/logistics-inquiry.ts. -->
 
 Use `startRuntime(shipmentTopology)` to host the shipment lifecycle actors.
 Use the `createAgent` factory for a separate task such as a [shipment inquiry](../../examples/ignite-headless-host/logistics-inquiry.ts):
 
 ```ts
-import { createAgent } from '@actor-web/agent/runner';
+import { createAgent } from '@actor-web/agent';
 
-const inquiry = createAgent({ ...options, spec: inquirySpec });
-const answer = await inquiry.run({ tracking_id: shipmentId, signal });
+const inquiry = createAgent({ spec: inquirySpec, provider, grants, toolHandlers, limits });
+const task = { tracking_id: shipmentId };
+const handle = inquiry.start(task, { signal, evidence: { assignmentId, revision: 1 } });
+const answer = await handle.validateOutput();
 ```
 
-The factory passes one spec to the trusted runner and portable binding, returning
-a `FocusedAgent` with typed `run(context)` results. `CreateAgentOptions` combines
-the spec with host-owned provider, grants, handlers, limits, and optional runner
-settings. It does not expose execution handles or add retries.
+The factory binds the spec once with the host's provider, grants, handlers,
+limits, and optional tracing. Construction starts no actor. Each admitted
+assignment starts a fresh in-process specialist; the model provider can be remote.
 
-Creating the agent or runner does not start an actor. Each admitted assignment starts
-a fresh in-process specialist; the model provider can be remote. The portable
-`AgentRunner` only requires `run(request)`. The built-in `InProcessAgentRunner`
-also offers `start(request)` for an `AgentRunHandle` with a `result` promise and
-`waitForSettlement(timeoutMs)` for observing local cleanup.
+Declare requested tools in `spec.tools` and supply their implementations as
+`toolHandlers`. You can omit `toolHandlers` when the host supplies none. A tool
+is usable only when it is declared, implemented, and named in `grants`.
+For hosted `createAgent`, rename the old top-level `tools` option to
+`toolHandlers`; the lower-level `createAgentRunner` still takes `tools`.
 
-Keep the lower-level construction when you need settlement or evidence handles,
-or use the portable binding with a custom runner:
+- Use `agent.run({ ...task, signal })` for the typed result from the bound parser.
+- Use `agent.start(task, { signal })` for raw `handle.result`, `readTrace()`,
+  or `waitForSettlement(timeoutMs)`. The parser does not run automatically:
+  call `handle.validateOutput()` to run the bound parser against the same task.
+- Add `evidence: { assignmentId, revision }` for `readEvidence()` and local
+  validation receipts. The evidence binding is not required for validation.
 
-```ts
-import { createAgent as bindAgent } from '@actor-web/agent/portable';
-import { createAgentRunner } from '@actor-web/agent/runner';
-
-const runner = createAgentRunner({ ...options, spec: inquirySpec });
-const inquiry = bindAgent(runner, inquirySpec);
-```
+Use `bindAgentSpec(runner, spec)` from `/portable` only when supplying a custom
+execution backend. `createAgentRunner({ spec, ...options })` remains available
+as a lower-level raw executor. Its `run({ task, signal })` and
+`start({ task, signal }, evidence)` reuse the bound method. A lower-level handle
+requires an evidence binding and an explicit parser to validate output. Full
+`AgentRunRequest` calls still work and are checked against the bound spec.
 
 **Migrating a checkout that used the preview API:** replace
 `createActorRuntime` from `@actor-web/agent/actor-runtime` with `createAgentRunner`
@@ -314,11 +379,18 @@ instead of `DEFINITION_MISMATCH`. In portable specs use `AgentRunner`,
 the trusted implementation, not a declaration or a grant. Other error codes and
 actor messages are unchanged; the error class is now `AgentRunnerError`.
 
-Import `createAgentRunner` and `AgentRunnerError` from
-`@actor-web/agent/runner`. For lower-level construction, pass the same trusted
-`spec` you give the portable `createAgent`, including any output instructions.
-The higher-level factory does this pairing for you. Also supply `provider`,
-`encodeTask` when a custom model-context projection is needed, application tool `grants` and implementations, and `limits`:
+Import the hosted `createAgent` and shared contracts (`AgentRunnerError`,
+`AgentRunnerLimits`, `AgentToolHandler`, evidence, validation, and settlement)
+from `@actor-web/agent`, not `/runner`. If you previously passed `(runner, spec)`
+to `createAgent` from `/portable`, use `bindAgentSpec` instead.
+For a custom loop host, import the loop behavior and protocol from `/loop`.
+Replace `createActorAgentTools` or `createActorAgentToolRegistry` with
+`createLlmToolRegistry` and `ACTOR_WEB_LLM_TOOL_NAME` with `LLM_TOOL_NAME`.
+Use `ModelToolDefinition` instead of `ActorAgentToolDefinition` for provider
+metadata; it remains a root import.
+In addition to the spec, supply `provider`,
+`grants` (use `[]` to grant no application tools), and `limits`.
+Supply `encodeTask` when a custom model-context projection is needed. The limits are
 `runTimeoutMs`, `askTimeoutMs`, `providerTimeoutMs`, `toolTimeoutMs`, and
 `maxToolCallsPerBatch`. Existing callers of the unreleased runner must also
 supply `maxModelTurns` and `maxPayloadBytes` (positive safe integers) and
@@ -377,7 +449,7 @@ const alerts = {
 ```
 
 The local runner's `toolExampleMode` defaults to `'off'`. Set it to
-`'description'` in `createAgentRunner` to append labeled examples **only** to
+`'description'` in `createAgent` to append labeled examples **only** to
 requested, granted, implemented tool descriptions. Examples never become tool
 calls, receipts or conversation history. Their rendered bytes count toward
 `maxPayloadBytes` on each model request. Tools without examples are unchanged.
@@ -467,9 +539,13 @@ imports Zod.
 Use a synchronous, JSON-representable schema. Its input schema supplies response
 instructions once at construction; after JSON and schema validation, an optional
 `check` receives the typed content and the assignment. Return a reason to reject.
+For separately identified rules, supply ordered `checks: [{ id, code, check }]`.
+When `parse(raw, task, reportCheck)` receives a reporter, it records JSON parsing,
+schema validation, and each configured check; later checks are marked skipped
+after the first failure. Schema constraints are reported as one schema result.
 
 ```ts
-import { createAgent, type AgentRunner } from '@actor-web/agent/portable';
+import { bindAgentSpec, type AgentRunner } from '@actor-web/agent/portable';
 import { structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
 
@@ -489,7 +565,7 @@ const reviewOutput = structured(z.strictObject({ findings: z.array(finding) }), 
 });
 
 function createReviewer(runner: AgentRunner<Assignment, 'review'>) {
-  return createAgent(runner, {
+  return bindAgentSpec(runner, {
     purpose: 'review',
     systemPrompt: 'Review the assigned sources and cite each finding.',
     tools: [],
@@ -509,13 +585,84 @@ const igniteExpertise = {
 runner. `reviewOutput.parse(raw, { files, expertise: igniteExpertise })` instead
 checks already-produced text without invoking it. An `AgentOutputError` carries
 `invalidJson`, `schemaMismatch`, or `taskMismatch`; runner errors propagate
-unchanged. No implicit retry, repair, or phase transition occurs.
+unchanged. A `structured()` rejection also carries `error.check` with the
+failed rule's `id` and `code`, even when tracing is off. No implicit retry,
+repair, or phase transition occurs.
 
 For a non-JSON protocol use `parse(raw, task)` **instead of** `output`, or pass
 `output: { parse: existingParser }` to reuse the decoder separately. No schema
 instructions are appended in either case unless an output supplies `instructions`.
 
+### Gate a prompt chain
+
+<!-- Stage contracts and handoff from ../../examples/portable-specialist/gated-chain.ts; demo command from ../../examples/portable-specialist/package.json#scripts. -->
+
+The [gated prompt chain](../../examples/portable-specialist/gated-chain.ts)
+runs Extract and Explain in fresh, tool-free sessions. The first validates JSON
+and checks that the quote occurs in the assigned document revision. Only the parsed quote and
+its identity go to the second session. The second must return a nonempty
+explanation and preserve the accepted quote and revision. These checks do not
+prove that the explanation is accurate.
+
+The host allows one repair attempt across the entire chain. It uses each
+stage's `handle.validateOutput()` to run that stage's gate. On rejection it
+sends the raw candidate, original stage input, and the error's message and
+failed-check diagnostic to a fresh, tool-free session, without relying on a
+trace. The replacement must pass the same gate against the same input before
+the chain can advance. An unrepaired rejection returns `rejected` with the
+failing stage and validation code;
+runner failures and cancellation return `failed` without triggering repair.
+This is host policy for this example, not a global runner policy.
+
+<!-- Root gated-chain example aliases from ../../package.json#scripts. -->
+
+After building the workspace runtime and agent packages as shown above, run
+`pnpm examples:gated-chain`. The scripted provider demonstrates first-pass
+success (two calls), successful Extract repair (three calls), and an Extract
+repair that still fails (two calls, no Explain). No live model is required.
+
+<!-- Live flags, endpoint, and model selection from ../../examples/portable-specialist/gated-chain-demo.ts; environment loading from ../../examples/portable-specialist/package.json#scripts. -->
+
+For a live run, reuse `OPENAI_API_KEY` in the root `.env.local`, as with
+the [retail analyst](../../examples/retail-analyst/README.md#run):
+
+```sh
+pnpm examples:gated-chain:live
+```
+
+The default is OpenAI Chat Completions with `gpt-4.1-mini`.
+`OPENAI_ANALYST_MODEL` overrides the model. Codex model IDs such as
+`gpt-5.3-codex` automatically use the Responses API; add `--responses` to
+select that API explicitly for other model IDs. This uses an OpenAI API
+key with access to the selected model, not a Codex CLI login.
+If the key is already exported, `pnpm examples:gated-chain --live` also
+works without an environment file.
+
+Live mode sends one synthetic assignment and makes at most three paid API
+calls, including the optional repair. A final rejection or runner failure
+exits nonzero.
+
+<!-- Evaluation capture and validator IDs from ../../examples/portable-specialist/gated-chain.ts; CLI trace sink and switches from ../../examples/portable-specialist/gated-chain-demo.ts; labels from src/terminal.ts. -->
+
+Both modes show the shared terminal trace on stderr, separately from the JSON
+results on stdout. Look for `MODEL INPUT` → `FINAL CANDIDATE` → `VALIDATION`.
+The candidate is the model's action; the observation is the host's actual
+versioned gate verdict (`gated-chain.extract` or `gated-chain.explain`).
+`CHECK` lines show JSON, schema, and the individual provenance checks.
+There are no tool observations in this example. A repair adds `:repair` to
+the failing stage's run ID and uses the same validator ID. Successful
+extraction starts an `:explain` run with the same chain ID; `EXPLAIN SKIPPED`
+means extraction still failed after repair.
+Use `--no-trace` to turn off content capture and terminal traces.
+
+With a compatible reasoning model on the Responses API, use
+`pnpm examples:gated-chain:live --reasoning-summary` to request a native
+summary. The reporter displays it only if the provider returns it. It is
+not hidden chain-of-thought and is not forwarded into the next prompt.
+
 ## LLM provider
+
+<!-- Provider options and model metadata from src/llm-provider.ts. -->
 
 Use `createLlmProvider()` when the caller already owns the endpoint, model,
 headers, and credential policy. The adapter speaks Chat Completions, so the
@@ -524,20 +671,28 @@ same call reaches Ollama, MLX, OpenAI, or Grok. An endpoint whose path ends in
 require. It does not import a provider SDK.
 
 ```ts
-import { createActorAgentTools, createLlmProvider } from '@actor-web/agent';
+import { createLlmProvider } from '@actor-web/agent';
+import { createLlmToolRegistry } from '@actor-web/agent/loop';
 
 const llm = createLlmProvider({
-  endpoint: 'http://127.0.0.1:11434/v1/chat/completions',
-  model: 'qwen2.5',
+  endpoint: 'http://127.0.0.1:8000/v1/chat/completions',
+  model: 'Inkling-2-Mini-4bit',
   timeoutMs: 15_000,
-  headers: {
-    authorization: `Bearer ${token}`,
-  },
   credentials: 'omit',
 });
 
-const tools = createActorAgentTools({ llm });
+const tools = createLlmToolRegistry({ llm });
 ```
+
+Set `temperature` (finite number) or `maxOutputTokens` (positive safe integer)
+only when the chosen provider/model supports them. `maxOutputTokens` maps to
+`max_completion_tokens` for Chat Completions and `max_output_tokens` for
+Responses. Omit either to leave the provider's default in place.
+
+`llm.modelMetadata` identifies the configured model and a non-sensitive
+`providerName` label (`openai-compatible` by default). It describes explicitly
+configured generation settings, not backend defaults or a resolved model. It
+does not include the endpoint, headers, credentials, or request content.
 
 `tools: string[]` remains the runtime authorization surface. Optional
 `toolDefinitions` can carry provider-neutral JSON Schema metadata into the wire
@@ -561,7 +716,7 @@ raw thrown network error text in expected failure facts.
 
 ## Typed tools and default task encoding
 
-Import `defineTool` from `@actor-web/agent/zod` to bind a JSON-representable Zod input/output contract to a typed handler. It returns `{ declaration, handler }`: put declarations in the agent definition, handlers in the runner, and grant their names explicitly. The helper normalizes generated schema metadata; the core runner continues to reject unsupported payload values. Input schema validation precedes the optional assignment-specific `check`; output schema validation follows execution. The core and runner entries do not import Zod.
+Import `defineTool` from `@actor-web/agent/zod` to bind a JSON-representable Zod input/output contract to a typed handler. It returns `{ declaration, handler }`: put declarations in `spec.tools`, handlers in `toolHandlers`, and grant their names explicitly. The helper normalizes generated schema metadata; the core runner continues to reject unsupported payload values. Input schema validation precedes the optional assignment-specific `check`; output schema validation follows execution. The core and runner entries do not import Zod.
 
 `encodeTask` is optional. Its default accepts plain JSON assignment data and refuses unsupported values, including functions and class instances. Supply an encoder to select the fields the model should see or produce task-specific text. Default encoding sends every enumerable task field, so choose a projection deliberately for assignments with host-only fields. Task encoding does not move credentials or environment access into the runner.
 
@@ -576,8 +731,8 @@ server. It is skipped by default and is not part of CI. The configured model
 must support tool calling.
 
 ```bash
-ACTOR_AGENT_OPENAI_COMPAT_ENDPOINT=http://127.0.0.1:11434/v1/chat/completions \
-ACTOR_AGENT_OPENAI_COMPAT_MODEL=qwen2.5 \
+ACTOR_AGENT_OPENAI_COMPAT_ENDPOINT=http://127.0.0.1:8000/v1/chat/completions \
+ACTOR_AGENT_OPENAI_COMPAT_MODEL=Inkling-2-Mini-4bit \
 pnpm --filter @actor-web/agent test:live:openai-compatible
 ```
 
@@ -615,7 +770,7 @@ To let the host decide whether to spend another model turn, send
 `deferContinuation: true` on the **final receipt**:
 
 ```ts
-const ack = await agent.ask<ActorAgentLoopReply>({
+const ack = await agent.ask({
   type: 'OBSERVE_TOOL_RESULT', toolCallId: call.id, name: call.name,
   ok: true, output, deferContinuation: true,
 });

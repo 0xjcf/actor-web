@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ActorRef } from '../actor-ref.js';
 import type { ActorMessage } from '../actor-system.js';
+import { internalBehavior } from '../internal-behavior.js';
 
 const TEST_OPERATION_DEADLINE_MS = 1_000;
 
@@ -54,21 +55,23 @@ describe('reentrant test delivery', () => {
           { id: 'child' }
         );
         const parent = await system.spawn(
-          defineBehavior<ActorMessage>().onMessage(async ({ dependencies }) => {
-            const before = contexts.getCurrentContext();
-            await Promise.resolve();
-            const reply = await dependencies.ask<{ actor: string }>(
-              testMode ? child.address : child,
-              { type: 'READ' },
-              TEST_OPERATION_DEADLINE_MS
-            );
-            return {
-              reply: {
-                child: reply.actor,
-                parent: contexts.getCurrentActorId(),
-                restored: contexts.getCurrentContext() === before,
-              },
-            };
+          internalBehavior<ActorMessage>({
+            async onMessage({ dependencies }) {
+              const before = contexts.getCurrentContext();
+              await Promise.resolve();
+              const reply = await dependencies.ask<{ actor: string }>(
+                testMode ? child.address : child,
+                { type: 'READ' },
+                TEST_OPERATION_DEADLINE_MS
+              );
+              return {
+                reply: {
+                  child: reply.actor,
+                  parent: contexts.getCurrentActorId(),
+                  restored: contexts.getCurrentContext() === before,
+                },
+              };
+            },
           }),
           { id: 'parent' }
         );
@@ -113,8 +116,8 @@ describe('reentrant test delivery', () => {
       );
       const receiverSlot: { ref: ActorRef | null } = { ref: receiver };
       const sender = await system.spawn(
-        defineBehavior<ActorMessage>()
-          .onMessage(async ({ message, dependencies }) => {
+        internalBehavior<ActorMessage>({
+          async onMessage({ message, dependencies }) {
             if (message.type !== 'START') {
               return;
             }
@@ -125,8 +128,8 @@ describe('reentrant test delivery', () => {
 
             await dependencies.send(receiverSlot.ref, { type: 'PING' });
             senderCompleted = true;
-          })
-          .build(),
+          },
+        }),
         { id: 'sender' }
       );
 

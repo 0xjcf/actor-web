@@ -1,4 +1,8 @@
-import { type ActorTransitionErrorValue, defineBehavior } from '@actor-web/runtime/browser';
+import {
+  type ActorRequest,
+  type ActorTransitionErrorValue,
+  defineBehavior,
+} from '@actor-web/runtime';
 import { setup } from 'xstate';
 import type { TaskRevision } from './stages.js';
 
@@ -18,7 +22,10 @@ export type CheckBinding = Readonly<
 export type HostReceipt = CheckBinding & { passed: boolean };
 export type ReceiptEvent = { type: 'HOST_RECEIPT'; receipt: HostReceipt };
 export type ReceiptSignal = { type: 'RECEIPT_TIMEOUT'; attemptId: string } | ReceiptEvent;
-type Event = { type: 'DISPATCH_CHECK' } | ReceiptSignal;
+export type TaskCheckCommand = ActorRequest<
+  { type: 'DISPATCH_CHECK' } | ReceiptSignal,
+  TaskCheckReply
+>;
 type State = 'ready' | 'awaitingReceipt' | 'unknown' | 'reviewReady' | 'checkFailed';
 export type TaskCheckReply = { value: State; context: CheckBinding } | ActorTransitionErrorValue;
 
@@ -48,7 +55,7 @@ const settle = [
 
 export function taskCheckBehavior(admitted: CheckBinding, initial: State = 'ready') {
   const machine = setup({
-    types: { context: {} as CheckBinding, events: {} as Event },
+    types: { context: {} as CheckBinding, events: {} as TaskCheckCommand },
   }).createMachine({
     id: 'taskCheck',
     initial,
@@ -69,5 +76,5 @@ export function taskCheckBehavior(admitted: CheckBinding, initial: State = 'read
       checkFailed: {},
     },
   });
-  return defineBehavior<Event>().withMachine(machine).build();
+  return defineBehavior<TaskCheckCommand>().withMachine(machine).build();
 }
