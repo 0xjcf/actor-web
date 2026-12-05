@@ -204,9 +204,14 @@ const printPlannedVersions = (releases = getReleasePlan()) => {
   }
 };
 
+const buildAndCheckPublicApi = (options = {}) => {
+  run('pnpm build', options);
+  run('pnpm api:check', options);
+};
+
 const runVerification = () => {
   run('pnpm test:all');
-  run('pnpm build');
+  buildAndCheckPublicApi();
 };
 
 const versionAndCommit = (pendingChangesets) => {
@@ -427,7 +432,7 @@ const publishVersionedDryRun = (releases, pendingChangesets) => {
     run('pnpm changeset version', { cwd: worktreePath, env: { ...releaseEnv, HUSKY: '0' } });
     run('pnpm install --no-frozen-lockfile', { cwd: worktreePath, env: releaseEnv });
     printVersionedPublishPlan(worktreePath, releases);
-    run('pnpm build', { cwd: worktreePath, env: releaseEnv });
+    buildAndCheckPublicApi({ cwd: worktreePath, env: releaseEnv });
     publishDryRun(worktreePath);
   } finally {
     try {

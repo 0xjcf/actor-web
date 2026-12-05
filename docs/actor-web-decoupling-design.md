@@ -2,9 +2,11 @@
 
 ## Status
 
-Proposed (2026-06-09). Pre-1.0, nothing published yet. This is the architecture
-to land **before** the first npm release, because every item here is a
-public-API / wire-contract decision we would otherwise be stuck supporting.
+**Historical design and implementation record (2026-06-09).** The proposal
+predates the first npm release. The progress and current-state descriptions
+below are from that period, not instructions for pending FAS work. See
+[Sources and the gateway](./site/concepts/sources-and-gateway.md) for the
+current public source model.
 
 ### Progress
 

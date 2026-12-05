@@ -16,9 +16,25 @@ JavaScript lacks built-in primitives for actor-based concurrency and fault toler
 - **🎯 Pure Actor Model** - No shared state, message-only communication
 - **🌍 Scoped Location Transparency** - Actor code and refs use the same API locally and across directly connected runtime nodes; dynamic membership and production multi-machine hardening are still roadmap work.
 - **🛡️ Fault Tolerance** - Supervisor trees with "let it crash" philosophy
-- **📦 Workspace Packages** - Runtime, testing utilities, agent utilities,
-  lattice coordination, and workflow CLI ship from `packages/*`
+- **📦 Workspace Packages** - Start with the runtime; add [companion packages](./docs/site/api/index.md#entry-points) only when needed.
 - **🔄 Unified API** - Single `defineBehavior()` for all patterns
+
+## Choose how to use Actor-Web
+
+- **Build an actor application (default).** Define behaviors and declare their
+  placement in a [topology](./docs/site/getting-started/topology-and-runtime.md).
+  In the checkout, `defineTopology` and `startRuntime` give you `runtime.actors`:
+  message a fixed actor directly, or select a family member with `.instance(params)`.
+- **Embed actors in an existing host.** If your host decides when to create and
+  stop actors, use `createActorSystem`, `system.start()`, and `system.spawn()`.
+  Send or ask on the returned ref. The npm quick start below uses this path.
+- **Run a bounded agent assignment (optional, checkout only).** Use
+  [`createAgent` from `@actor-web/agent`](./docs/site/guides/hosted-agent.md)
+  and call `agent.run()` for parsed output. Use `agent.start()` when the host
+  needs to observe a session, validate its raw output, or wait for cleanup.
+
+Gateway clients consume an existing topology; serving a node changes where it
+runs. Neither requires another way to write an actor.
 
 ## ⚡ Quick Start
 
@@ -311,11 +327,19 @@ const count = await counter.ask({ type: 'INCREMENT' });
 
 ## 📦 Packages
 
-- **`actor-web`** - Private workspace root for scripts, examples, and verification
-- **`@actor-web/runtime`** - Core actor system implementation
-- **`@actor-web/agent`** - Hosted `createAgent`, provider adapters, and the underlying loop
-- **`@actor-web/testing`** - Testing utilities and mocks
-- **`@actor-web/cli`** - actor-web runtime host CLI (work in progress)
+| Role | Package | Use it for |
+| --- | --- | --- |
+| Application | `@actor-web/runtime` | Actor behaviors, systems, and topologies. |
+| Application | `@actor-web/agent` | Bounded assignments via hosted `createAgent` (checkout only); provider adapters and the underlying loop. |
+| Extension | `@actor-web/lattice` | Artifact readiness and activation routing. |
+| Experimental extension | `@actor-web/labs-mesh` | Mesh membership, directory propagation, and next-hop routing. |
+| Operator | `@actor-web/cli` | The `actor-web` host/operator binary and programmatic runtime host. |
+| Testing | `@actor-web/testing` | State-machine analysis and adapter conformance checks. |
+
+`actor-web` is the **private workspace root**, not a seventh installable
+package. See the [entry-point map](./docs/site/api/index.md#entry-points)
+for imports and the [public API inventory](./docs/public-api-inventory.csv)
+for the full list of exported names, including candidates for future migration.
 
 ## 🚫 Common Anti-Patterns
 
@@ -337,8 +361,10 @@ const databaseActor = defineBehavior<{ type: 'SAVE'; data: { id: string } }>()
     return { emit: [{ type: 'DATA_SAVED', id: message.data.id }] };
   });
 
-// Then send messages to it
-return { emit: [{ type: 'SAVE', data }] };
+// From the host: `storage` is the fixed topology actor using databaseActor,
+// granted the host's `save` tool. SAVE goes only to that actor;
+// DATA_SAVED above is a fact broadcast to its subscribers.
+await runtime.actors.storage.send({ type: 'SAVE', data: { id: 'order-42' } });
 
 // ❌ NEVER: Shared state or singletons
 const globalCache = new Map();  // VIOLATION!
@@ -376,8 +402,8 @@ const actor = defineBehavior()
 // ✅ CORRECT: All operations must be async and message-based
 const actor = defineBehavior()
   .onMessage(({ message }) => {
-    // Delegate to another actor or return immediately
-    return { emit: [{ type: 'PROCESS_ASYNC', data: message.data }] };
+    // Announce a fact to subscribers, then return.
+    return { emit: [{ type: 'WORK_REQUESTED', data: message.data }] };
   });
 ```
 
@@ -435,7 +461,10 @@ it('increments and emits an event', async () => {
 
 Start with the [current Actor-Web milestone and task briefs](./docs/todos.md).
 
-The work queue is the operator console in the sibling agent-starter repo (`apps/board`): Idle, Plan, Build, Test, Review, Shipped, and Errored. FAS is not used in this repo.
+Workflow and ticket ownership stay in the sibling `agent-starter` repository.
+See [repository guidance](./AGENTS.md#work-queue) and the
+[Board Ignite fixture](./docs/examples/agent-app-north-star.md#3-agent-starter-board-ignite-workspace-fixture).
+FAS is not used in this repo.
 
 We welcome contributions! Please ensure:
 
@@ -459,6 +488,32 @@ pnpm build
 # Run in dev mode
 pnpm dev
 ```
+
+### Reviewing public API changes
+
+From the workspace root, run `pnpm build && pnpm api:check`. CI and the release
+script compare built package entry points with `docs/public-api-inventory.csv`
+without fetching from npm or rewriting the baseline. The check covers top-level
+names and their kinds (type, value, or both), plus binary names. It does not
+check method signatures, CLI flags, or wire compatibility. Versions and proposed
+tiers are not part of the gate: `internal-candidate` and `move-to-testing` are
+recommendations, not permission to break an existing import.
+
+If the diff is intentional, document the consumer migration where needed.
+To generate a candidate inventory against the same published packages as the
+reviewed CSV, start from a built checkout and use a separate npm consumer:
+
+```bash
+consumer=$(mktemp -d)
+npm install --prefix "$consumer" --ignore-scripts --save-exact \
+  @actor-web/runtime@0.3.0 @actor-web/testing@0.3.0 @actor-web/agent@0.2.2 \
+  @actor-web/lattice@0.2.2 @actor-web/labs-mesh@0.1.1 @actor-web/cli@0.1.1
+node scripts/inventory-public-api.mjs "$consumer" > "$consumer/candidate.csv"
+diff -u docs/public-api-inventory.csv "$consumer/candidate.csv"
+```
+
+Review additions, removals, kind changes, and proposed tiers before replacing
+the CSV. Submit the reviewed baseline with the API change, then rerun `pnpm api:check`.
 
 ## 📜 License
 

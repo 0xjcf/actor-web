@@ -1,10 +1,14 @@
 # Design: `@actor-web/cli` as an Actor/Agent Runtime Host
 
-- **Status:** Draft / dogfood implementation in progress
+- **Status:** Historical design draft for a former FAS integration
 - **Date:** 2026-06-09
 - **Owner:** actor-web
 - **Related:** [actor-web-actor-dx-design.md](./actor-web-actor-dx-design.md),
   [actor-web-decoupling-design.md](./actor-web-decoupling-design.md)
+
+For current usage, see the [CLI README](../packages/agent-workflow-cli/README.md)
+and the [Testing conformance reference](./site/api/testing.md). The proposed
+FAS wiring below is not part of the current workflow.
 
 ## Summary
 

@@ -1,9 +1,17 @@
 # Actor Workflow Dashboard
 
-This integration example pairs headless Actor-Web state with an Ignite Element
-dashboard. The browser page projects the orchestration baseline; the accompanying
-topology also demonstrates lattice and hybrid coordination. For the SDLC learning
-path, start with [Parallel SDLC Teams](../parallel-sdlc-teams/index.html) instead.
+**Archived integration reference, still runnable.** This example pairs headless
+Actor-Web state with an Ignite Element dashboard. The browser page projects
+the orchestration baseline; the accompanying topology also demonstrates lattice
+and hybrid coordination. The directory and fixture names preserve their history;
+this example neither requires FAS nor runs the agent-starter operator workflow.
+
+<!-- Browser entry in examples/vite.config.ts and coordinator fixture in fas-browser-runtime.ts. -->
+
+Run `pnpm examples` from the Actor-Web root and open
+`http://127.0.0.1:4173/fas-agent-loop/` for the deterministic dashboard.
+For the SDLC learning path, start with the
+[Parallel SDLC Teams walkthrough](../../docs/examples/agent-app-north-star.md#1-parallel-sdlc-teams-assignments-and-orchestration).
 
 ## Orchestration baseline
 

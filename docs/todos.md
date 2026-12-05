@@ -6,7 +6,12 @@ The [agent application north-star draft](examples/agent-app-north-star.md) explo
 
 ## Using the backlog
 
-This file owns task intent and dependencies and records work completed directly in Actor-Web. The [queue-board](../../agent-starter/apps/board/README.md) owns board ticket status. Next in Actor-Web: **AW-04-02** (not started). Local completion does not change a board ticket's stage. For each board handoff:
+This file owns task intent and dependencies and records work completed directly
+in Actor-Web. Live ticket status belongs to the sibling `agent-starter` workflow.
+The [Board Ignite workspace fixture](examples/agent-app-north-star.md#3-agent-starter-board-ignite-workspace-fixture)
+does not admit or advance live tickets. Next in Actor-Web: **AW-04-02** (not
+started). Local completion does not change a board ticket's stage. For a handoff
+through an operator workflow that can admit tickets:
 
 1. Find the task on the board by its `AW-` ID before creating a ticket. Use the ID and task name as the title. Copy its request, acceptance criteria, and checks into the brief.
 2. `AW-` IDs are roadmap IDs, not board ticket IDs. Use the corresponding board ticket IDs for `dependsOn`. If manual entry cannot bind a dependency, wait until the board accepts the predecessor as shipped before queuing its successor. A dependency mentioned only in prose is not enforced.

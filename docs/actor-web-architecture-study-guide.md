@@ -4,9 +4,9 @@
 
 **Historical study guide.** The architecture and maturity claims below
 describe the July 2026 snapshot, not today's runtime or workflow policy. FAS
-references are preserved for context; FAS is retired from Actor-Web. The
-current operator workflow is the
-[agent-starter Queue Board](./examples/agent-app-north-star.md#3-agent-starter-queue-board-operator-policy).
+references are preserved for context; FAS is retired from Actor-Web. See
+[repository guidance](../AGENTS.md#work-queue) for current workflow ownership
+and the companion workspace fixture.
 
 Start with the [current learning guide, workbook, and labs](./learning/README.md)
 for exercises, or the [API map](./site/api/index.md) for current package and

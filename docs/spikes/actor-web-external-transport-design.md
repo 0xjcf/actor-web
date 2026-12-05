@@ -56,7 +56,9 @@ hexagonal boundary or the actor model.
 - remote projections already support:
   - `connected`, `replaying`, `degraded`, `disconnected`
   - monotonic per-actor projection sequence tracking
-  - reconnect and latest-snapshot resync
+  - sequence-gap resync on a live connection; ordinary browser gateway
+    handles need a fresh source after disconnect (see
+    [recovery guidance](../site/concepts/sources-and-gateway.md#recovering-from-a-disconnect))
 - runtime gateway exports now cover:
   - `createRuntimeGatewayHub`
   - `createRuntimeGatewaySource`
@@ -92,8 +94,12 @@ hexagonal boundary or the actor model.
   - transport-level heartbeat timeout and disconnect emission
   - stale socket frame suppression after peer replacement
 - browser/WebWorker runtime transport now covers:
-  - `BrowserWebSocketMessageTransport` exported from
-    `@actor-web/runtime/browser`
+  - `startNode(topology, { node, peers, connect, transport })` from
+    `@actor-web/runtime/browser` (checkout name). Top-level `peers` maps
+    topology node keys to URLs; `connect` selects which node keys to join.
+    Pass `BrowserNodeTransportOptions` as `transport` to configure the built-in
+    adapter (e.g. heartbeats or `webSocketFactory`), or inject a `MessageTransport`.
+    The concrete `BrowserWebSocketMessageTransport` is not a public import.
   - outbound-only browser WebSocket peer connections
   - reuse of the runtime handshake and frame envelope contract
   - app-level `runtime.transport.ping` and `runtime.transport.pong` heartbeat
@@ -170,8 +176,8 @@ This means:
 
 - `MessageTransport` remains the only distributed transport port
 - concrete transports live in the runtime/execution layer
-- Ignite and other hosts consume `IgniteActorSource`; they do not become cluster
-  members
+- Ignite and other projection hosts consume Actor-Web source handles; the
+  handles do not make a host a runtime peer
 
 ### Actor Model Principles
 

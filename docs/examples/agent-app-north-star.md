@@ -310,26 +310,28 @@ the session boundary, not task allocation or stage orchestration. See the
 [specialist execution contract](../specialist-execution-contract.md) for the
 reusable execution baseline and its limits.
 
-### 3. agent-starter Queue Board: operator policy
+### 3. agent-starter Board Ignite workspace fixture
 
-The [sibling board](../../../agent-starter/apps/board/README.md) is a separate
-application. Stop the examples server before running `pnpm board:dev` from
-agent-starter, then open its [operator console](http://127.0.0.1:4173/queue-board/).
+Install the sibling `agent-starter` checkout using its
+`workflows/console/README.md`. Run `pnpm board:dev` there or use
+`pnpm examples:queue-board` from Actor-Web. Open the
+[workspace fixture](http://127.0.0.1:5174/console/). It runs on a different
+port from the Actor-Web examples gallery.
 
-- The operator edits the request, confirms checks, and reviews kickoff.
-- The board owns admission, including dependencies, the ticket revision,
-  and the current workflow lease. Its workflow issues one assignment at a
-  time for the ticket, and specialists open in fresh purpose-specific sessions.
-- Workers return results; the board validates them and owns stage
-  transitions, recovery, and workspace policy. The console observes this state.
+The fixture projects two scripted teams across seven stages: Idle, Plan,
+Build, Test, Review, Shipped, and Errored. Open two browser sessions to
+compare the same team rows and scripted Delivery Lead receipts. A fixture
+request does not admit a ticket, start a specialist, or advance a stage.
+The previous operator UI and its saved data are not part of this fixture.
 
-Document in Parallel SDLC Teams is a generated summary, not a board column.
+Workflow policy stays in `agent-starter`. In Parallel SDLC Teams, Document
+is a generated summary, not a board column.
 
 ## Transport/UI
 
-- [Actor Workflow Dashboard](../../examples/fas-agent-loop/README.md) shows
-  headless workflow projection and compares coordination styles. Its gateway,
-  lattice, and projection fixtures are integration examples, not SDLC lessons.
+- The archived [Actor Workflow Dashboard](../../examples/fas-agent-loop/README.md)
+  remains runnable as a headless projection and coordination fixture. It is
+  not the agent-starter console or the current SDLC walkthrough.
 - [Ignite Headless Host](ignite-element-host.md) projects Actor-Web snapshots
   and events into a UI.
 - [Mesh Pong](../../examples/mesh-pong/ui/index.html) runs one topology across

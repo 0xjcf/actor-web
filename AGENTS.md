@@ -4,13 +4,17 @@ Actor-Web is the actor runtime. FAS is retired and is not part of this project.
 
 ## Work queue
 
-Use the operator console in the sibling [agent-starter board](../agent-starter/apps/board/README.md).
+Use the operator workflow in the sibling `agent-starter` repository. Its
+planning index is `docs/work-queue.md`; Actor-Web does not own the board.
 
 - Columns are Idle, Plan, Build, Test, Review, Shipped, and Errored.
 - The board actor moves a ticket. An agent does not choose the next stage.
 - Planner, builder, tester, and reviewer each have one purpose, a sealed system prompt, one task prompt, and an explicit tool grant.
 - A ticket stays idle until every ticket in `dependsOn` is shipped.
-- Open the board from agent-starter with `pnpm board:dev` at `http://127.0.0.1:4173/`. `pnpm examples:queue-board` starts that same server.
+- The current Board Ignite console is a workspace fixture, not the retired
+  operator UI. Run `pnpm board:dev` in `agent-starter` or `pnpm examples:queue-board`
+  here, then open `http://127.0.0.1:5174/`. See `workflows/console/README.md` in
+  `agent-starter` for its limits. The fixture does not create or advance live tickets.
 
 ## Code boundaries
 
@@ -26,7 +30,8 @@ Use the operator console in the sibling [agent-starter board](../agent-starter/a
 ## Verification
 
 - `pnpm --filter @actor-web/runtime test` for runtime changes.
-- Board tests live in agent-starter: `pnpm --dir ../agent-starter exec vitest run --config apps/board/vitest.config.ts`.
+- Board Ignite browser checks live in agent-starter:
+  `pnpm --dir ../agent-starter/workflows/console test`.
 - `pnpm typecheck` and `pnpm architecture:check` before handing off a runtime change.
 - `pnpm test:examples` for example changes.
 

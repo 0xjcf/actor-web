@@ -6,6 +6,8 @@
   "scripts": {
     "build": "pnpm --filter @actor-web/runtime build && pnpm --filter @actor-web/testing build && pnpm --filter @actor-web/agent build && pnpm --filter @actor-web/lattice build && pnpm --filter @actor-web/labs-mesh build && pnpm --filter @actor-web/cli build",
     "build:watch": "pnpm --filter @actor-web/runtime build:watch",
+    "api:check": "node scripts/inventory-public-api.mjs --check",
+    "test:public-api": "node --test scripts/public-api-baseline.test.mjs",
     "dev": "vitest --watch",
     "test": "pnpm test:dom && pnpm test:runtime && pnpm test:lattice && pnpm test:labs-mesh && pnpm test:examples",
     "test:dom": "vitest run --passWithNoTests",

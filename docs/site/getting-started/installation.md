@@ -7,6 +7,18 @@ sidebar:
 
 # Installation
 
+## Choose your path
+
+| Who owns the work? | Start here |
+| --- | --- |
+| **The application topology** (default) declares the actors and where they run. | Start a topology [from npm](/getting-started/topology-and-runtime#from-npm) or [from the checkout](/getting-started/topology-and-runtime#start-actors-from-a-topology). |
+| **An existing host** starts a system and spawns actors as needed. | Start a system and keep the spawned ref: [npm quick start](/getting-started/your-first-actor#from-npm) or [checkout example](/getting-started/topology-and-runtime#start-actors-directly-with-system-spawn). |
+| **An agent host** runs one bounded assignment with explicit tool grants. | Optional, **checkout only**: [run a hosted agent](/guides/hosted-agent) with `createAgent` and `agent.run()`. |
+
+The first two paths use the same actor behaviors. A gateway client consumes
+a topology, `serveNode` deploys one node, and a custom runner changes an
+agent's execution backend. None is a separate application model.
+
 ## Install from npm
 
 Start with the published runtime. The npm examples in Getting Started are

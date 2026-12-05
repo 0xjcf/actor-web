@@ -156,8 +156,9 @@ definitions only, run `pnpm examples:logistics:prompt`; it makes no model call.
 
 ### 10. Parallel SDLC Teams
 
-Open the [team dashboard](http://127.0.0.1:4173/parallel-sdlc-teams/) for the
-offline workflow or [configure a loopback model](https://github.com/0xjcf/actor-web/blob/HEAD/README.md#storefront-release-review)
+Start here for the SDLC walkthrough. Open the
+[team dashboard](http://127.0.0.1:4173/parallel-sdlc-teams/) for the offline
+workflow or [configure a loopback model](https://github.com/0xjcf/actor-web/blob/HEAD/README.md#storefront-release-review)
 and select **Storefront release review**. Only Review calls the model. The
 [first Inkling run](https://github.com/0xjcf/actor-web/blob/HEAD/examples/parallel-sdlc-teams/evals/20261201T195130554Z-storefront-inkling.json)
 held Checkout: the retry receipt did not identify the submission. After the fixture
@@ -176,16 +177,7 @@ with `pnpm examples:parallel-teams:loopback`. A missing receipt stays unknown;
 recovery looks up the original attempt. This is a scripted, single-machine
 proof, not a production deployment.
 
-### 11. Actor Workflow Dashboard
-
-Start `pnpm examples:dev:local` and open the
-[workflow dashboard](http://127.0.0.1:4173/fas-agent-loop/). The
-[integration notes](https://github.com/0xjcf/actor-web/blob/HEAD/examples/fas-agent-loop/README.md)
-compare coordinator-led and artifact-driven workflows. The dashboard projects
-workflow state; it does not own the workflow. Treat this as an integration
-reference, not the starting point for a new agent app.
-
-### 12. Support approval capstone
+### 11. Support approval capstone
 
 Run `pnpm examples:support-capstone:faults`. An authenticated fixture opens a
 store-scoped policy review, a separate approver records a durable decision, and
@@ -195,7 +187,19 @@ A timeout reconciles the original attempt; it does not assume failure or issue
 another write. Traces are metadata only. This is not a payment integration and
 does not claim exactly-once execution.
 
-For a separate operator application, see the
-[agent-starter Queue Board walkthrough](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#3-agent-starter-queue-board-operator-policy).
 For real deployment responsibilities beyond these demos, see
 [Production operations](/operations/production).
+
+## Companion application
+
+The separate [agent-starter Board Ignite workspace fixture](https://github.com/0xjcf/actor-web/blob/HEAD/docs/examples/agent-app-north-star.md#3-agent-starter-board-ignite-workspace-fixture)
+shows team-owned queue projections and scripted delivery receipts. It is not
+a live ticket or specialist runner.
+
+## Archived integration reference
+
+The original [Actor Workflow Dashboard](http://127.0.0.1:4173/fas-agent-loop/)
+still runs in the examples server. The
+[integration notes](https://github.com/0xjcf/actor-web/blob/HEAD/examples/fas-agent-loop/README.md)
+compare coordinator-led and artifact-driven workflows. This is a
+deterministic fixture, not the current SDLC walkthrough or operator console.

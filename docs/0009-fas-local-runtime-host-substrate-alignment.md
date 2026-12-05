@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed
+**Historical proposal, not adopted.** It describes the former `fas-local`
+integration direction. It is not current runtime or workflow guidance.
+See [repository guidance](../AGENTS.md) for current ownership.
 
 ## Context
 
@@ -10,8 +12,8 @@ fas-local owns the public local-runtime product surface: `Runtime.create(...)`,
 `Runtime.createSession(...)`, session and provider contracts, future
 `ProviderManager` lifecycle APIs, and the CLI flow that resolves
 provider/profile/model state before starting runtime work. That ownership is
-consistent with the shared roadmap in
-[the FAS shared architecture roadmap](https://github.com/0xjcf/FAS/blob/main/docs/adr/0006%20-%20shared-architecture-roadmap.md),
+consistent with the former FAS roadmap (`docs/adr/0006 - shared-architecture-roadmap.md`
+in that repository),
 which keeps FAS as control-plane meaning and actor-web as a possible runtime
 and topology substrate reached by extraction and explicit contracts rather than
 mutual imports.

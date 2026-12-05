@@ -27,7 +27,7 @@ export default defineConfig({
         link: 'https://0xjcf.github.io/actor-web/learning/',
         target: '_self',
       },
-      { text: 'Getting Started', link: '/getting-started/your-first-actor' },
+      { text: 'Getting Started', link: '/getting-started/installation' },
       { text: 'Concepts', link: '/concepts/actors-and-behaviors' },
       { text: 'Examples', link: '/guides/examples-gallery' },
       { text: 'Guides', link: '/guides/ignite-element' },

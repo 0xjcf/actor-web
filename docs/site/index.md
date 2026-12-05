@@ -10,8 +10,8 @@ hero:
       text: What is Actor-Web?
       link: /overview/what-is-actor-web
     - theme: alt
-      text: Your first actor
-      link: /getting-started/your-first-actor
+      text: Choose your path
+      link: /getting-started/installation#choose-your-path
     - theme: alt
       text: Examples gallery
       link: /guides/examples-gallery

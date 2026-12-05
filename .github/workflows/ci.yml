@@ -43,6 +43,8 @@ jobs:
       # @actor-web/* need built artifacts first.
       - name: Build workspace packages
         run: pnpm build
+      - name: Check reviewed public API
+        run: pnpm test:public-api && pnpm api:check
       - name: Format check
         run: pnpm exec biome format .
       - name: Lint

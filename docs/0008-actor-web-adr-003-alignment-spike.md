@@ -2,11 +2,11 @@
 
 ## Status
 
-Planning/intake slice. This is not the completed Actor-Web ADR-003 adoption
-decision.
+**Historical planning record.** This is the intake for a past alignment
+review, not an adoption decision or a task to resume. FAS is retired from
+Actor-Web; see [repository guidance](../AGENTS.md) for current ownership.
 
-Current spike result:
-`docs/spikes/actor-web-adr-003-fas-integration-review.md`
+[Recorded spike result](./spikes/actor-web-adr-003-fas-integration-review.md).
 
 ## Purpose
 

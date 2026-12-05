@@ -1,12 +1,14 @@
 ---
 title: API Reference
-description: The primary actor runtime, agent runner, and testing entry points.
+description: Public packages, import paths, and migration notes for Actor-Web applications, extensions, and tools.
 ---
 
 # API Reference
 
 Actor-Web ships as a small set of packages and subpath entry points. Import from
 the narrowest one that fits — browser code should not pull in Node entry points.
+If you're starting an application, [choose your path](/getting-started/installation#choose-your-path)
+before choosing imports.
 
 ## Published versions
 
@@ -30,6 +32,8 @@ show how these APIs fit together.
 The reference below uses checkout names. Runtime subpaths are present in
 `0.3.0` unless marked checkout only.
 
+### Application packages
+
 | Import | Use for |
 | --- | --- |
 | `@actor-web/runtime` | Core: [`defineBehavior`](/api/define-behavior), `createActorSystem`, `startRuntime`, and messages. |
@@ -44,13 +48,28 @@ The reference below uses checkout names. Runtime subpaths are present in
 | `@actor-web/agent/runner` | `createAgentRunner` for a lower-level in-process executor. |
 | `@actor-web/agent/zod` | Optional structured output parsing and assignment-aware validation. |
 | `@actor-web/agent/terminal` | `createTerminalTraceReporter` for opt-in human-readable `trace.onEvent` output; `formatTerminalTraceEvent` to format a single event without writing. |
-| `@actor-web/testing` | [State-machine analysis and conformance helpers](/api/testing). |
-| `@actor-web/lattice` | [Artifact readiness and activation routing](/guides/lattice-readiness). |
 
 The hosted agent API and agent subpaths above require
 [building from a checkout](/getting-started/installation#build-from-a-checkout).
 
-### Migrating existing imports
+### Extensions
+
+| Import | Use for |
+| --- | --- |
+| `@actor-web/lattice` | [Artifact readiness and activation routing](/guides/lattice-readiness). |
+| `@actor-web/labs-mesh` | Experimental mesh membership, actor directory propagation, and next-hop routing. |
+
+### Operator and testing packages
+
+| Import | Use for |
+| --- | --- |
+| `@actor-web/cli` | Host a topology or connect an operator shell using the `actor-web` binary; `createRuntimeHost` is the programmatic host. |
+| `@actor-web/testing` | [State-machine analysis and adapter conformance checks](/api/testing). |
+
+The unscoped `actor-web` workspace root is private; it is not the package
+to install for the `actor-web` binary.
+
+## Migrating existing imports
 
 In this checkout the `ActorWeb`-named exports are deprecated aliases. Update
 the imported names on the **same entry point**; no runtime or wire migration
@@ -66,10 +85,20 @@ and declare the reply in the [producer's behavior](/api/define-behavior#reply-ty
 `ActorMessageOf<T>` extracts the message from an actor descriptor; `ActorMessage`
 is the base envelope, not a replacement for the extractor.
 
+Agent migrations depend on **both** the installed version and the import path:
+
+| Previous import | Use in the checkout | What changes |
+| --- | --- | --- |
+| `createAgent` from `@actor-web/agent/runner` (deprecated checkout alias) | `createAgent` from `@actor-web/agent` | Same hosted factory. Do **not** substitute `createAgentRunner`, which creates a raw executor. |
+| `createAgent` from `@actor-web/agent/portable` (deprecated checkout alias) | `bindAgentSpec(runner, spec)` from `@actor-web/agent/portable` | Same binding function; your runner still owns execution. |
+| `createOpenAiCompatibleLlmProvider` from `@actor-web/agent` (npm `0.2.2`) | `createLlmProvider` from `@actor-web/agent` | The old factory name is absent in the checkout, not a deprecated alias. |
+| `OpenAiCompatibleLlmProviderOptions` from `@actor-web/agent` (npm `0.2.2`) | `LlmProviderOptions` from `@actor-web/agent` | The old type name is absent. Both take `endpoint` and `model`; the checkout also accepts `parallelToolCalls` and `reasoningSummary`. |
+
 ## Actor runtime or agent runner?
 
-Use `startRuntime()` to host the actors that own application state and handle
-lifecycle messages. Use `createAgent()` for a separate, bounded assignment. The
+Use `startRuntime()` when a topology owns actor placement, or `createActorSystem()`
+and `system.spawn()` when an embedding host owns actor lifecycles.
+Use `createAgent()` for a separate, bounded assignment. The
 [hosted agent guide](/guides/hosted-agent) runs a complete assignment offline.
 
 An `AgentSpec` describes the purpose, system prompt, requested tools, and output
@@ -88,8 +117,6 @@ handle; awaiting raw output does not validate it. Add
 For a custom execution backend, use `bindAgentSpec(runner, spec)` from
 `@actor-web/agent/portable`. `createAgentRunner` remains available as a
 lower-level raw executor; applications using the built-in host do not need it.
-The old `/runner` and `/portable` `createAgent` exports are deprecated aliases
-for their respective operations. Neither is another execution mode of root `createAgent`.
 
 `actor(...)` declares a topology entry; `system.spawn(behavior)` starts a live
 actor. The deprecated `createActor(behavior)` only returns its argument. Pass

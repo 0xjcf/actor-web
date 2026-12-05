@@ -3,9 +3,9 @@
 ## Status
 
 **Historical alignment note.** This records the former FAS and `fas-local`
-integration discussions, including links that may no longer resolve. It is
-not current project guidance. See [the repository rules](../AGENTS.md) for
-current ownership and the agent-starter operator workflow.
+integration discussions. Cross-repo paths are retained as provenance, not
+current setup links. See [the repository rules](../AGENTS.md) for current
+ownership and the agent-starter operator workflow.
 
 ## Purpose
 
@@ -25,7 +25,7 @@ target state, or provenance only.
 | Rank | Source | Use |
 | --- | --- | --- |
 | 1 | Current actor-web source and package exports, especially [../packages/actor-core-runtime/src/node.ts](../packages/actor-core-runtime/src/node.ts), [../packages/actor-core-runtime/src/actor-web-client.ts](../packages/actor-core-runtime/src/actor-web-client.ts), and [../package.json](../package.json) | Current actor-web contract and shipped surface |
-| 2 | Accepted or explicitly proposed ADRs with visible status, especially [../../fas/docs/adr/0006 - shared-architecture-roadmap.md](../../fas/docs/adr/0006%20-%20shared-architecture-roadmap.md) and [./0009-fas-local-runtime-host-substrate-alignment.md](./0009-fas-local-runtime-host-substrate-alignment.md) | Cross-repo target direction and boundary language |
+| 2 | Accepted or explicitly proposed ADRs with visible status, especially the former FAS shared architecture roadmap and [ADR 0009](./0009-fas-local-runtime-host-substrate-alignment.md) | Cross-repo target direction and boundary language |
 | 3 | Current actor-web design notes such as [./actor-web-decoupling-design.md](./actor-web-decoupling-design.md) | Present design intent when source alone is not enough |
 | 4 | Historical spikes such as [./spikes/actor-web-adr-003-fas-integration-review.md](./spikes/actor-web-adr-003-fas-integration-review.md) and [./actor-web-adr-003-alignment-spike.md](./actor-web-adr-003-alignment-spike.md) | Provenance, prior reasoning, and drift detection only |
 
@@ -65,9 +65,9 @@ Maturity labels:
 
 | Area | Current maturity | Current evidence | Target state |
 | --- | --- | --- | --- |
-| Shared architecture vocabulary across repos | `Partial` | [../../fas/docs/adr/0006 - shared-architecture-roadmap.md](../../fas/docs/adr/0006%20-%20shared-architecture-roadmap.md) is `Proposed`, not accepted stack-wide | Paired accepted ADRs and explicit contracts in each owning repo |
+| Shared architecture vocabulary across repos | `Partial` | The former FAS shared architecture roadmap was `Proposed`, not accepted stack-wide | Paired accepted ADRs and explicit contracts in each owning repo |
 | actor-web runtime substrate | `Current` | Runtime entrypoints and exports in [../packages/actor-core-runtime/src/actor-web-client.ts](../packages/actor-core-runtime/src/actor-web-client.ts), [../packages/actor-core-runtime/src/topology-entry.ts](../packages/actor-core-runtime/src/topology-entry.ts), and [../packages/actor-core-runtime/src/node.ts](../packages/actor-core-runtime/src/node.ts) | Stable substrate consumed by sibling repos through explicit adapters only |
-| FAS workflow policy ownership | `Partial` | [../../fas/docs/adr/0006 - shared-architecture-roadmap.md](../../fas/docs/adr/0006%20-%20shared-architecture-roadmap.md) is proposed and actor-web boundary notes reinforce the direction, but actor-web cannot ratify FAS policy ownership | FAS continues to own policy even if runtime mechanics move out |
+| FAS workflow policy ownership | `Partial` | The former FAS shared architecture roadmap and actor-web boundary notes proposed this direction, but actor-web could not ratify FAS policy ownership | FAS continues to own policy even if runtime mechanics move out |
 | fas-local public runtime semantics | `Partial` | [./0009-fas-local-runtime-host-substrate-alignment.md](./0009-fas-local-runtime-host-substrate-alignment.md) is proposed boundary guidance that keeps `Runtime`, `Session`, `Provider`, and CLI meaning in `fas-local` | actor-web may host internals, but not own public semantics |
 | actor-web to FAS contract shape | `Partial` | Current tree exposes neutral runtime and node-session/node-provider contracts in [../packages/actor-core-runtime/src/node-session-actor-contract.ts](../packages/actor-core-runtime/src/node-session-actor-contract.ts) and [../packages/actor-core-runtime/src/node-provider-lifecycle-contract.ts](../packages/actor-core-runtime/src/node-provider-lifecycle-contract.ts); decoupling note removes FAS-owned bridge from actor-web | FAS-owned adapter maps neutral actor-web projections into FAS vocabulary |
 | actor-web to ignite-element seam | `Partial` | Current examples in [./examples/ignite-element-host.md](./examples/ignite-element-host.md) show runtime/UI seam; current Ignite accepts a single `source` handle, either read-only or command-capable, while the decoupling note says actor-web should not own the Ignite adapter | ignite-element owns the adapter/headless runtime integration and consumes neutral actor-web source contracts through one Ignite `source` surface |
@@ -175,8 +175,7 @@ flowchart TD
 
 ## Evidence Cross-Links
 
-- Shared roadmap north star:
-  [../../fas/docs/adr/0006 - shared-architecture-roadmap.md](../../fas/docs/adr/0006%20-%20shared-architecture-roadmap.md)
+- Former FAS roadmap: `fas/docs/adr/0006 - shared-architecture-roadmap.md`
 - Repo-local boundary ADR for `fas-local` substrate alignment:
   [./0009-fas-local-runtime-host-substrate-alignment.md](./0009-fas-local-runtime-host-substrate-alignment.md)
 - Historical spike prompt:
@@ -194,10 +193,11 @@ flowchart TD
   [../packages/actor-core-runtime/src/node-provider-lifecycle-contract.ts](../packages/actor-core-runtime/src/node-provider-lifecycle-contract.ts)
 - Current ignite prove-out:
   [./examples/ignite-element-host.md](./examples/ignite-element-host.md)
-- Current Ignite actor-web contract evidence:
-  [../../ignite-element/docs/site/src/content/docs/guides/actor-web.mdx](../../ignite-element/docs/site/src/content/docs/guides/actor-web.mdx),
-  [../../ignite-element/packages/ignite-element/src/igniteCore/actor-web.ts](../../ignite-element/packages/ignite-element/src/igniteCore/actor-web.ts),
-  [../../ignite-element/packages/ignite-element/src/tests/types/igniteCore.types.test.ts](../../ignite-element/packages/ignite-element/src/tests/types/igniteCore.types.test.ts)
+- Historical Ignite contract evidence from that checkout:
+  `ignite-element/docs/site/src/content/docs/guides/actor-web.mdx`,
+  `ignite-element/packages/ignite-element/src/igniteCore/actor-web.ts`,
+  `ignite-element/packages/ignite-element/src/tests/types/igniteCore.types.test.ts`.
+  For current usage, see [Ignite Element integration](./site/guides/ignite-element.md).
 
 ## Historical Evidence And Provenance
 
