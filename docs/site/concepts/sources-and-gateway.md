@@ -47,9 +47,45 @@ The gateway is the consumer-facing boundary, *not* the inter-node
 `opts` is `GatewaySourceOptions`: gateway/transport configuration
 (`{ gateway: { url, scope?, auth? } }`, `streamId?`, `createSocket?`,
 `clientVersion?`), not actor identity. The actor is already fixed by which
-factory you called. `gateway.scope.params` is where product code puts tenant,
-document, or entity filters; `gateway.scope.kind` defaults from the topology
-actor key unless a gateway intentionally exposes a different public projection.
+factory you called. `gateway.scope.kind` defaults to the topology actor key
+unless the descriptor defines a public scope alias.
+
+## Authentication and scope
+
+Configure `gateway.auth.verifyToken` on `serveNode` to authenticate consumer
+connections. The client supplies its token as `gateway.auth.token` in the
+source options; use a callback when the host obtains credentials dynamically.
+Keep peer transport credentials separate from gateway credentials.
+
+`gateway.expose` names the actors the built-in resolver can reach. It is not a
+per-user authorization policy. `gateway.scope.params` carries client requests
+such as tenant or document IDs; the built-in resolver matches the scope kind
+but does not filter by those parameters. For protected scopes, validate the
+requested scope against verified identity in `gateway.resolveScope`.
+Reject unauthorized scopes explicitly, for example by throwing
+`RuntimeGatewayScopeError('forbidden', 'Scope not allowed.')` from
+`@actor-web/runtime`. Returning `null` from the custom resolver leaves the
+built-in resolver eligible to handle the request.
+
+Calling `.readModel()` hides command methods from that client handle; it does
+not make a command-capable server scope read-only. Enforce read-only access
+by returning a source without `send` or `ask` from the server resolver, or
+enforce command permissions separately with `gateway.commandAdmission`.
+
+## Recovering from a disconnect
+
+Ordinary gateway `.source()`, `.readModel()`, and `.commands()` handles do not
+automatically reopen a closed WebSocket. Observe `transportStatus()` or
+`subscribeTransportStatus(...)`; when the application wants to reconnect,
+close the old handle and create a new one. With `createClient(...)`, recreate
+the client if replacing one of its cached unified actor handles. Reattach
+subscriptions and wait for the new projection before treating it as current.
+In the Logistics demo, reloading the page does this.
+
+Sequence-gap resync is different: it runs on a live connection. A fresh
+subscription can restore the current snapshot, but does not prove which events
+or command outcomes were missed. If a command was in flight when the socket
+closed, reconcile its outcome before retrying a mutation.
 
 ## Consuming from a UI
 

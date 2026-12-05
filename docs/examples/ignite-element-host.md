@@ -25,6 +25,10 @@ For the full browser demo, use the dedicated launcher:
 pnpm examples:logistics
 ```
 
+This launcher is an unauthenticated loopback demo. See the
+[browser verification steps](https://0xjcf.github.io/actor-web/guides/ignite-element#try-the-logistics-browser-demo)
+for creating a shipment and recovering a fresh projection after a disconnect.
+
 The launcher starts the logistics backend and Vite in one process, then injects
 all three runtime URLs:
 
@@ -112,9 +116,11 @@ const routingSource = logistics.actors.routing.readModel({
 });
 ```
 
-When a component needs a scoped projection, keep dynamic values inside
+When a component requests a scoped projection, pass dynamic values in
 `gateway.scope.params` and let `kind` default from the topology actor unless the
-gateway intentionally exposes a different public scope:
+gateway intentionally exposes a different public scope. This example assumes
+a server resolver that validates the requested fleet against the authenticated
+identity and applies the filter. The built-in resolver does neither:
 
 ```ts
 const vehicleInspectionsSource = fleet.actors.vehicleInspections.readModel({
@@ -161,13 +167,13 @@ const shipmentSource = logistics.actors.shipment.readModel({
 });
 ```
 
-The actor identity is already selected by `logistics.actors.shipment`. Use
-`gateway.scope.params` for product filters and reserve `gateway.scope.kind` for
-intentional public projection aliases. Use `.session(...)` only when the host
-manages the two handles separately. Use `session.readModel` for read-only
-projection and `session.commands` for command-only work. Close both with
-`session.close()` during teardown. For a single Ignite view that needs both,
-use `.source(...)`, not `session.commands`.
+The actor identity is already selected by `logistics.actors.shipment`. Reserve
+`gateway.scope.kind` for intentional public projection aliases. Parameters in
+the snippet are client requests, not tenant isolation. Use `.session(...)` only
+when the host manages the two handles separately. Use `session.readModel`
+for read-only projection and `session.commands` for command-only work. Close
+both with `session.close()` during teardown. For a single Ignite view that
+needs both, use `.source(...)`, not `session.commands`.
 
 Project snapshots with `states(snapshot)`. Define plain named functions in
 `commands: ({ source: actor }) => ...` and send through that source. Generic

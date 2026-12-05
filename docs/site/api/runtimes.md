@@ -50,7 +50,6 @@ import { serveNode } from '@actor-web/runtime/node';
 
 const node = await serveNode(topology, {
   node: 'worker',
-  transport: true,
   peers: { server: serverUrl },
   connect: ['server'],
   gateway: { expose: ['taskBoard'] },
@@ -62,9 +61,12 @@ consumer **gateway**. Use this for multi-process / multi-machine deployments.
 Access a fixed actor owned by this node through `node.actors.<key>.require()`;
 select an on-demand actor through `node.actors.<key>.instance(params)`.
 
-- `transport` — enable runtime-to-runtime messaging (see [Transport](/concepts/transport)).
-- `peers` / `connect` — static peer wiring.
-- `gateway.expose` — which actors are reachable by UI consumers.
+- `transport.listen` — open a listener for incoming runtime peers. A
+  dial-only node can omit it (see [Transport](/concepts/transport)).
+- `peers` / `connect` — static peer wiring, using topology node keys. Check
+  `getPeerStatus(nodeAddress).connected` to confirm the connection.
+- `gateway.expose` — which actor keys the built-in gateway resolver exposes,
+  not per-user authorization. See [Authentication and scope](/concepts/sources-and-gateway#authentication-and-scope).
 
 ## `serveHttp(...)` <Badge type="warning" text="node" />
 

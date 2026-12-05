@@ -78,9 +78,10 @@ Each actor in a topology exposes factories for UI consumption:
 `opts` is `GatewaySourceOptions` — gateway/transport config
 (`{ gateway: { url, scope?, auth? }, streamId?, createSocket?, clientVersion? }`),
 **not** actor identity. The actor identity comes from the topology path
-(`topology.actors.<key>`). `gateway.scope.params` carries product filters such
-as tenant or document ids; override `gateway.scope.kind` only for an intentional
-public projection alias. See [Sources & the gateway](/concepts/sources-and-gateway).
+(`topology.actors.<key>`). `gateway.scope.params` requests product filters
+such as tenant or document IDs; a server resolver must validate and apply
+those filters. Override `gateway.scope.kind` only for an intentional public
+projection alias. See [Authentication and scope](/concepts/sources-and-gateway#authentication-and-scope).
 
 Topologies also expose actor-key-first factories:
 `topology.readModel(actorKey, opts)`, `topology.source(actorKey, opts)`,

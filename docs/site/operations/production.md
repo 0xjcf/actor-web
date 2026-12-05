@@ -37,7 +37,9 @@ nothing falls between the two.
 - **Gateway replay** — inspect gateway client state and events separately from
   transport status. The default replay tail is bounded and in memory. To use
   durable storage, supply a provider to `createRuntimeGatewayHub(...)`;
-  `serveNode(...)` does not expose the `replayStorage` option.
+  `serveNode(...)` does not expose the `replayStorage` option. After a gateway
+  socket closes, ordinary client handles must be replaced; see
+  [Recovering from a disconnect](/concepts/sources-and-gateway#recovering-from-a-disconnect).
 
 ## Incident triage
 

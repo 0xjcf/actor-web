@@ -70,9 +70,10 @@ type GatewaySourceOptions = {
 };
 ```
 
-Use `gateway.scope.params` for tenant, document, or entity filters. Override
-`gateway.scope.kind` only when the public gateway projection is intentionally
-different from the topology actor key.
+Use `gateway.scope.params` to request tenant, document, or entity filters that
+the gateway enforces. These parameters do not authorize or filter access on
+their own. Override `gateway.scope.kind` only for an intentional public
+projection alias. See [Authentication and scope](/concepts/sources-and-gateway#authentication-and-scope).
 
 ## Ignite mapping
 
@@ -140,4 +141,31 @@ granted to every projection by default. See
 
 For a browser-local runtime, get sources from `startRuntime(...)`.
 For a server-owned runtime, point the source at the gateway URL
-(`{ gateway: { url } }`) — the UI code is identical either way.
+(`{ gateway: { url } }`). Keep the projection and command bindings the same;
+handle connection status and source replacement at the host boundary.
+
+## Try the Logistics browser demo
+
+After [building from a checkout](/getting-started/installation#build-from-a-checkout),
+start the local demo. Manual mode keeps the shipment at route assignment so
+you can inspect it before provider updates arrive:
+
+```sh
+LIFECYCLE_MODE=manual pnpm examples:logistics
+```
+
+1. Open the printed **UI** URL. This loopback demo starts the backend and
+   serves the page; the page starts the routing WebWorker. It does not use the
+   [separate Node worker](/guides/multi-process-deployment) or authenticate
+   the browser gateway.
+2. Wait for the routing worker to connect, then click **Create** with the
+   default Chicago destination. DevTools Network shows `POST /shipments` on
+   the REST endpoint. Check for `route-assigned` in **Shipment Status** and
+   `Northline Express` in **Live Shipment Projection**.
+3. If the gateway socket closes while the backend is still running, the
+   shipment **Transport** badge reports `disconnected`, and **Live Shipment
+   Projection** may still show its last snapshot. Reload the page to create
+   fresh handles. Check that the existing shipment reappears, then create
+   another shipment to confirm the new projection is live.
+4. Close the UI and Provider HQ tabs before pressing Ctrl-C in the launcher
+   terminal. This closes the browser gateway sockets before the server stops.
