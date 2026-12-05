@@ -13,6 +13,10 @@ if you are using that release.
 Use `startRuntime()` for actors that own application state. Use `createAgent()`
 for one bounded model assignment, such as reviewing a proposed change. The host
 owns the provider, grants, limits, and acceptance of the result.
+Import the hosted factory from `@actor-web/agent`, not `/runner` or `/portable`.
+The example supplies a provider directly; for a compatible model endpoint,
+the other [primary agent import](/api/#primary-application-imports) is
+`createLlmProvider({ endpoint, model })`. Neither path changes how you run the assignment.
 
 ## Run one assignment offline
 

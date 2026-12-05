@@ -14,15 +14,13 @@ import { join, resolve } from 'node:path';
 import {
   type ActorMessage,
   type AgentExecutionIdempotencySettlementOutcome,
-  actor,
   createInMemoryAgentSessionCheckpointStore,
   defineBehavior,
-  defineTopology,
   enableDevModeForCLI,
-  node,
   type ProjectionTransportStatus,
   resetDevMode,
 } from '@actor-web/runtime';
+import { actor, defineTopology, node } from '@actor-web/runtime/topology';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadModuleExport } from './load-module';
 import {

@@ -615,7 +615,18 @@ export type {
   Topology,
   TopologyInput,
 } from './topology.js';
-export { actor, defineActorWebTopology, defineTopology, node, supervisor } from './topology.js';
+export {
+  /** @deprecated Import `actor` from `@actor-web/runtime/topology`. */
+  actor,
+  /** @deprecated Import `defineTopology` from `@actor-web/runtime/topology`. */
+  defineActorWebTopology,
+  /** @deprecated Import `defineTopology` from `@actor-web/runtime/topology`. */
+  defineTopology,
+  /** @deprecated Import `node` from `@actor-web/runtime/topology`. */
+  node,
+  /** @deprecated Import `supervisor` from `@actor-web/runtime/topology`. */
+  supervisor,
+} from './topology.js';
 // Public transport authoring surface (defineTransport / fromDuplex)
 export type {
   TransportDuplex,

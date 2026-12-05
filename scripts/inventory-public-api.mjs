@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import applicationApi from '../docs/application-api.json' with { type: 'json' };
 import { columns, compareCheckout, surfaceKey } from './public-api-baseline.mjs';
 
 const require = createRequire(import.meta.url);
@@ -34,6 +35,8 @@ const packages = local.filter(
 function recommend(entry, name, module, deprecated, kind) {
   if (kind === 'binary') return ['operator', 'CLI host; not another actor programming model'];
   if (deprecated) return ['compatibility', deprecated];
+  if (applicationApi[entry]?.includes(name) && kind !== 'type')
+    return ['primary', 'Canonical value import for checkout application examples'];
   if (
     /^testing\/(embedded-runtime-host|event-collector|timer-test-utils)/.test(module) ||
     name === 'createTestTimerBehavior'
@@ -69,7 +72,7 @@ function recommend(entry, name, module, deprecated, kind) {
           'extension',
           'Low-level provider/loop or opt-in trace contract; not another hosted agent API',
         ]
-      : ['application', 'Hosted agent, provider, or directly associated contract'];
+      : ['public-contract', 'Supporting hosted agent or provider contract'];
   }
   if (entry.startsWith('@actor-web/agent/'))
     return ['extension', 'Custom runner, portable spec, schema, or terminal integration'];
@@ -77,12 +80,6 @@ function recommend(entry, name, module, deprecated, kind) {
     return ['public-contract', 'Canonical topology DSL or ref-backed source contract'];
   if (entry.endsWith('/event-sourcing') || entry.endsWith('/definition'))
     return ['extension', 'Opt-in domain-specific entry point'];
-  if (/^(actor|node|supervisor|defineTopology)$/.test(name) && entry === '@actor-web/runtime') {
-    return [
-      'prefer-specialized-entry',
-      'Document @actor-web/runtime/topology as the complete DSL, including tool',
-    ];
-  }
   if (module === 'integration/actor-source')
     return ['prefer-specialized-entry', 'Document @actor-web/runtime/source for adapters'];
   if (
@@ -90,7 +87,7 @@ function recommend(entry, name, module, deprecated, kind) {
       name
     )
   ) {
-    return ['application', 'Actor authoring, ownership, hosting or consumption'];
+    return ['public-contract', 'Supporting actor, client or platform-specific host contract'];
   }
   if (
     /^(agent-execution-contract|actor-tool-delivery|runtime-transport-|node-provider-|node-session-)/.test(

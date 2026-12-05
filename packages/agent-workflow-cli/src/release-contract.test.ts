@@ -561,7 +561,8 @@ describe('@actor-web/cli release contract', () => {
     await writeFile(
       join(consumerDir, 'topology.mjs'),
       [
-        "import { actor, defineTopology, defineBehavior, node } from '@actor-web/runtime';",
+        "import { defineBehavior } from '@actor-web/runtime';",
+        "import { actor, defineTopology, node } from '@actor-web/runtime/topology';",
         '',
         'const counter = defineBehavior()',
         '  .withContext({ count: 0 })',
@@ -619,7 +620,8 @@ describe('@actor-web/cli release contract', () => {
     await writeFile(
       apiSmokePath,
       [
-        "import { actor, createInMemoryAgentSessionCheckpointStore, defineTopology, defineBehavior, node } from '@actor-web/runtime';",
+        "import { createInMemoryAgentSessionCheckpointStore, defineBehavior } from '@actor-web/runtime';",
+        "import { actor, defineTopology, node } from '@actor-web/runtime/topology';",
         "import { createRuntimeHost } from '@actor-web/cli';",
         '',
         'const controlPlane = defineBehavior()',

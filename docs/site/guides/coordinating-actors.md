@@ -32,21 +32,21 @@ return {
 
 ## 2. Wire the listeners
 
-Register the consumers against the producer's events:
+In a topology, declare the consumers alongside the actors. The runtime wires
+them when it starts:
 
 ```ts
-await system.subscribe(compareRef, {
-  subscriber: pipelineRef,
-  events: ['OUTCOME_RESOLVED'],
-});
-await system.subscribe(compareRef, {
-  subscriber: actorSystemRef,
-  events: ['OUTCOME_RESOLVED'],
-});
+// Inside defineTopology({ ... }), using keys from its actors map:
+subscriptions: [
+  { from: 'compare', to: ['pipeline', 'actorSystem'], events: ['OUTCOME_RESOLVED'] },
+],
 ```
 
 Emitted events land in each subscriber's mailbox as ordinary messages, so each
 consumer just handles `OUTCOME_RESOLVED` and decides its own reaction.
+If your host spawns actors directly instead, use
+`await system.subscribe(compareRef, { subscriber: pipelineRef, events: ['OUTCOME_RESOLVED'] })`
+once the refs exist.
 
 ## Choreography vs orchestration
 

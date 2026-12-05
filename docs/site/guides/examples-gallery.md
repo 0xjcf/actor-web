@@ -9,6 +9,11 @@ Start with one message and one model call. Then add tools, host-owned gates,
 comparative evals, and finally deployment and recovery. The examples are ordered
 by the concepts they introduce, not by how much code they contain.
 
+For a first application, start with the [five imports for a topology app](/api/#primary-application-imports).
+Ping/Pong below illustrates the embedded path instead. For a first agent, use
+[`agent.run()`](/guides/hosted-agent); the interactive demos use `agent.start()`
+so you can inspect the model's candidate before validation.
+
 From a repository checkout, run `pnpm install` and `pnpm build` once. Run the
 commands below from the workspace root. To open the interactive gallery, run
 `pnpm examples` and open the URL printed in the terminal (default:

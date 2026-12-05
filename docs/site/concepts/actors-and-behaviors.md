@@ -21,12 +21,10 @@ type Msg = { type: 'PING' } | { type: 'RESET' };
 
 export const pinger = defineBehavior<Msg>()
   .withContext({ pings: 0 })
-  .onMessage(({ message, context }) =>
-    message.type === 'PING'
-      ? { context: { pings: context.pings + 1 } }
-      : { context: { pings: 0 } },
-  )
-  .build();
+  .on({
+    PING: ({ context }) => ({ context: { pings: context.pings + 1 } }),
+    RESET: () => ({ context: { pings: 0 } }),
+  });
 ```
 
 The builder steps:
@@ -36,12 +34,12 @@ The builder steps:
 - **`withMachine(machine)`** / **`withFSM(map)`** — drive state with an XState
   machine or a lightweight FSM constraint map (see
   [State & machines](/concepts/state-and-machines)).
-- **`onMessage(handler)`** — the catch-all handler.
-- **`on({ TYPE: handler })`** — handle each command by name and infer its reply.
+- **`on({ TYPE: handler })`** — the default: handle each command by name and infer its reply.
+- **`onMessage(handler)`** — use when one catch-all intentionally handles the union.
 - **`onTransition({ TYPE: handler })`** — per-message handlers, used with a
   machine/FSM.
 - **`onStart` / `onStop`** — lifecycle hooks.
-- **`build()`** — produce the behavior.
+- **`build()`** — materialize a behavior only if needed. Both `actor()` and `system.spawn()` accept the builder directly.
 
 ## The handler
 

@@ -19,6 +19,11 @@ The first two paths use the same actor behaviors. A gateway client consumes
 a topology, `serveNode` deploys one node, and a custom runner changes an
 agent's execution backend. None is a separate application model.
 
+In a checkout, the default path needs just `defineBehavior` and `startRuntime`
+from the runtime, and `actor`, `defineTopology`, and `node` from `/topology`.
+See [primary application imports](/api/#primary-application-imports) before
+adding supervision, tools, or a model provider.
+
 ## Install from npm
 
 Start with the published runtime. The npm examples in Getting Started are

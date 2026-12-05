@@ -61,8 +61,7 @@ export const counter = defineBehavior<CounterMessage>()
   .on({
     INCREMENT: ({ context }) => ({ context: { count: context.count + 1 } }),
     DECREMENT: ({ context }) => ({ context: { count: context.count - 1 } }),
-  })
-  .build();
+  });
 ```
 
 A few things to notice:
@@ -75,6 +74,8 @@ A few things to notice:
 - `count` is inferred as `number` from `withContext({ count: 0 })`, so
   `context.count + 1` is checked. Try changing it to a string and the build
   fails.
+- Pass the behavior directly to `actor({ behavior: counter, ... })` or
+  `system.spawn(counter)`. Neither needs a trailing `.build()`.
 
 ### 2. What a handler can return
 
@@ -93,15 +94,14 @@ type CounterMessage = { type: 'INCREMENT' } | { type: 'DECREMENT' };
 
 const counter = defineBehavior<CounterMessage>()
   .withContext({ count: 0 })
-  .onMessage(({ message, context }) => {
-    if (message.type === 'INCREMENT') {
+  .on({
+    INCREMENT: ({ context }) => {
       const count = context.count + 1;
       // Update state AND announce the change as a fact.
       return { context: { count }, emit: [{ type: 'COUNT_CHANGED', count }] };
-    }
-    return { context: { count: context.count - 1 } };
-  })
-  .build();
+    },
+    DECREMENT: ({ context }) => ({ context: { count: context.count - 1 } }),
+  });
 ```
 
 ## Next steps

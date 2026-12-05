@@ -81,6 +81,38 @@ listed in the [API version notes](./docs/site/api/index.md#published-versions).
 Use Node.js 22 or later for the checkout. From the repository root, run
 `pnpm install` and `pnpm build` before trying the examples.
 
+### First topology from a checkout
+
+Save this as `docs/site/counter.mjs` and run `node docs/site/counter.mjs`
+from the workspace root. It prints `1` without opening a socket.
+
+```js
+import { defineBehavior, startRuntime } from '@actor-web/runtime';
+import { actor, defineTopology, node } from '@actor-web/runtime/topology';
+
+const counter = defineBehavior().withContext({ count: 0 }).on({
+  INCREMENT: ({ context }) => {
+    const count = context.count + 1;
+    return { context: { count }, reply: count };
+  },
+});
+const topology = defineTopology({
+  nodes: { local: node('local') },
+  actors: { counter: actor({ id: 'counter', node: 'local', behavior: counter }) },
+});
+const runtime = await startRuntime(topology);
+try {
+  console.log(await runtime.actors.counter.ask({ type: 'INCREMENT' }));
+} finally {
+  await runtime.stop();
+}
+```
+
+These five imports are enough for a topology app. Add `tool` or `supervisor`
+from `/topology` only when needed. The [primary application API](./docs/site/api/index.md#primary-application-imports)
+also lists the embedded and hosted-agent factories. Older root topology imports
+still work, but new examples use `/topology`.
+
 ## ReAct system prompts for agent runners
 
 <!-- Agent construction from packages/actor-agent/src/hosted-agent.ts and prompt/tool policy from examples/ignite-headless-host/logistics-inquiry.ts. -->
@@ -212,17 +244,19 @@ scheduling behind actor messages or a tool port.
 One API for all actor patterns - no need to choose between different builder types:
 
 ```typescript
-// Stateless actor (pure message router)
-const routerActor = defineBehavior<RouterMessage>()
-  .onMessage(({ message }) => {
-    return { emit: [{ type: 'ROUTED', to: message.target }] };
-  });
+// Stateless actor: announce a fact to subscribers.
+const routerActor = defineBehavior<{ type: 'ROUTE'; target: string }>().on({
+  ROUTE: ({ message }) => ({ emit: [{ type: 'ROUTED', to: message.target }] }),
+});
 
 // Stateful actor (with context)
-const accountActor = defineBehavior<AccountMessage>()
+const accountActor = defineBehavior<{ type: 'DEPOSIT'; amount: number }>()
   .withContext({ balance: 0 })
-  .onMessage(({ message, context }) => {
-    // Return the next balance or a reply for this command.
+  .on({
+    DEPOSIT: ({ message, context }) => {
+      const balance = context.balance + message.amount;
+      return { context: { balance }, reply: balance };
+    },
   });
 
 // State machine actor (with XState)
@@ -490,6 +524,11 @@ pnpm dev
 ```
 
 ### Reviewing public API changes
+
+The [application allowlist](./docs/application-api.json) selects the ten
+canonical value imports taught in checkout onboarding. `pnpm test:public-api`
+checks the introductory snippets against it. Types and specialized guides are
+not limited to ten; the full compatibility check below remains independent.
 
 From the workspace root, run `pnpm build && pnpm api:check`. CI and the release
 script compare built package entry points with `docs/public-api-inventory.csv`

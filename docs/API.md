@@ -9,10 +9,12 @@ typed messages, topology-owned actors, and hexagonal boundaries.
 
 Read this guide in layers:
 
-1. Define actor behavior with `defineBehavior(...)`.
-2. Declare runtime ownership with `defineTopology(...)`.
-3. Start actor-owning locations with `serveNode(...)` or
-   `startNode(...)`.
+1. Define actor behavior with `defineBehavior(...).on({ ... })`.
+2. Declare placements with `defineTopology`, `actor`, and `node` from
+   `@actor-web/runtime/topology`. Start them with `startRuntime`; use
+   `runtime.actors.<key>` for a fixed actor and `.instance(params)` for a family.
+3. Only for separate deployment, host each participating node with `serveNode`
+   or `startNode`. This changes placement, not the behavior API.
 4. Connect thin UIs and dashboards with `createReadModelClient(...)` or
    `createGatewayReadModelSource(...)`.
 5. Add application ingress with `serveHttp(...)`.
@@ -67,11 +69,12 @@ Use a gateway source when a page or client wants to observe/control an actor. Us
 `startNode(...)` or `serveNode(...)` when that process is an
 Actor-Web runtime location that owns actors.
 
-Recommended imports:
+For a local app use the [primary application imports](site/api/index.md#primary-application-imports).
+The following additional entries are for deployment and integration:
 
 ```ts
 // Shared topology and actor behavior.
-import { defineBehavior, defineFSM } from '@actor-web/runtime';
+import { defineBehavior, startRuntime } from '@actor-web/runtime';
 import { actor, defineTopology, node, supervisor, tool } from '@actor-web/runtime/topology';
 
 // Browser/client projection and browser worker runtime hosting.
@@ -79,7 +82,6 @@ import {
   createGatewayCommandSource,
   createReadModelClient,
   createGatewayReadModelSource,
-  startRuntime,
   startNode,
 } from '@actor-web/runtime/browser';
 
@@ -106,12 +108,9 @@ const shipmentBehavior = defineBehavior()
     routeNotes: 'pending route plan',
     timeline: [],
   })
-  .onMessage(({ message, context }) => {
-    if (message.type === 'GET_SHIPMENT_COUNT') {
-      return { reply: context.shipmentCount };
-    }
-  })
-  .build();
+  .on({
+    GET_SHIPMENT_COUNT: ({ context }) => ({ reply: context.shipmentCount }),
+  });
 ```
 
 `.build()` is optional everywhere it appears in this document — topology
@@ -156,6 +155,8 @@ emits, replies, and context updates stay in `onTransition(...)`.
 domain state, pair it with `withContext(...)` as shown below.
 
 ```ts
+import { defineFSM } from '@actor-web/runtime';
+
 const shipmentFSM = defineFSM({
   initial: 'idle',
   states: {

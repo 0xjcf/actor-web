@@ -10,6 +10,38 @@ the narrowest one that fits — browser code should not pull in Node entry point
 If you're starting an application, [choose your path](/getting-started/installation#choose-your-path)
 before choosing imports.
 
+## Primary application imports
+
+For a **checkout** topology application, start with just the first two lines:
+
+```ts twoslash
+import { defineBehavior, startRuntime } from '@actor-web/runtime';
+import { actor, defineTopology, node } from '@actor-web/runtime/topology';
+
+// Only for a declared effect or a restart group.
+import { tool, supervisor } from '@actor-web/runtime/topology';
+// Instead of startRuntime when a host owns spawning and shutdown.
+import { createActorSystem } from '@actor-web/runtime';
+// Optional bounded assignment; omit createLlmProvider if you supply a provider.
+import { createAgent, createLlmProvider } from '@actor-web/agent';
+```
+
+These ten **value imports** are the starting vocabulary, not the entire public
+API. Use types such as `ActorRequest` and `ActorToolExecutor` when defining a
+boundary; let `.on({ ... })` infer command replies inside an application.
+
+- **Declare, then start.** `defineTopology` describes placements; `startRuntime`
+  starts the runtime. Use `runtime.actors.counter` for a fixed actor or
+  `await runtime.actors.ticket.instance(params)` for a family. In an embedded
+  system, keep the ref returned by `system.spawn()`. Stop the owner when done.
+- **Choose by recipient.** `send` directs a command; `ask` requests a reply;
+  `emit` broadcasts a fact to subscribers. Pass a display-only UI a `readModel()`,
+  not a command-capable ref.
+- **Keep effects explicit.** Declare a `tool`, grant it to the actor, and supply
+  the implementation from the host. A tool declaration is not a grant.
+- **Run one assignment.** `agent.run()` returns parsed output. Use `agent.start()`
+  when you need the raw result, observation, explicit validation, or settlement.
+
 ## Published versions
 
 The npm examples use `@actor-web/runtime@0.3.0` and, when needed,
@@ -32,18 +64,26 @@ show how these APIs fit together.
 The reference below uses checkout names. Runtime subpaths are present in
 `0.3.0` unless marked checkout only.
 
-### Application packages
+### Application and topology
 
 | Import | Use for |
 | --- | --- |
 | `@actor-web/runtime` | Core: [`defineBehavior`](/api/define-behavior), `createActorSystem`, `startRuntime`, and messages. |
-| `@actor-web/runtime/source` | Platform-neutral source contracts and ref-backed factories, such as `createActorReadModelSource`; does not start a runtime. |
 | `@actor-web/runtime/topology` | [`defineTopology`](/api/topology) and the `actor`/`node`/`supervisor`/`tool` DSL. |
+| `@actor-web/agent` | **Checkout:** [`createAgent`](/guides/hosted-agent) for hosted assignments; optional `createLlmProvider` for the model adapter. |
+
+### Hosts, adapters and integration contracts
+
+These entries stay public for consumers with a specific need. They are not
+additional ways to author an actor or run an ordinary assignment.
+
+| Import | Use for |
+| --- | --- |
+| `@actor-web/runtime/source` | Platform-neutral source contracts and ref-backed factories, such as `createActorReadModelSource`; does not start a runtime. |
 | `@actor-web/runtime/browser` | Browser-safe sources, clients, and worker hosts via `startNode` (no Node built-ins). |
 | `@actor-web/runtime/node` | [`serveNode`](/api/runtimes), HTTP ingress — server only. |
 | `@actor-web/runtime/event-sourcing` | `createEventStore`, `InMemoryEventStore`, and event-store types. |
 | `@actor-web/runtime/definition` | **Checkout only.** `validateMachineDefinition` checks a limited XState v5 JSON profile. It does not execute or authorize a machine. |
-| `@actor-web/agent` | [`createAgent`](/guides/hosted-agent) for hosted assignments; `createLlmProvider` for the model adapter. `createAgentLoopBehavior` is the lower-level loop. |
 | `@actor-web/agent/portable` | `AgentSpec` and `bindAgentSpec(runner, spec)` for binding to a custom `AgentRunner`. |
 | `@actor-web/agent/runner` | `createAgentRunner` for a lower-level in-process executor. |
 | `@actor-web/agent/zod` | Optional structured output parsing and assignment-aware validation. |
@@ -71,10 +111,14 @@ to install for the `actor-web` binary.
 
 ## Migrating existing imports
 
-In this checkout the `ActorWeb`-named exports are deprecated aliases. Update
-the imported names on the **same entry point**; no runtime or wire migration
-is needed. For example, use `defineTopology` instead of `defineActorWebTopology`,
-`startNode` instead of `startActorWebNode`, and `LLM_TOOL_NAME` instead of
+In this checkout import all topology declarations from `@actor-web/runtime/topology`.
+If you imported `actor`, `node`, `supervisor`, or `defineTopology` from the
+runtime root, change the import path, not the call. If you used
+`defineActorWebTopology`, use `defineTopology` from `/topology`. The older
+imports still work; no runtime or wire migration is needed.
+
+For platform or provider code, use `startNode` instead of `startActorWebNode`
+and `LLM_TOOL_NAME` instead of
 `ACTOR_WEB_LLM_TOOL_NAME` (the tool is still named `"llm"`).
 
 For a gateway-backed projection, use `createGatewayReadModelSource`; for a

@@ -18,6 +18,13 @@ planning index is `docs/work-queue.md`; Actor-Web does not own the board.
 
 ## Code boundaries
 
+- Start checkout examples with the [primary application imports](docs/application-api.json).
+  Author commands with `defineBehavior().on({ ... })`; import all placements
+  (`defineTopology`, `actor`, `node`, `tool`, `supervisor`) from `@actor-web/runtime/topology`.
+  Use `startRuntime` by default, `createActorSystem` only for host-owned spawning.
+  Use root `createAgent` and `agent.run()` for a bounded assignment. Keep host,
+  test, and adapter imports in examples that actually teach those capabilities.
+
 - Domain and behavior decisions stay free of network, filesystem, and provider SDKs.
 - Adapters return facts. Expected failures stay data.
 - Effects and tool calls go through the runtime toolbox or an explicit port.

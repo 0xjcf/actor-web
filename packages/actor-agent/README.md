@@ -4,10 +4,12 @@
 > agent subpaths shown below are not available in the published `0.2.2` release.
 > To use this API, build the repository as described in [Development setup](#development-setup).
 
-Use `createAgent` from `@actor-web/agent` for one-purpose model assignments.
-The host supplies a provider, grants, and limits. Under the hood the factory
-hosts `createAgentLoopBehavior()` and registers the provider as its private
-`llm` tool. Do not declare or grant `llm` as an application tool.
+Use `createAgent` from `@actor-web/agent` and `agent.run()` for one-purpose
+assignments with parsed output. The host supplies grants, limits, and either
+its own provider or one built with `createLlmProvider`. Use `agent.start()`
+only when you need the raw result, observation, separate validation, or settlement.
+The hosted agent registers its provider as a private `llm` tool; do not declare
+or grant `llm` as an application tool.
 
 Start with the [type-checked hosted assignment](https://0xjcf.github.io/actor-web/guides/hosted-agent),
 which uses a scripted provider and needs no credentials or model server.
@@ -35,12 +37,21 @@ trying the checkout examples below.
 
 <!-- Public exports from src/index.ts, src/portable.ts, and src/runner.ts. -->
 
+| Primary checkout import from `@actor-web/agent` | Use for |
+| --- | --- |
+| `createAgent({ spec, provider, grants, limits, toolHandlers? })` | Bind a spec to the built-in host; `agent.run({ ...task, signal })` invokes its parser. |
+| `createLlmProvider({ endpoint, model, timeoutMs?, ... })` | Optional model adapter for Chat Completions, or the Responses wire when the endpoint ends in `/responses`. |
+
+### Integration and observation contracts
+
+Use these when writing a provider, inspecting a session, or integrating your
+own executor. None is required to start a hosted assignment.
+
 | Export | Use for |
 | --- | --- |
 | `createAgentLoopBehavior(options?)` | Standard agent loop behavior that accepts `START_AGENT`, observes tool results, and emits agent step/tool events |
 | `createLlmToolRegistry({ llm })` | Typed `llm` registration; the published `createActorAgentToolRegistry` name remains a deprecated alias |
 | `createActorAgentTools({ llm })` | Runtime-ready tool registry for `startRuntime(..., { tools })` |
-| `createLlmProvider({ endpoint, model, timeoutMs?, ... })` | Chat Completions adapter. An endpoint path that ends in `/responses` uses the Responses wire. The host supplies the endpoint, model, and headers |
 | `LLM_TOOL_NAME` | Stable tool name for the injected LLM provider |
 | `ModelToolDefinition` | Provider-facing tool metadata (`inputSchema`); `ActorAgentToolDefinition` is the deprecated name |
 | `ActorAgent*` types | Message, event, provider, tool-call, and error contracts |
@@ -50,7 +61,7 @@ trying the checkout examples below.
 | `createTerminalTraceReporter`, `formatTerminalTraceEvent` from `@actor-web/agent/terminal` | Stream human-readable events to a host-selected writer, or format one event without writing |
 | `AGENT_TRACE_SCHEMA_VERSION`, `AgentRunTraceSnapshot`, `AgentTraceRecord`, `AgentTraceRunSummary`, `serializeAgentTraceJsonl` | Canonical version, snapshot and JSONL records, and portable serialization |
 | `AgentSpec<Content, Task, Purpose>` from `@actor-web/agent/portable` | Purpose, instructions, requested tools, and output contract |
-| `createAgent({ spec, provider, grants, limits, toolHandlers? })`, `HostedAgent`, `AgentRunnerError` | Typed results and observable local execution from one spec |
+| `HostedAgent`, `AgentRunnerError` | Hosted assignment contract and runner failure |
 | `bindAgentSpec(runner, spec)` from `@actor-web/agent/portable` | Portable binding for a custom runner |
 | `createAgentRunner(options)` from `@actor-web/agent/runner` | Local runner implementing the portable `AgentRunner` contract |
 

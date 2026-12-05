@@ -38,7 +38,7 @@ try {
 }
 ```
 
-For multi-actor applications, declare a topology and let the runtime own
+For applications where the runtime owns the actors, declare a topology and let it own
 placement, lifecycle, and event wiring. See the
 [npm topology example](https://0xjcf.github.io/actor-web/getting-started/topology-and-runtime#from-npm).
 
@@ -54,13 +54,19 @@ See the [API version notes](https://0xjcf.github.io/actor-web/api/#published-ver
 
 | Import | Use for |
 | --- | --- |
-| `@actor-web/runtime` | `defineBehavior`, `createActorSystem`, `startRuntime`, and testing hooks |
+| `@actor-web/runtime` | `defineBehavior` and `startRuntime` for a topology; `createActorSystem` instead for host-owned spawning |
 | `@actor-web/runtime/source` | Platform-neutral source contracts and `createActorSource`, `createActorCommandSource`, `createActorReadModelSource` for caller-owned actor refs |
 | `@actor-web/runtime/topology` | `defineTopology`, `actor`, `node`, `supervisor`, `tool` — declarative, import-safe topology definitions |
 | `@actor-web/runtime/node` | `serveNode`, `serveHttp` — host a topology node in Node.js with WebSocket transport and gateway |
 | `@actor-web/runtime/browser` | `startNode`, `createClient`, `createReadModelClient` — browser/worker nodes and gateway clients |
 | `@actor-web/runtime/event-sourcing` | `createEventStore`, `InMemoryEventStore`, and event-store types |
 | `@actor-web/runtime/definition` | Checkout only: bounded validation of a limited XState v5 JSON definition profile; no runtime startup |
+
+In a checkout, start with `defineBehavior`, `startRuntime`, `defineTopology`,
+`actor`, and `node`. Import **all** topology declarations from `/topology`;
+the older root re-exports are compatibility imports. Add `tool` for effects
+or `supervisor` for a restart group. Neither hosting nor testing helpers are
+part of the [primary application imports](https://0xjcf.github.io/actor-web/api/#primary-application-imports).
 
 The source-only entry observes an existing actor; it does not create a host,
 start a transport, or take over actor shutdown. Releasing a source subscription

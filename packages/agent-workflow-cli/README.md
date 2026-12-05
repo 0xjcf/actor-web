@@ -79,20 +79,19 @@ actor-web connect ./topology.mjs ws://127.0.0.1:9000 --token gateway-secret --ex
 
 ## Programmatic API
 
+In a checkout, use the ordinary topology DSL. `createRuntimeHost` adds the
+operator interface; it is not needed for a local topology application.
+
 ```ts
 import { createRuntimeHost } from '@actor-web/cli';
-import { actor, defineTopology, defineBehavior, node } from '@actor-web/runtime';
+import { defineBehavior } from '@actor-web/runtime';
+import { actor, defineTopology, node } from '@actor-web/runtime/topology';
 
-const counter = defineBehavior()
+const counter = defineBehavior<{ type: 'INCREMENT' } | { type: 'GET_COUNT' }>()
   .withContext({ count: 0 })
-  .onMessage(({ message, context }) => {
-    if (message.type === 'INCREMENT') {
-      return { context: { count: context.count + 1 } };
-    }
-    if (message.type === 'GET_COUNT') {
-      return { reply: { count: context.count } };
-    }
-    return {};
+  .on({
+    INCREMENT: ({ context }) => ({ context: { count: context.count + 1 } }),
+    GET_COUNT: ({ context }) => ({ reply: { count: context.count } }),
   });
 
 const topology = defineTopology({
@@ -103,8 +102,11 @@ const topology = defineTopology({
 const started = await createRuntimeHost(topology);
 if (started.ok) {
   const host = started.value;
-  await host.send('counter', '{"type":"INCREMENT"}');
-  await host.stop();
+  try {
+    await host.send('counter', '{"type":"INCREMENT"}');
+  } finally {
+    await host.stop();
+  }
 }
 ```
 
