@@ -102,6 +102,7 @@ function prepareReview(
         execute(path) {
           if (typeof path !== 'string') throw new Error('Expected a validated source path.');
           onTool?.('read_source');
+          signal.throwIfAborted();
           const source = sources.get(path);
           // Record only the value this call returns, not a later inventory lookup.
           if (typeof source === 'string') ledger.record(path, source);

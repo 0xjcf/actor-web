@@ -44,7 +44,9 @@ gateway commands, but Create will not produce a REST network request. When
 `route-requested` with pending carrier/ETA because no worker runtime peer is
 connected.
 
-The launcher also prints a Provider HQ URL. To drive the lifecycle manually:
+Without a gateway URL the static page shows launcher instructions rather than
+opening a connection. The launcher also prints a Provider HQ URL. To drive the
+lifecycle manually:
 
 ```sh
 LIFECYCLE_MODE=manual pnpm examples:logistics
@@ -137,8 +139,11 @@ The Control Tower registers its elements with `ignite-element/actor-web/web`.
 The routing and Provider HQ display elements open their own `.readModel()`
 handles on mount. The runtime status panel owns its `/runtime/status` poller.
 Ignite calls each owned handle's `close()` on detach. The main element wraps
-the app-owned shipment handle so detach releases the element's event-log
-subscription without closing the shared gateway connection. The separate
+the app-owned shipment handle. Mounted panels share one event log, but each
+pages locally without sending an actor command. Detaching the last panel stops
+event collection without closing the gateway; remounting reads its current
+shipment snapshot. Leaving the page closes the client and workers unless the
+browser is retaining it in the back/forward cache. The separate
 provider console borrows its app-owned handle via `ignite-element/actor-web`.
 
 The workspace Vite config uses `@ignite-element/jsx-plugin/vite` to transform

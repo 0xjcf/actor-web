@@ -190,6 +190,7 @@ describe('portable specialist example', () => {
   it.each([
     ['a registered but ungranted tool', requestTool('list_sources', {}), 'TOOL_DENIED'],
     ['an out-of-scope path', requestTool('read_source', { path: 'private.ts' }), 'PATH_DENIED'],
+    ['a malformed input', requestTool('read_source', { path, extra: true }), 'INVALID_TOOL_INPUT'],
   ])('refuses %s before any application effect', async (_label, scriptedReply, code) => {
     const provider = vi.fn<ActorAgentLlmProvider>().mockReturnValue(scriptedReply);
     const onTool = vi.fn();
@@ -197,6 +198,17 @@ describe('portable specialist example', () => {
     await expect(runSourceReview(assignment, { provider, onTool })).rejects.toMatchObject({ code });
     expect(onTool).not.toHaveBeenCalled();
     expect(provider).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects duplicate paths before a provider session begins', async () => {
+    const provider = vi.fn<ActorAgentLlmProvider>();
+    await expect(
+      runSourceReview(
+        { ...assignment, files: [...assignment.files, { path, source: 'other' }] },
+        { provider }
+      )
+    ).rejects.toMatchObject({ code: 'INVALID_ASSIGNMENT' });
+    expect(provider).not.toHaveBeenCalled();
   });
 
   it('propagates the provider failure category without trying to parse it as output', async () => {

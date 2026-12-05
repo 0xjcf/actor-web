@@ -79,3 +79,19 @@ function startServiceWorkerRuntimeProof(): { destroy(): Promise<void> } {
 }
 
 export const logisticsServiceWorkerRuntime = startServiceWorkerRuntimeProof();
+
+let closing: Promise<void> | undefined;
+export function closeLogisticsBrowser(): Promise<void> {
+  closing ??= (async () => {
+    logisticsClient.close();
+    await Promise.allSettled([
+      logisticsWorkerRuntime.destroy(),
+      logisticsServiceWorkerRuntime.destroy(),
+    ]);
+  })();
+  return closing;
+}
+
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) void closeLogisticsBrowser();
+});
