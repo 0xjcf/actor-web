@@ -9,6 +9,7 @@ import {
 } from '@actor-web/agent';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import { z } from 'zod';
+import { readWithDeadline } from '../retail-analyst/read-with-deadline.js';
 import {
   Assessment,
   calculateSpike,
@@ -27,6 +28,7 @@ import { type Reconciliation, reconcile, synthesisReason } from './reconciliatio
 import { type SynthesisPrompt, synthesisPrompts, synthesisSources } from './synthesis.js';
 
 export const controlStrategies = ['fixed', 'rules', 'adaptive'] as const;
+const readTimeoutMs = 1000;
 export const strategies = [...controlStrategies, 'hybrid'] as const;
 export type Strategy = (typeof strategies)[number];
 export const readInstructions = {
@@ -66,45 +68,8 @@ function fail(code: string): never {
   throw new AgentRunnerError(code, 'The investigation could not complete within its policy.');
 }
 function checkAbort(signal: AbortSignal): void {
-  if (signal.aborted) fail('RUN_ABORTED');
-}
-
-/** A read deadline invalidates late results even when an adapter ignores its signal. */
-async function boundedRead(
-  port: DataPort,
-  source: Source,
-  scope: Scope,
-  signal: AbortSignal
-): Promise<unknown> {
-  checkAbort(signal);
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort = () => {};
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      controller.abort();
-      reject(new AgentRunnerError('RUN_ABORTED', 'The investigation was aborted.'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new AgentRunnerError('DATA_TIMEOUT', 'The evidence read timed out.'));
-    }, 1000);
-  });
-  try {
-    const result = await Promise.race([
-      Promise.resolve().then(() => {
-        checkAbort(controller.signal);
-        return port(source, structuredClone(scope), controller.signal);
-      }),
-      interrupted,
-    ]);
-    checkAbort(signal);
-    return result;
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    signal.removeEventListener('abort', onAbort);
-  }
+  if (signal.aborted)
+    throw new AgentRunnerError('RUN_ABORTED', 'The investigation was aborted.', signal.reason);
 }
 
 export function createInvestigator({
@@ -182,7 +147,9 @@ export function createInvestigator({
           authorize(source);
           attempted.add(source);
           if (origin === 'host') hostReads++;
-          const raw = await boundedRead(data, source, scope, readSignal);
+          const raw = await readWithDeadline(readSignal, readTimeoutMs, (portSignal) =>
+            data(source, structuredClone(scope), portSignal)
+          );
           checkAbort(signal);
           checkAbort(readSignal);
           let packet: Observation;
