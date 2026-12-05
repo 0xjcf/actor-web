@@ -85,7 +85,7 @@ Use `node examples/retail-analyst/dist/demo.js --baseline` for the previous scri
 
 The LLM cannot choose the next operation, override numeric fact fields, or acquire tool grants. Its hypotheses include explicit evidence references and `causation: 'not-established'`; an empty list is allowed. These structural checks **do not prove narrative truth**. A valid reference can still accompany an unsupported explanation. The regression suite deliberately demonstrates this limitation.
 
-The model trace covers the advisory session, not earlier data reads. `observations` / `readObservations()` describe successful host stages separately; `hostReads` counts successful data reads and `calculations` counts the pure maximum calculation. Zero model tool calls does not mean zero I/O. A failure before model startup has no model trace. Read timeout/abort invalidates this assignment but is not a cleanup receipt for an uncooperative adapter.
+The model trace covers the advisory session, not earlier data reads. `observations` / `readObservations()` describe successful host stages separately; `hostReads` counts successful data reads and `calculations` counts the pure maximum calculation. Zero model tool calls does not mean zero I/O. A failure before model startup has no model trace. Each adapter gets a read-specific abort signal and should stop on cancellation. The host checks the one-second deadline before dispatch and before using a result, even if the timeout callback has not run. Timeout or cancellation does not prove that the adapter stopped.
 
 ## Controlled v4 versus v5 comparison
 
@@ -153,6 +153,7 @@ Compare the date, quantities, percentage, tool sequence, model calls, tokens, an
 <!-- Source and test modules in examples/retail-analyst. -->
 
 - `analyst.ts`: application-owned workflow, explicit data ports, bounded reads, and no-tools advisory runner.
+- `read-with-deadline.ts` and `read-with-deadline.test.ts`: example-local read boundary shared with the retail investigation and tests for deadline and cancellation cleanup.
 - `evidence.ts`: pure product/date checks, fact assembly, advisory schema, and reference validation.
 - `baseline-analyst.ts`, `baseline-scripted-provider.ts`, and `baseline-analyst.test.ts`: preserved v4 implementation, offline provider, and regression suite.
 - `sales-analysis.ts`: pure maximum-increase calculation and explicit edge-case outcomes.

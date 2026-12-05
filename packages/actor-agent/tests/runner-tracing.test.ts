@@ -7,17 +7,18 @@ import {
   type AgentTraceConfiguration,
   type AgentTraceOptions,
   type AgentValidationCheckReporter,
+  createLlmProvider,
   serializeAgentTraceJsonl,
 } from '../src/index.js';
 import type { AgentRunRequest } from '../src/portable.js';
 import { createAgentRunner } from '../src/runner.js';
 import { bindTraceOptions, createRunTrace } from '../src/runner-trace.js';
 
-const traceOptions: AgentTraceOptions = {
+const traceOptions = {
   methodRevision: 'test-v1',
   model: { provider: 'fixture', model: 'scripted', settings: { status: 'captured', value: {} } },
   capture: 'content',
-};
+} satisfies AgentTraceOptions;
 const { capture: _capture, ...traceMetadata } = traceOptions;
 const spec = {
   purpose: 'test',
@@ -335,6 +336,84 @@ describe('runner evaluation instrumentation', () => {
   });
 
   describe('trace profiles and canonical export', () => {
+    it('attributes built-in providers and applies the selected capture policy to settings', async () => {
+      const provider = createLlmProvider({
+        endpoint: 'https://example.invalid/chat/completions?secret-route=hidden',
+        model: 'test-model',
+        providerName: 'fixture-adapter',
+        temperature: 0.4,
+        maxOutputTokens: 40,
+        headers: { authorization: 'secret-header' },
+        fetch: vi.fn(async () =>
+          Response.json({ choices: [{ message: { role: 'assistant', content: 'answer' } }] })
+        ),
+      });
+      for (const profile of ['metadata', 'evaluation'] as const) {
+        const run = setup(provider, {
+          methodRevision: 'test-v1',
+          profile,
+          redaction: {
+            policyId: 'hide-temperature',
+            redact(value, field) {
+              if (field === 'model.settings') Object.assign(value as object, { temperature: 0 });
+              return value;
+            },
+          },
+        }).start(request());
+        await expect(run.result).resolves.toBe('answer');
+        const snapshot = run.readTrace();
+        expect(
+          snapshot?.events.find((event) => event.type === 'model.requested')?.payload.model
+        ).toEqual({
+          provider: 'fixture-adapter',
+          model: 'test-model',
+          settings:
+            profile === 'metadata'
+              ? { status: 'omitted', reason: 'disabled' }
+              : {
+                  status: 'redacted',
+                  policyId: 'hide-temperature',
+                  value: { temperature: 0, max_completion_tokens: 40 },
+                },
+        });
+        expect(JSON.stringify(snapshot)).not.toContain('secret-');
+      }
+      expect(provider.modelMetadata.settings).toMatchObject({ value: { temperature: 0.4 } });
+    });
+
+    it('prefers explicit attribution, then a custom provider data property, and never invokes a getter', async () => {
+      const supplied = {
+        provider: 'custom-bridge',
+        model: 'custom-model',
+        settings: { status: 'omitted', reason: 'unavailable' },
+      } as const;
+      const configured = Object.assign(() => reply('answer'), { modelMetadata: supplied });
+      const getter = vi.fn(() => supplied);
+      const accessor = Object.defineProperty(() => reply('answer'), 'modelMetadata', {
+        get: getter,
+      });
+      for (const [provider, options, expected] of [
+        [configured, { methodRevision: 'test-v1' }, supplied],
+        [configured, traceOptions, traceOptions.model],
+        [
+          accessor,
+          { methodRevision: 'test-v1' },
+          {
+            provider: 'custom',
+            model: 'unspecified',
+            settings: { status: 'omitted', reason: 'unavailable' },
+          },
+        ],
+      ] as const) {
+        const run = setup(provider, options).start(request());
+        await expect(run.result).resolves.toBe('answer');
+        expect(
+          run.readTrace()?.events.find((event) => event.type === 'model.requested')?.payload.model
+        ).toEqual(expected);
+      }
+      expect(getter).not.toHaveBeenCalled();
+    });
+
     it('disables trace allocation and leaves execution unchanged when explicitly off', async () => {
       const onEvent = vi.fn();
       const createRunId = vi.fn(() => 'unused');

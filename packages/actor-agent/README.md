@@ -109,8 +109,12 @@ All enabled profiles emit the same versioned `AgentTraceEvent` envelope.
 | `metadata` | Events, identifiers, timings, usage, and failure codes; content fields are omitted |
 | `evaluation` | Same events with bounded content capture and optional host redaction |
 
-An enabled profile requires `methodRevision` and a `model` descriptor
-(`provider`, `model`, and explicitly captured/omitted `settings`). For example:
+An enabled profile requires `methodRevision`. The runner uses an explicit
+`trace.model` descriptor first, then an own `modelMetadata` data property on
+the provider (supplied by `createLlmProvider`). Without either, the trace
+records provider `custom` and model `unspecified`. Model settings are content:
+the metadata profile does not reveal their values. To label a custom provider
+explicitly, for example:
 
 ```ts
 import { createAgent } from '@actor-web/agent';
@@ -658,6 +662,8 @@ not hidden chain-of-thought and is not forwarded into the next prompt.
 
 ## LLM provider
 
+<!-- Provider options and model metadata from src/llm-provider.ts. -->
+
 Use `createLlmProvider()` when the caller already owns the endpoint, model,
 headers, and credential policy. The adapter speaks Chat Completions, so the
 same call reaches Ollama, MLX, OpenAI, or Grok. An endpoint whose path ends in
@@ -677,6 +683,16 @@ const llm = createLlmProvider({
 
 const tools = createLlmToolRegistry({ llm });
 ```
+
+Set `temperature` (finite number) or `maxOutputTokens` (positive safe integer)
+only when the chosen provider/model supports them. `maxOutputTokens` maps to
+`max_completion_tokens` for Chat Completions and `max_output_tokens` for
+Responses. Omit either to leave the provider's default in place.
+
+`llm.modelMetadata` identifies the configured model and a non-sensitive
+`providerName` label (`openai-compatible` by default). It describes explicitly
+configured generation settings, not backend defaults or a resolved model. It
+does not include the endpoint, headers, credentials, or request content.
 
 `tools: string[]` remains the runtime authorization surface. Optional
 `toolDefinitions` can carry provider-neutral JSON Schema metadata into the wire

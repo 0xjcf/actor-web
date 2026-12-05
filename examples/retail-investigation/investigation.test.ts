@@ -86,7 +86,10 @@ describe('availability-recovery evidence', () => {
     expect(run.readObservations().map((o) => o.source)).toEqual(path);
     expect(run.readTrace()?.events.at(-1)).toMatchObject({
       type: 'output.validated',
-      payload: { outcome: 'failed' },
+      payload: {
+        outcome: 'failed',
+        validator: { id: 'retail-investigation-citations', revision: '3' },
+      },
     });
   });
   it('accepts recovery supported by cited inventory, but not a sales-only citation', () => {
@@ -183,6 +186,35 @@ describe.each(controlStrategies)('%s investigation', (strategy) => {
 });
 
 describe('host authority', () => {
+  it.each([
+    { strategy: 'fixed', hostReads: 2, modelCalls: 0, source: 'read_promotions' },
+    { strategy: 'adaptive', hostReads: 0, modelCalls: 2, source: 'read_orders' },
+  ] as const)(
+    'counts an expired $strategy read without accepting it as evidence',
+    async ({ strategy, hostReads, modelCalls, source }) => {
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+      const fixture = createMockPort(createDataset('bulk-order'));
+      const provider = vi.fn(scriptedProvider);
+      const data = vi.fn<typeof fixture>((...args) => {
+        if (args[0] === source) clock.mockReturnValue(1000);
+        return fixture(...args);
+      });
+      try {
+        const run = createInvestigator({ provider, data }).start(scope, { strategy });
+        await expect(run.result).rejects.toMatchObject({ code: 'DATA_TIMEOUT' });
+        expect(run.readObservations().map((o) => o.source)).toEqual(['read_sales']);
+        expect(run.readCounters()).toEqual({ attemptedReads: 2, modelCalls });
+        expect(run.readHostReadCount()).toBe(hostReads);
+        expect(data.mock.calls.map(([name]) => name)).toEqual(['read_sales', source]);
+        expect(data.mock.calls[1][2].aborted).toBe(true);
+        expect(provider).toHaveBeenCalledTimes(modelCalls);
+        if (strategy === 'fixed') expect(run.readTrace()).toBeUndefined();
+      } finally {
+        clock.mockRestore();
+      }
+    }
+  );
+
   it.each(['off', 'metadata'] as const)(
     'delivers only enabled runner events (%s)',
     async (traceProfile) => {
@@ -194,6 +226,8 @@ describe('host authority', () => {
         onTrace,
       }).start(scope, { strategy: 'rules' });
       await run.result;
+      expect(run.readCounters()).toEqual({ attemptedReads: 2, modelCalls: 1 });
+      expect(run.readHostReadCount()).toBe(2);
       const delivered = onTrace.mock.calls.map(([event]) => event.type);
       expect(delivered).toEqual(
         traceProfile === 'off'
@@ -387,5 +421,29 @@ describe('host authority', () => {
     first.observations.length = 0;
     expect(second.observations).toHaveLength(2);
     expect(a.readObservations()).toHaveLength(2);
+  });
+
+  it('does not validate a citation against another concurrent assignment’s accepted evidence', async () => {
+    const dataset = createDataset('bulk-order');
+    const assessment = assessEvidence([dataset.read_sales, dataset.read_orders]);
+    const investigator = createInvestigator({
+      data: createMockPort(dataset),
+      provider: answer(assessment),
+      traceProfile: 'off',
+    });
+    const withoutOrders = investigator.start(scope, { strategy: 'fixed', maxReads: 2 });
+    const withOrders = investigator.start(scope, { strategy: 'rules', maxReads: 2 });
+    await Promise.all([
+      expect(withoutOrders.result).rejects.toMatchObject({ code: 'taskMismatch' }),
+      expect(withOrders.result).resolves.toMatchObject({ assessment }),
+    ]);
+    expect(withoutOrders.readObservations().map((o) => o.source)).toEqual([
+      'read_sales',
+      'read_promotions',
+    ]);
+    expect(withOrders.readObservations().map((o) => o.source)).toEqual([
+      'read_sales',
+      'read_orders',
+    ]);
   });
 });

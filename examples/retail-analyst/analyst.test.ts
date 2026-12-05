@@ -117,7 +117,7 @@ describe('application-owned analyst', () => {
     expect(provider).toHaveBeenCalledTimes(1);
     expect(run.readTrace()?.events.at(-1)).toMatchObject({
       type: 'output.validated',
-      payload: { outcome: 'failed' },
+      payload: { outcome: 'failed', validator: { id: 'retail-advisory', revision: '5' } },
     });
   });
 
@@ -178,6 +178,41 @@ describe('application-owned analyst', () => {
     expect(readWeather).not.toHaveBeenCalled();
     expect(provider).not.toHaveBeenCalled();
   });
+
+  it.each(['sales', 'weather'] as const)(
+    'rejects expired %s before accepting the port result or calling the model',
+    async (expired) => {
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+      const provider = vi.fn(scriptedProvider);
+      const onFacts = vi.fn();
+      const readSales = vi.fn<typeof fixtureDataPorts.readSales>((id, signal) => {
+        if (expired === 'sales') clock.mockReturnValue(1000);
+        return fixtureDataPorts.readSales(id, signal);
+      });
+      const readWeather = vi.fn<typeof fixtureDataPorts.readWeather>((date, signal) => {
+        if (expired === 'weather') clock.mockReturnValue(1000);
+        return fixtureDataPorts.readWeather(date, signal);
+      });
+      try {
+        const run = createAnalyst({
+          provider,
+          onFacts,
+          data: { readSales, readWeather },
+        }).startAnalysis(task);
+        await expect(run.result).rejects.toMatchObject({ code: 'DATA_TIMEOUT' });
+        expect(run.readObservations().map(({ name }) => name)).toEqual(
+          expired === 'sales' ? [] : ['get_sales_data', 'find_largest_sales_increase']
+        );
+        const expiredRead = expired === 'sales' ? readSales : readWeather;
+        expect(expiredRead.mock.calls[0][1].aborted).toBe(true);
+        expect(readWeather).toHaveBeenCalledTimes(expired === 'sales' ? 0 : 1);
+        expect(provider).not.toHaveBeenCalled();
+        expect(onFacts).not.toHaveBeenCalled();
+      } finally {
+        clock.mockRestore();
+      }
+    }
+  );
 
   it('refuses weather for the wrong date before the LLM', async () => {
     const provider = vi.fn<ActorAgentLlmProvider>();
@@ -348,6 +383,13 @@ describe('application-owned analyst', () => {
     expect(results[0].analysis).toEqual(third.analysis);
     expect(results[0].observations).not.toBe(results[1].observations);
     expect(new Set([...results, third].map((r) => r.trace[0].runId)).size).toBe(3);
+  });
+
+  it('keeps accepted observations detached from mutation of the returned result', async () => {
+    const run = createAnalyst({ provider: scriptedProvider }).startAnalysis(task);
+    const result = await run.result;
+    result.observations.length = 0;
+    expect(run.readObservations()).toHaveLength(3);
   });
 
   it('keeps business results independent of diagnostic profiles and sink failures', async () => {

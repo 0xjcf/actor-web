@@ -133,7 +133,11 @@ describe('analyst evaluation tracing and examples', () => {
     const { snapshot: detailed, ...expected } = await run('evaluation');
     expect(detailed?.events.at(-1)).toMatchObject({
       type: 'output.validated',
-      payload: { outcome: 'passed', output: { status: 'captured', value: expected.analysis } },
+      payload: {
+        outcome: 'passed',
+        output: { status: 'captured', value: expected.analysis },
+        validator: { id: 'retail-analysis', revision: '4' },
+      },
     });
     const { snapshot: metadata, ...metadataExecution } = await run('metadata');
     expect(metadataExecution).toEqual(expected);

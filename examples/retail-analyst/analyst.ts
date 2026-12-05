@@ -20,8 +20,10 @@ import {
   TaskInput,
 } from './evidence.js';
 import { sales, weather } from './fixtures.js';
+import { readWithDeadline } from './read-with-deadline.js';
 
 export const methodRevision = 'retail-analyst-v5-edge';
+const readTimeoutMs = 1000;
 export type AnalystResult = { facts: Evidence; advisory: Advisory };
 export type Observation = { name: string; input: unknown; output: unknown };
 
@@ -32,7 +34,8 @@ export interface AnalystDataPorts {
 }
 
 function checkAbort(signal: AbortSignal): void {
-  if (signal.aborted) throw new AgentRunnerError('RUN_ABORTED', 'The assignment was aborted.');
+  if (signal.aborted)
+    throw new AgentRunnerError('RUN_ABORTED', 'The assignment was aborted.', signal.reason);
 }
 
 export const fixtureDataPorts: AnalystDataPorts = {
@@ -93,42 +96,6 @@ function requireFact<T>(result: FactResult<T>): T {
   return result.value;
 }
 
-/** A timed or cancelled read may still settle later; it cannot advance this workflow. */
-async function readPort(
-  read: (signal: AbortSignal) => Promise<FactResult<unknown>>,
-  signal: AbortSignal
-): Promise<unknown> {
-  checkAbort(signal);
-  const control = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort = () => {};
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      control.abort(signal.reason);
-      reject(new AgentRunnerError('RUN_ABORTED', 'The assignment was aborted.'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => {
-      control.abort();
-      reject(new AgentRunnerError('DATA_TIMEOUT', 'The data read timed out.'));
-    }, 1000);
-  });
-  try {
-    const result = await Promise.race([
-      Promise.resolve().then(() => {
-        checkAbort(control.signal);
-        return read(control.signal);
-      }),
-      interrupted,
-    ]);
-    checkAbort(signal);
-    return requireFact(result);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    signal.removeEventListener('abort', onAbort);
-  }
-}
-
 /** Application-owned ordering; the LLM is a one-shot advisory I/O adapter. */
 export function createAnalyst({
   provider,
@@ -158,10 +125,11 @@ export function createAnalyst({
       const result = (async () => {
         checkAbort(signal);
         const assignment = TaskInput.parse(task);
-        const rows = await readPort(
-          (signal) => data.readSales(assignment.productId, signal),
-          signal
+        const salesResult = await readWithDeadline(signal, readTimeoutMs, (readSignal) =>
+          data.readSales(assignment.productId, readSignal)
         );
+        checkAbort(signal);
+        const rows = requireFact(salesResult);
         const increase = requireFact(prepareSales(assignment.productId, rows));
         observations.push(
           {
@@ -171,15 +139,19 @@ export function createAnalyst({
           },
           { name: 'find_largest_sales_increase', input: {}, output: { ...increase } }
         );
-        const record = await readPort((signal) => data.readWeather(increase.date, signal), signal);
+        const weatherResult = await readWithDeadline(signal, readTimeoutMs, (readSignal) =>
+          data.readWeather(increase.date, readSignal)
+        );
+        checkAbort(signal);
+        const record = requireFact(weatherResult);
         const facts = requireFact(prepareEvidence(assignment, increase, record));
         observations.push({
           name: 'call_weather_api',
           input: { date: increase.date },
           output: structuredClone(record),
         });
-        signal.throwIfAborted();
         onFacts?.(structuredClone(facts));
+        checkAbort(signal);
         const agent = createAgent({
           spec: briefAdvisory ? { ...spec, systemPrompt: briefSystemPrompt } : spec,
           provider,
@@ -218,11 +190,11 @@ export function createAnalyst({
         });
         readTrace = handle.readTrace;
         const advisory = await handle.validateOutput();
-        signal.throwIfAborted();
+        checkAbort(signal);
         const snapshot = readTrace();
         return {
           analysis: { facts, advisory } satisfies AnalystResult,
-          observations,
+          observations: structuredClone(observations),
           hostReads: 2,
           calculations: 1,
           trace: snapshot?.events ?? [],

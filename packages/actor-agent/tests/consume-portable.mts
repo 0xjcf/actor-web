@@ -3,6 +3,7 @@ import {
   AGENT_TRACE_SCHEMA_VERSION,
   type AgentRunSettlement,
   type AgentTraceConfiguration,
+  type AgentTraceModel,
   type AgentTraceProfile,
   type AgentTraceRecord,
   type CreateAgentOptions,
@@ -43,10 +44,16 @@ export type WrongBinding = typeof import('@actor-web/agent/portable').createAgen
 // @ts-expect-error The low-level loop lives on /loop.
 export type WrongLoop = typeof import('@actor-web/agent').createAgentLoopBehavior;
 
-const httpProvider: ActorAgentLlmProvider = createLlmProvider({
+const configuredProvider = createLlmProvider({
   endpoint: 'https://example.invalid',
   model: 'test',
+  providerName: 'fixture',
+  temperature: 0,
+  maxOutputTokens: 64,
 });
+const httpProvider: ActorAgentLlmProvider = configuredProvider;
+const modelMetadata: AgentTraceModel = configuredProvider.modelMetadata;
+void modelMetadata;
 const provider: ActorAgentLlmProvider = ({ messages }, { signal }) =>
   signal.aborted
     ? { ok: false, error: { code: 'CANCELLED', message: 'Cancelled.' } }
@@ -197,11 +204,6 @@ function traceFor(profile: AgentTraceProfile): AgentTraceConfiguration {
         profile,
         onEvent: createTerminalTraceReporter(),
         methodRevision: 'test-v1',
-        model: {
-          provider: 'fixture',
-          model: 'scripted',
-          settings: { status: 'omitted', reason: 'unavailable' },
-        },
       };
 }
 const profiled = createAgentRunner({ ...runnerOptions, trace: traceFor('evaluation') });
