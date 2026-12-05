@@ -556,7 +556,7 @@ function bindConfig<Task, Purpose extends string>(options: AgentRunnerOptions<Ta
   });
   let trace: ReturnType<typeof bindTraceConfiguration>;
   try {
-    trace = bindTraceConfiguration(options.trace);
+    trace = bindTraceConfiguration(options.trace, provider);
   } catch {
     invalidConfig('Invalid trace configuration.');
   }

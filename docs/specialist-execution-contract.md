@@ -234,3 +234,11 @@ On `@actor-web/agent@0.2.1`, use `createOpenAiCompatibleLlmProvider` and
 The host still supplies the endpoint, model and any headers. An endpoint whose
 path ends in `/responses` selects the Responses wire format; other endpoints
 use Chat Completions. The task cannot change those settings.
+
+Optional `temperature` and `maxOutputTokens` are also fixed by the host.
+Omitting them leaves provider defaults in place. For an enabled diagnostic
+trace, `trace.model` overrides the provider's `modelMetadata`; an unlabeled
+custom provider is recorded as `custom` / `unspecified`. Adapter metadata
+identifies the configured model, not a provider-confirmed resolved model.
+It excludes transport settings and does not change evidence, validation,
+or the portable result contract.

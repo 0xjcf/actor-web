@@ -9,10 +9,17 @@ import type {
   ActorAgentToolCall,
   ModelToolDefinition,
 } from './agent-loop.js';
+import type { AgentTraceModel } from './trace.js';
 
 export interface LlmProviderOptions {
   readonly endpoint: string;
   readonly model: string;
+  /** Non-sensitive diagnostic label. Defaults to 'openai-compatible'. */
+  readonly providerName?: string;
+  /** Omit to preserve the provider default. Must be finite when supplied. */
+  readonly temperature?: number;
+  /** Omit to preserve the provider default. Must be a positive safe integer. */
+  readonly maxOutputTokens?: number;
   readonly timeoutMs?: number;
   /** Omit to preserve provider defaults; false requests at most one tool call per turn. */
   readonly parallelToolCalls?: boolean;
@@ -654,12 +661,55 @@ function parseResponsesPayload(
   };
 }
 
-export function createLlmProvider(input: LlmProviderOptions): ActorAgentLlmProvider {
+export function createLlmProvider(
+  input: LlmProviderOptions
+): ActorAgentLlmProvider & { readonly modelMetadata: AgentTraceModel } {
   const providerTimeoutMs = resolveProviderTimeoutMs(input.timeoutMs);
-  if (input.reasoningSummary !== undefined && !isResponsesEndpoint(input.endpoint)) {
+  const {
+    endpoint,
+    model,
+    providerName = 'openai-compatible',
+    parallelToolCalls,
+    reasoningSummary,
+    temperature,
+    maxOutputTokens,
+  } = input;
+  const responsesEndpoint = isResponsesEndpoint(endpoint);
+  if (typeof providerName !== 'string' || !providerName.trim()) {
+    throw new Error('LLM providerName must be a nonempty diagnostic label.');
+  }
+  if (reasoningSummary !== undefined && !responsesEndpoint) {
     throw new Error('Reasoning summaries require a Responses endpoint.');
   }
-  return async (request, context) => {
+  if (temperature !== undefined && !Number.isFinite(temperature)) {
+    throw new Error('LLM temperature must be finite.');
+  }
+  if (
+    maxOutputTokens !== undefined &&
+    (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1)
+  ) {
+    throw new Error('LLM maxOutputTokens must be a positive safe integer.');
+  }
+  const generation = {
+    ...(temperature === undefined ? {} : { temperature }),
+    ...(maxOutputTokens === undefined
+      ? {}
+      : { [responsesEndpoint ? 'max_output_tokens' : 'max_completion_tokens']: maxOutputTokens }),
+  };
+  // Describe only known, explicitly configured knobs, never the URL or transport settings.
+  const settings = {
+    ...generation,
+    ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
+    ...(reasoningSummary === undefined ? {} : { reasoningSummary }),
+  };
+  const modelMetadata: AgentTraceModel = Object.freeze({
+    provider: providerName,
+    model,
+    settings: Object.keys(settings).length
+      ? Object.freeze({ status: 'captured', value: Object.freeze(settings) } as const)
+      : Object.freeze({ status: 'omitted', reason: 'unavailable' } as const),
+  });
+  const dispatch: ActorAgentLlmProvider = async (request, context) => {
     const fetchImpl = resolveFetch(input);
     if (!fetchImpl) {
       return createFailure(
@@ -676,37 +726,36 @@ export function createLlmProvider(input: LlmProviderOptions): ActorAgentLlmProvi
       request.toolDefinitions,
       allowedToolNames
     );
-    const responsesEndpoint = isResponsesEndpoint(input.endpoint);
     const responsesTools = toResponsesTools(authorizedToolDefinitions);
     const chatTools = toWireTools(authorizedToolDefinitions);
     const body = responsesEndpoint
       ? {
-          model: input.model,
+          model,
+          ...generation,
           input: toResponsesInput(request),
-          ...(input.reasoningSummary === undefined
-            ? {}
-            : { reasoning: { summary: input.reasoningSummary } }),
+          ...(reasoningSummary === undefined ? {} : { reasoning: { summary: reasoningSummary } }),
           ...(request.system === undefined ? {} : { instructions: request.system }),
           ...(responsesTools && responsesTools.length > 0
             ? {
                 tools: responsesTools,
                 tool_choice: 'auto' as const,
-                ...(input.parallelToolCalls === undefined
+                ...(parallelToolCalls === undefined
                   ? {}
-                  : { parallel_tool_calls: input.parallelToolCalls }),
+                  : { parallel_tool_calls: parallelToolCalls }),
               }
             : {}),
         }
       : {
-          model: input.model,
+          model,
+          ...generation,
           messages: toWireMessages(request),
           ...(chatTools && chatTools.length > 0
             ? {
                 tools: chatTools,
                 tool_choice: 'auto' as const,
-                ...(input.parallelToolCalls === undefined
+                ...(parallelToolCalls === undefined
                   ? {}
-                  : { parallel_tool_calls: input.parallelToolCalls }),
+                  : { parallel_tool_calls: parallelToolCalls }),
               }
             : {}),
         };
@@ -732,7 +781,7 @@ export function createLlmProvider(input: LlmProviderOptions): ActorAgentLlmProvi
     }
 
     try {
-      const response = await fetchImpl(input.endpoint, {
+      const response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -774,4 +823,5 @@ export function createLlmProvider(input: LlmProviderOptions): ActorAgentLlmProvi
       }
     }
   };
+  return Object.freeze(Object.assign(dispatch, { modelMetadata }));
 }

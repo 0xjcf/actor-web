@@ -13,9 +13,14 @@ const llm: 'llm' = loops.LLM_TOOL_NAME;
 const providerOptions: agent.LlmProviderOptions = {
   endpoint: 'https://example.invalid',
   model: 'test',
+  providerName: 'fixture',
+  temperature: 0,
+  maxOutputTokens: 64,
 };
-const provider: agent.ActorAgentLlmProvider = agent.createLlmProvider(providerOptions);
-void [llm, provider];
+const configuredProvider = agent.createLlmProvider(providerOptions);
+const provider: agent.ActorAgentLlmProvider = configuredProvider;
+const modelMetadata: agent.AgentTraceModel = configuredProvider.modelMetadata;
+void [llm, provider, modelMetadata];
 
 declare const system: ActorSystem;
 void system.spawn(loops.createAgentLoopBehavior()).then((loop) => {
@@ -130,6 +135,11 @@ const traceCompleteness: agent.AgentTraceCompleteness = { status: 'complete' };
 const sink: agent.AgentTraceOptions['onEvent'] = terminal.createTerminalTraceReporter();
 void [tracePayload, traceCompleteness, sink];
 const disabledTrace: agent.AgentTraceConfiguration = { profile: 'off' };
+const attributedTrace: agent.AgentTraceConfiguration = {
+  profile: 'metadata',
+  methodRevision: 'fixture',
+};
+runners.createAgentRunner({ ...runnerOptions, provider, trace: attributedTrace });
 const profiled = runners.createAgentRunner({ ...runnerOptions, trace: disabledTrace });
 const snapshot = profiled.start(request).readTrace();
 if (snapshot) {
