@@ -49,24 +49,28 @@ placement, lifecycle, and event wiring. See the
 This table uses the checkout's API names. In npm `0.3.0`, use
 `defineActorWebTopology`, `startActorWebNode`, `createActorWebClient`,
 `createActorWebReadModelClient`, and `serveActorWebHttp` in place of the shorter
-names below. The `/definition` entry and `.on({ ... })` are not in npm `0.3.0`.
+names below. The `/definition`, `/execution`, and `/transport` entries and
+`.on({ ... })` are not in npm `0.3.0`.
 See the [API version notes](https://0xjcf.github.io/actor-web/api/#published-versions).
 
 | Import | Use for |
 | --- | --- |
-| `@actor-web/runtime` | `defineBehavior` and `startRuntime` for a topology; `createActorSystem` instead for host-owned spawning |
+| `@actor-web/runtime` | Portable behavior, actor system, ref, message, and tool contracts; use `defineBehavior` and `startRuntime` for a topology or `createActorSystem` for host-owned spawning |
 | `@actor-web/runtime/source` | Platform-neutral source contracts and `createActorSource`, `createActorCommandSource`, `createActorReadModelSource` for caller-owned actor refs |
-| `@actor-web/runtime/topology` | `defineTopology`, `actor`, `node`, `supervisor`, `tool` — declarative, import-safe topology definitions |
-| `@actor-web/runtime/node` | `serveNode`, `serveHttp` — host a topology node in Node.js with WebSocket transport and gateway |
-| `@actor-web/runtime/browser` | `startNode`, `createClient`, `createReadModelClient` — browser/worker nodes and gateway clients |
+| `@actor-web/runtime/topology` | `defineTopology`, `actor`, `node`, `supervisor`, `tool`, and topology/descriptor types — declarative, import-safe topology definitions |
+| `@actor-web/runtime/node` | `serveNode`, `serveHttp`, the gateway hub, and Node filesystem/provider adapters |
+| `@actor-web/runtime/browser` | `startNode` for browser/worker nodes, plus gateway clients and gateway-backed sources |
+| `@actor-web/runtime/execution` | Command admission, receipts and traces, tool delivery, and checkpoint contracts |
+| `@actor-web/runtime/transport` | Custom transport and router contracts, adapters, peer discovery/auth, status, and telemetry |
 | `@actor-web/runtime/event-sourcing` | `createEventStore`, `InMemoryEventStore`, and event-store types |
 | `@actor-web/runtime/definition` | Checkout only: bounded validation of a limited XState v5 JSON definition profile; no runtime startup |
 
 In a checkout, start with `defineBehavior`, `startRuntime`, `defineTopology`,
-`actor`, and `node`. Import **all** topology declarations from `/topology`;
-the older root re-exports are compatibility imports. Add `tool` for effects
-or `supervisor` for a restart group. Neither hosting nor testing helpers are
-part of the [primary application imports](https://0xjcf.github.io/actor-web/api/#primary-application-imports).
+`actor`, and `node`. Use the runtime root for the core factories even in
+browser and worker bundles. All topology declarations are only on `/topology`;
+add `tool` for effects or `supervisor` for a restart group. See
+[migrating existing imports](https://0xjcf.github.io/actor-web/api/#migrating-existing-imports)
+for removed aliases and the supported adapter and testing paths.
 
 The source-only entry observes an existing actor; it does not create a host,
 start a transport, or take over actor shutdown. Releasing a source subscription
@@ -195,8 +199,9 @@ infinite loops.
   keeping behavior logic free of direct I/O.
 - **Transports & gateway** — WebSocket transports for Node and browser nodes,
   plus a projection gateway for UI read models and commands.
-- **Test utilities** — `system.enableTestMode()`, `system.flush()`, and
-  event-collector actors for deterministic tests without timing hacks.
+- **Test utilities** — `system.enableTestMode()` and `system.flush()` stay on
+  the actor system. Observe emitted events with `collectActorEvents` from
+  `@actor-web/testing`.
 
 ## Delivery semantics (read this)
 

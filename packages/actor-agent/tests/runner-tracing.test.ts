@@ -3,13 +3,14 @@ import {
   type ActorAgentLlmProvider,
   type ActorAgentLlmResult,
   AGENT_TRACE_SCHEMA_VERSION,
+  type AgentToolHandler,
   type AgentTraceConfiguration,
   type AgentTraceOptions,
   type AgentValidationCheckReporter,
   serializeAgentTraceJsonl,
 } from '../src/index.js';
 import type { AgentRunRequest } from '../src/portable.js';
-import { type AgentToolHandler, createAgentRunner } from '../src/runner.js';
+import { createAgentRunner } from '../src/runner.js';
 import { bindTraceOptions, createRunTrace } from '../src/runner-trace.js';
 
 const traceOptions: AgentTraceOptions = {

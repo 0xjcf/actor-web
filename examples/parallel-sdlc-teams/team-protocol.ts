@@ -1,5 +1,5 @@
 import type { ActorRequest } from '@actor-web/runtime';
-import { Address, defineBehavior } from '@actor-web/runtime/browser';
+import { Address, defineBehavior } from '@actor-web/runtime';
 import { type ReviewHandoff, reviewHandoff } from './check-protocol.js';
 import { type Assignment, ok, type Result, type Role, refuse, roles } from './definitions.js';
 import type { StageRecord, StageSession, StageSessions } from './stage-sessions.js';

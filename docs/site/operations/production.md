@@ -31,12 +31,14 @@ nothing falls between the two.
   to expose peer health and counters; it does not report gateway stream or
   replay state.
 - **Telemetry** — pass a `transport.telemetry` observer and configure a sink
-  explicitly. The logistics process launchers enable the Node JSONL sink only
-  when `ACTOR_WEB_TELEMETRY_JSONL` is set. That variable is example configuration,
-  not a `serveNode(...)` setting. OpenTelemetry wiring is application-owned.
+  explicitly. Import the exporter from `@actor-web/runtime/transport` and the
+  Node JSONL sink from `@actor-web/runtime/node`. The logistics process
+  launchers enable that sink only when `ACTOR_WEB_TELEMETRY_JSONL` is set. That
+  variable is example configuration, not a `serveNode(...)` setting.
+  OpenTelemetry wiring is application-owned.
 - **Gateway replay** — inspect gateway client state and events separately from
   transport status. The default replay tail is bounded and in memory. To use
-  durable storage, supply a provider to `createRuntimeGatewayHub(...)`;
+  durable storage, supply a provider to `/node`'s `createRuntimeGatewayHub(...)`;
   `serveNode(...)` does not expose the `replayStorage` option. After a gateway
   socket closes, ordinary client handles must be replaced; see
   [Recovering from a disconnect](/concepts/sources-and-gateway#recovering-from-a-disconnect).

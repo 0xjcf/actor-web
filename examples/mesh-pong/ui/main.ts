@@ -1,5 +1,5 @@
 import type { ActorMessage, ActorRef, TypedActorAddress } from '@actor-web/runtime';
-import { ask } from '@actor-web/runtime/browser';
+import { ask } from '@actor-web/runtime';
 import { createBrowserMlxTools } from '../mlx-provider';
 import { startMeshPongBroadcast } from '../modes/broadcast';
 import { startMeshPongLocal } from '../modes/local';

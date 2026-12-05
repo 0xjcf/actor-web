@@ -1290,11 +1290,14 @@ describe('service worker transport lifecycle', () => {
       .mockImplementationOnce(() => secondStartup.promise);
     const serviceWorkerGlobal = createFakeServiceWorkerGlobalScope();
 
+    vi.doMock('@actor-web/runtime/transport', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@actor-web/runtime/transport')>()),
+      createMessagePortTransport: createMessagePortTransportMock,
+    }));
     vi.doMock('@actor-web/runtime/browser', async (importOriginal) => {
       const actual = await importOriginal<typeof import('@actor-web/runtime/browser')>();
       return {
         ...actual,
-        createMessagePortTransport: createMessagePortTransportMock,
         startNode: startActorWebNodeMock,
       };
     });
@@ -1369,11 +1372,14 @@ describe('service worker transport lifecycle', () => {
     const startActorWebNodeMock = vi.fn(() => startup.promise);
     const serviceWorkerGlobal = createFakeServiceWorkerGlobalScope();
 
+    vi.doMock('@actor-web/runtime/transport', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@actor-web/runtime/transport')>()),
+      createMessagePortTransport: createMessagePortTransportMock,
+    }));
     vi.doMock('@actor-web/runtime/browser', async (importOriginal) => {
       const actual = await importOriginal<typeof import('@actor-web/runtime/browser')>();
       return {
         ...actual,
-        createMessagePortTransport: createMessagePortTransportMock,
         startNode: startActorWebNodeMock,
       };
     });

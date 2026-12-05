@@ -43,7 +43,7 @@ function makeAcquisitionKey(value: string): ProviderLifecycleAcquisitionKey {
 }
 
 describe('embedded runtime host compatibility fixture', () => {
-  it('keeps the fixture node-only with an explicit compatibility disclaimer', async () => {
+  it('keeps the fixture private with an explicit compatibility disclaimer', async () => {
     const fixturePath = fileURLToPath(
       new URL('../testing/embedded-runtime-host-compatibility-fixture.ts', import.meta.url)
     );
@@ -55,8 +55,8 @@ describe('embedded runtime host compatibility fixture', () => {
       apiBoundary: 'not a public API replacement',
     };
 
-    expect(nodeEntry.createEmbeddedRuntimeHostCompatibilityFixture).toBeTypeOf('function');
-    expect(nodeEntry.embeddedRuntimeHostCompatibilityDisclaimer).toEqual(expectedDisclaimer);
+    expect(nodeEntry).not.toHaveProperty('createEmbeddedRuntimeHostCompatibilityFixture');
+    expect(nodeEntry).not.toHaveProperty('embeddedRuntimeHostCompatibilityDisclaimer');
     expect('createEmbeddedRuntimeHostCompatibilityFixture' in rootEntry).toBe(false);
     expect('createEmbeddedRuntimeHostCompatibilityFixture' in browserEntry).toBe(false);
     expect('embeddedRuntimeHostCompatibilityDisclaimer' in rootEntry).toBe(false);

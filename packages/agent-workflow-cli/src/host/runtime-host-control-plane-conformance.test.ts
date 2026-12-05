@@ -1,4 +1,5 @@
-import { createInMemoryAgentSessionCheckpointStore, defineBehavior } from '@actor-web/runtime';
+import { defineBehavior } from '@actor-web/runtime';
+import { createInMemoryAgentSessionCheckpointStore } from '@actor-web/runtime/execution';
 import { actor, defineTopology, node } from '@actor-web/runtime/topology';
 import { afterEach, describe, expect, it } from 'vitest';
 import {

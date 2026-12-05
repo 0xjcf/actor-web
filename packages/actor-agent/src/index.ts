@@ -1,4 +1,16 @@
-export * from './agent-loop.js';
+export type {
+  ActorAgentError,
+  ActorAgentLlmFailure,
+  ActorAgentLlmMessage,
+  ActorAgentLlmProvider,
+  ActorAgentLlmRequest,
+  ActorAgentLlmResult,
+  ActorAgentLlmSuccess,
+  ActorAgentMessageRole,
+  ActorAgentTokenUsage,
+  ActorAgentToolCall,
+  ModelToolDefinition,
+} from './agent-loop.js';
 export {
   type AgentOutputValidation,
   type AgentRunEvidenceBinding,

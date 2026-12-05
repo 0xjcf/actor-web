@@ -1,4 +1,5 @@
-import type { ActorEventEnvelope, JsonValue } from '@actor-web/runtime';
+import type { JsonValue } from '@actor-web/runtime';
+import type { ActorEventEnvelope } from '@actor-web/runtime/source';
 import type {
   ActorAgentLlmMessage,
   ActorAgentTokenUsage,

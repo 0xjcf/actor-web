@@ -55,7 +55,10 @@ strategy remain deployment responsibilities.
 ## Exact Runtime Surfaces
 
 These are the current repository-owned surfaces the logistics roadmap depends
-on:
+on. Import the Node runner, HTTP adapter, gateway hub, and JSONL sink from
+`@actor-web/runtime/node`; import worker startup and gateway client factories
+from `@actor-web/runtime/browser`. Telemetry exporters and status contracts
+belong to `@actor-web/runtime/transport`.
 
 - `serveNode(...)`: starts a Node runtime owner, optional gateway, and
   optional transport listener.

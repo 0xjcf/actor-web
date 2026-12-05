@@ -1,4 +1,4 @@
-import { startRuntime } from '@actor-web/runtime/browser';
+import { startRuntime } from '@actor-web/runtime';
 import { fasOrchestration } from './fas-orchestration-topology';
 import { createFasTaskLoop } from './fas-task-loop';
 import { createDeterministicFasTools } from './fas-tool-adapters';

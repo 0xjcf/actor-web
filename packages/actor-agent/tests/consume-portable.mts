@@ -1,18 +1,21 @@
 import {
   type ActorAgentLlmProvider,
-  type ActorAgentLoopReply,
   AGENT_TRACE_SCHEMA_VERSION,
+  type AgentRunSettlement,
   type AgentTraceConfiguration,
   type AgentTraceProfile,
   type AgentTraceRecord,
   type CreateAgentOptions,
   createAgent,
-  createAgentLoopBehavior,
   createLlmProvider,
-  createLlmToolRegistry,
   type ModelToolDefinition,
   serializeAgentTraceJsonl,
 } from '@actor-web/agent';
+import {
+  type ActorAgentLoopReply,
+  createAgentLoopBehavior,
+  createLlmToolRegistry,
+} from '@actor-web/agent/loop';
 import {
   type AgentRunner,
   type AgentRunRequest,
@@ -20,38 +23,39 @@ import {
   type AgentToolExample,
   bindAgentSpec,
   type FocusedAgent,
-  createAgent as legacyBind,
 } from '@actor-web/agent/portable';
-import {
-  type AgentRunnerOptions,
-  type AgentRunSettlement,
-  createAgentRunner,
-  createAgent as legacyHosted,
-} from '@actor-web/agent/runner';
+import { type AgentRunnerOptions, createAgentRunner } from '@actor-web/agent/runner';
 import { createTerminalTraceReporter } from '@actor-web/agent/terminal';
 import { defineTool, structured } from '@actor-web/agent/zod';
 import type { ActorSystem } from '@actor-web/runtime';
 import { z } from 'zod';
 import './trace-contract.js';
 
-// Existing consumers can augment the published tool interface at the package root.
-declare module '@actor-web/agent' {
-  interface ActorAgentToolDefinition {
-    readonly displayLabel?: string;
-  }
-}
+// Negative type queries are checked without importing a missing value at runtime.
+// @ts-expect-error Use ModelToolDefinition.
+export type LegacyTool = import('@actor-web/agent').ActorAgentToolDefinition;
+// @ts-expect-error The raw executor doesn't provide the hosted factory.
+export type WrongRunner = typeof import('@actor-web/agent/runner').createAgent;
+// @ts-expect-error Shared errors belong to the agent root.
+export type WrongError = typeof import('@actor-web/agent/runner').AgentRunnerError;
+// @ts-expect-error Portable binding is only named bindAgentSpec.
+export type WrongBinding = typeof import('@actor-web/agent/portable').createAgent;
+// @ts-expect-error The low-level loop lives on /loop.
+export type WrongLoop = typeof import('@actor-web/agent').createAgentLoopBehavior;
 
-const provider: ActorAgentLlmProvider = createLlmProvider({
+const httpProvider: ActorAgentLlmProvider = createLlmProvider({
   endpoint: 'https://example.invalid',
   model: 'test',
 });
+const provider: ActorAgentLlmProvider = ({ messages }, { signal }) =>
+  signal.aborted
+    ? { ok: false, error: { code: 'CANCELLED', message: 'Cancelled.' } }
+    : { ok: true, value: { message: { role: 'assistant', content: messages[0]?.content ?? '' } } };
 const modelTool: ModelToolDefinition = {
   name: 'read',
-  displayLabel: 'Read',
   inputSchema: { type: 'object' },
 };
-const compatibleTool: ModelToolDefinition = modelTool;
-void [compatibleTool, createLlmToolRegistry({ llm: provider }).llm];
+void [httpProvider, modelTool, createLlmToolRegistry({ llm: provider }).llm];
 
 declare const system: ActorSystem;
 void system.spawn(createAgentLoopBehavior()).then((loop) => {
@@ -104,9 +108,6 @@ const agentOptions: CreateAgentOptions<{ path: string }, Task, 'review'> = {
   spec,
 };
 const localAgent = createAgent({ ...agentOptions, toolHandlers });
-const legacyLocal: typeof localAgent = legacyHosted(agentOptions);
-const legacyPortable: typeof typed = legacyBind(runner, spec);
-void [legacyLocal, legacyPortable];
 // @ts-expect-error Portable binding is not a second overload of the root factory.
 createAgent(runner, spec);
 const typedLocal: FocusedAgent<{ path: string }, Task, 'review'> = localAgent;

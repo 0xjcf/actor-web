@@ -3,12 +3,13 @@
 Testing utilities for [Actor-Web](../actor-core-runtime) applications.
 
 Actor-Web behaviors can be driven by XState machines (`defineBehavior().withMachine(...)`).
-This package estimates state reachability, not which transitions your tests
-execute. It also provides conformance helpers for agent and host contracts.
+This package collects emitted actor events, estimates state reachability (not
+which transitions your tests execute), and checks agent and host conformance
+contracts.
 
 ## Install
 
-<!-- Published package name and dependencies from package.json; examples also work in the checkout. -->
+<!-- Published package name from package.json; checkout-only APIs are marked below. -->
 
 ```bash
 pnpm add -D @actor-web/testing@0.3.0
@@ -16,7 +17,15 @@ pnpm add -D @actor-web/testing@0.3.0
 
 ## API
 
-<!-- Public exports from src/index.ts and behavior from src/state-machine-analysis.ts. -->
+<!-- Public exports from src/index.ts; behavior from src/collect-actor-events.ts and src/state-machine-analysis.ts. -->
+
+### `collectActorEvents(source, options?)` (checkout only)
+
+Pass an actor's read model to record its live emitted events. Subscribe before
+sending the command, optionally filter via `options.types`, and wait for the
+outcome your test depends on before reading `recording.events()`. Call
+`recording.close()` to stop recording; the caller still owns the read model.
+This replaces the old runtime event-collector actor helper.
 
 ### `analyzeStateMachine(machine): StateAnalysisResult`
 

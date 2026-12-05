@@ -1,22 +1,19 @@
-import type {
-  ActorRequest,
-  AgentSessionCheckpointEnvelope,
-  AgentSessionCheckpointReadResult,
-  AgentSessionCheckpointStore,
-  AgentSessionCheckpointWriteResult,
-  JsonValue,
-  UnifiedActorBuilder,
-} from '@actor-web/runtime';
-import type {
-  ActorToolExecutionContext,
-  ActorToolExecutor,
-  ActorToolRegistry,
-} from '@actor-web/runtime/browser';
 import {
-  createAgentSessionCheckpointEnvelope,
+  type ActorRequest,
+  type ActorToolExecutionContext,
+  type ActorToolExecutor,
+  type BuiltActorBehavior,
   defineBehavior,
+  type JsonValue,
+} from '@actor-web/runtime';
+import {
+  type AgentSessionCheckpointEnvelope,
+  type AgentSessionCheckpointReadResult,
+  type AgentSessionCheckpointStore,
+  type AgentSessionCheckpointWriteResult,
+  createAgentSessionCheckpointEnvelope,
   deriveAgentSessionCheckpointRehydration,
-} from '@actor-web/runtime/browser';
+} from '@actor-web/runtime/execution';
 
 export const LLM_TOOL_NAME = 'llm' as const;
 
@@ -28,15 +25,11 @@ export interface ActorAgentToolCall {
   readonly input: unknown;
 }
 
-/** @deprecated Use ModelToolDefinition for provider-facing tool metadata. */
-export interface ActorAgentToolDefinition {
+export interface ModelToolDefinition {
   readonly name: string;
   readonly description?: string;
   readonly inputSchema?: JsonValue;
 }
-
-// Preserve declaration merging for consumers of the published interface.
-export type ModelToolDefinition = ActorAgentToolDefinition;
 
 export interface ActorAgentLlmMessage {
   readonly role: ActorAgentMessageRole;
@@ -248,7 +241,7 @@ function createInitialContext(options: ActorAgentLoopOptions): ActorAgentLoopCon
   };
 }
 
-export function createActorAgentLoopCheckpointState(
+function createActorAgentLoopCheckpointState(
   context: ActorAgentLoopContext
 ): ActorAgentLoopCheckpointState {
   return {
@@ -266,7 +259,7 @@ export function createActorAgentLoopCheckpointState(
   };
 }
 
-export function rehydrateActorAgentLoopContext(
+function rehydrateActorAgentLoopContext(
   state: ActorAgentLoopCheckpointState
 ): ActorAgentLoopContext {
   return {
@@ -766,16 +759,12 @@ export function createLlmToolRegistry(input: {
   };
 }
 
-/** @deprecated Use createLlmToolRegistry for typed `llm` registration. */
-export const createActorAgentToolRegistry = createLlmToolRegistry;
-
-type ActorAgentLoopBehavior = ReturnType<
-  UnifiedActorBuilder<
-    ActorAgentLoopMessage,
-    ActorAgentLoopEvent,
-    ActorAgentLoopContext,
-    ActorAgentToolRegistry
-  >['build']
+type ActorAgentLoopBehavior = BuiltActorBehavior<
+  ActorAgentLoopMessage,
+  ActorAgentLoopContext,
+  ActorAgentLoopEvent,
+  ActorAgentToolRegistry,
+  object
 >;
 
 export function createAgentLoopBehavior(
@@ -1158,14 +1147,3 @@ export function createAgentLoopBehavior(
     })
     .build();
 }
-
-export function createActorAgentTools(input: {
-  readonly llm: ActorAgentLlmProvider;
-}): ActorToolRegistry {
-  return createLlmToolRegistry(input) as unknown as ActorToolRegistry;
-}
-
-export {
-  /** @deprecated Use LLM_TOOL_NAME instead. */
-  LLM_TOOL_NAME as ACTOR_WEB_LLM_TOOL_NAME,
-};

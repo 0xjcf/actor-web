@@ -1,5 +1,4 @@
-import type { JsonValue } from '@actor-web/runtime';
-import { ActorToolTimeoutError } from '@actor-web/runtime/browser';
+import { ActorToolTimeoutError, type JsonValue } from '@actor-web/runtime';
 import type {
   ActorAgentError,
   ActorAgentLlmMessage,

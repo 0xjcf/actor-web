@@ -1,10 +1,10 @@
 /// <reference types="node" />
 
+import { createRuntimeTransportTelemetryJsonlFileSink } from '@actor-web/runtime/node';
 import {
   createRuntimeTransportTelemetryExporter,
-  createRuntimeTransportTelemetryJsonlFileSink,
   type RuntimeTransportTelemetryExporter,
-} from '@actor-web/runtime/node';
+} from '@actor-web/runtime/transport';
 import type { ProviderRuntimeSource } from './logistics-contract';
 import type { LifecycleMode } from './logistics-provider-hq';
 import {

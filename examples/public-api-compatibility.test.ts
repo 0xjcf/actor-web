@@ -1,31 +1,20 @@
-import { ACTOR_WEB_LLM_TOOL_NAME, LLM_TOOL_NAME } from '@actor-web/agent';
 import * as runtime from '@actor-web/runtime';
 import * as browser from '@actor-web/runtime/browser';
 import * as server from '@actor-web/runtime/node';
 import * as topology from '@actor-web/runtime/topology';
 import { expect, expectTypeOf, it } from 'vitest';
 
-it('keeps old imports as aliases, without wrapping functions or changing the tool ID', () => {
-  expect(topology.defineActorWebTopology).toBe(topology.defineTopology);
-  expect(runtime.defineActorWebTopology).toBe(runtime.defineTopology);
-  expect(browser.startActorWebNode).toBe(browser.startNode);
-  expect(server.serveActorWebHttp).toBe(server.serveHttp);
-  for (const entry of [runtime, browser]) {
-    expect(entry.createActorWebClient).toBe(entry.createClient);
-    expect(entry.createActorWebReadModelClient).toBe(entry.createReadModelClient);
+it('reserves primary operations for their canonical entry points', () => {
+  expect(topology.defineTopology).toBeTypeOf('function');
+  expect(topology).not.toHaveProperty('defineActorWebTopology');
+  for (const key of ['actor', 'node', 'supervisor', 'defineTopology', 'defineActorWebTopology']) {
+    expect(runtime).not.toHaveProperty(key);
   }
-  for (const entry of [runtime, browser, server]) {
-    expect(entry.createActorWebSource).toBe(entry.createGatewaySource);
-    expect(entry.createActorWebReadModelSource).toBe(entry.createGatewayReadModelSource);
-    expect(entry.createActorWebCommandSource).toBe(entry.createGatewayCommandSource);
-    expect(entry.createActorWebTraceSource).toBe(entry.createGatewayTraceSource);
-    expect(entry.createActorWebSourceHandle).toBe(entry.createSourceHandle);
-  }
-  expect(LLM_TOOL_NAME).toBe('llm');
-  expect(ACTOR_WEB_LLM_TOOL_NAME).toBe(LLM_TOOL_NAME);
+  expect(browser).not.toHaveProperty('defineBehavior');
+  expect(server.serveHttp).toBeTypeOf('function');
 });
 
-it('preserves actor inference and reuses the runtime address and supervision types', () => {
+it('preserves actor descriptor inference', () => {
   type Command = { type: 'READ' };
   const app = topology.defineTopology({
     nodes: { local: topology.node('local') },
@@ -42,12 +31,7 @@ it('preserves actor inference and reuses the runtime address and supervision typ
   });
   type Reader = typeof app.actors.reader;
   expectTypeOf<topology.ActorMessageOf<Reader>>().toEqualTypeOf<Command>();
-  expectTypeOf<topology.ActorWebActorMessage<Reader>>().toEqualTypeOf<Command>();
   expectTypeOf<topology.ActorContextOf<Reader>>().toEqualTypeOf<{ count: number }>();
-  expectTypeOf<topology.ActorAddress>().toEqualTypeOf<runtime.ActorAddress>();
-  expectTypeOf<topology.ActorWebSupervisionStrategy>().toEqualTypeOf<runtime.ActorSupervisionStrategy>();
-  expectTypeOf<topology.ActorSupervisionPolicy>().toEqualTypeOf<runtime.ActorSupervisionPolicy>();
-  expectTypeOf<topology.ActorSupervisionStrategy>().not.toEqualTypeOf<runtime.SupervisionStrategy>();
 });
 
 it('carries distinct replies from behavior to spawn, lookup, and command sources', async () => {
@@ -55,7 +39,7 @@ it('carries distinct replies from behavior to spawn, lookup, and command sources
     | { type: 'ADD'; amount: number }
     | { type: 'READ' }
     | { type: 'RESET_OR_READ'; reset: boolean };
-  const behavior = browser
+  const behavior = runtime
     .defineBehavior<Command>()
     .withContext({ count: 0 })
     .on({
@@ -76,7 +60,7 @@ it('carries distinct replies from behavior to spawn, lookup, and command sources
       label: topology.actor({
         id: 'label',
         node: 'local',
-        behavior: browser
+        behavior: runtime
           .defineBehavior<{ type: 'GET_LABEL' }>()
           .on({ GET_LABEL: () => ({ reply: 'counter' }) }),
       }),
@@ -87,7 +71,7 @@ it('carries distinct replies from behavior to spawn, lookup, and command sources
       }),
     },
   });
-  const host = await browser.startRuntime(app);
+  const host = await runtime.startRuntime(app);
   try {
     const local = host.nodes.local;
     if (!local) throw new Error('Missing local node');
@@ -122,7 +106,7 @@ it('carries distinct replies from behavior to spawn, lookup, and command sources
       expectTypeOf(() => ref.ask({ type: 'ADD', amount: 1 })).returns.toEqualTypeOf<
         Promise<{ value: number }>
       >();
-      expectTypeOf(() => browser.ask(ref, { type: 'READ' })).returns.toEqualTypeOf<
+      expectTypeOf(() => runtime.ask(ref, { type: 'READ' })).returns.toEqualTypeOf<
         Promise<{ readonly type: 'COUNT'; readonly payload: number }>
       >();
       expectTypeOf(() => ref.ask({ type: 'RESET_OR_READ', reset: true })).returns.toEqualTypeOf<
@@ -212,7 +196,7 @@ it('carries distinct replies from behavior to spawn, lookup, and command sources
 
 it('checks keyed handler coverage and declared reply types', () => {
   type Command = runtime.ActorRequest<{ type: 'READ' }, number> | { type: 'CLEAR' };
-  const builder = browser.defineBehavior<Command>();
+  const builder = runtime.defineBehavior<Command>();
   expectTypeOf(() => builder.on({ READ: () => ({ reply: 1 }), CLEAR: () => {} }));
   // @ts-expect-error Each declared command must have a handler.
   expectTypeOf(() => builder.on({ READ: () => ({ reply: 1 }) }));

@@ -2,7 +2,7 @@ import {
   type ActorRequest,
   type ActorTransitionErrorValue,
   defineBehavior,
-} from '@actor-web/runtime/browser';
+} from '@actor-web/runtime';
 import { setup } from 'xstate';
 import type { TaskRevision } from './stages.js';
 

@@ -1,10 +1,10 @@
-import {
-  type ActorAgentLlmProvider,
-  type ActorAgentLlmRequest,
-  type ActorAgentLlmResult,
-  createActorAgentTools,
+import type {
+  ActorAgentLlmProvider,
+  ActorAgentLlmRequest,
+  ActorAgentLlmResult,
 } from '@actor-web/agent';
-import type { ActorToolRegistry } from '@actor-web/runtime/browser';
+import { createLlmToolRegistry } from '@actor-web/agent/loop';
+import type { ActorToolRegistry } from '@actor-web/runtime';
 import {
   DEFAULT_LOCAL_BASE_URL,
   DEFAULT_LOCAL_MODEL,
@@ -256,7 +256,7 @@ export function createBrowserMlxLlmProvider(
 export function createBrowserMlxTools(
   input: { readonly storage?: StorageLike; readonly fetchImpl?: typeof fetch } = {}
 ): ActorToolRegistry {
-  return createActorAgentTools({
+  return createLlmToolRegistry({
     llm: createBrowserMlxLlmProvider({
       config: resolveBrowserMlxProviderConfig(input.storage),
       fetchImpl: input.fetchImpl,

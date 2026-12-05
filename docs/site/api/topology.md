@@ -75,7 +75,7 @@ Each actor in a topology exposes factories for UI consumption:
 | `actor.commands(opts)` | Command-capable `send` / `ask` surface using command-only gateway subscribe mode. |
 | `actor.session(opts)` | Explicit `{ readModel, commands, close }` lifecycle bundle. |
 
-`opts` is `GatewaySourceOptions` — gateway/transport config
+`opts` is `GatewaySourceOptions` from `@actor-web/runtime/browser` — gateway config
 (`{ gateway: { url, scope?, auth? }, streamId?, createSocket?, clientVersion? }`),
 **not** actor identity. The actor identity comes from the topology path
 (`topology.actors.<key>`). `gateway.scope.params` requests product filters

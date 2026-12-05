@@ -7,7 +7,7 @@ import { planLabel } from './stages.js';
 import { type StageCompletion, teamBehavior } from './team-protocol.js';
 
 it('admits once, rejects foreign, stale and replayed completions, and records only accepted evidence', async () => {
-  const { Address } = await import('@actor-web/runtime/browser');
+  const { Address } = await import('@actor-web/runtime');
   const { startTeams } = await import('./teams.js');
   const app = await startTeams();
   try {
@@ -66,7 +66,7 @@ it('keeps both Plan sessions and Team mailboxes live without AsyncLocalStorage, 
   vi.resetModules();
   const [{ startTeams }, { Address, parse }] = await Promise.all([
     import('./teams.js'),
-    import('@actor-web/runtime/browser'),
+    import('@actor-web/runtime'),
   ]);
   let release = () => {};
   const gate = new Promise<void>((resolve) => {

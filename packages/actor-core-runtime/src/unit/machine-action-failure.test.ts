@@ -288,7 +288,16 @@ describe('MachineActor synchronous XState action faults', () => {
     const tsup = createRequire(import.meta.url).resolve('tsup/dist/cli-default.js');
     const bundle = spawnSync(
       process.execPath,
-      [tsup, 'src/index.ts', '--format', 'cjs', '--out-dir', bundleDir, '--silent'],
+      [
+        tsup,
+        'src/index.ts',
+        'src/machine-actor.ts',
+        '--format',
+        'cjs',
+        '--out-dir',
+        bundleDir,
+        '--silent',
+      ],
       { cwd: packageRoot, encoding: 'utf8', timeout: 12_000 }
     );
     expect(bundle.error).toBeUndefined();
@@ -354,7 +363,7 @@ describe('MachineActor synchronous XState action faults', () => {
     'replace-in-domain-getter',
     'native-error-brand',
     'portable-error-brand',
-  ])('preserves public wrapper behavior: %s', (scenario) => {
+  ])('preserves internal wrapper behavior: %s', (scenario) => {
     if (!bundleDir) throw new Error('Witness bundle was not built');
     const native = nativeExitScenarios.includes(scenario);
     const child = spawnSync(
@@ -362,7 +371,7 @@ describe('MachineActor synchronous XState action faults', () => {
       [
         '--unhandled-rejections=strict',
         'src/unit/fixtures/machine-reentrancy.cjs',
-        join(bundleDir, 'index.cjs'),
+        join(bundleDir, 'machine-actor.cjs'),
         scenario,
       ],
       {

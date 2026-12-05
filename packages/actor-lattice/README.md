@@ -34,6 +34,11 @@ checkout routes both activations and timeout notifications by `actorKey`.
 | `createLatticeActor(...)` | Build a lattice actor behavior directly |
 | `createEventStoreLatticeJournal(...)` | Event-store-backed journal seam for replay |
 
+Implement `LatticeJournal` to use a custom journal or `LatticeRuntimeScheduler`
+to control timeout checks. Use the declaration and inspection functions above
+instead of reading or writing topology metadata keys directly. Use
+`createContentHash` to hash artifact data; the underlying serializer is internal.
+
 ## When to use it
 
 Use a direct `send` or `ask` to assign work to a known actor, and ordinary

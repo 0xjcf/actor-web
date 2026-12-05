@@ -18,6 +18,24 @@ try {
 }
 
 const require = createRequire(import.meta.url);
+for (const entry of [await import('@actor-web/agent/loop'), require('@actor-web/agent/loop')]) {
+  assert.deepEqual(Object.keys(entry).sort(), [
+    'LLM_TOOL_NAME',
+    'createAgentLoopBehavior',
+    'createLlmToolRegistry',
+  ]);
+  assert.equal(entry.LLM_TOOL_NAME, 'llm');
+  const message = { role: 'assistant', content: 'checked' };
+  const tools = entry.createLlmToolRegistry({ llm: () => ({ ok: true, value: { message } }) });
+  assert.deepEqual(
+    await tools.llm(
+      { messages: [{ role: 'user', content: 'check' }], tools: [] },
+      { signal: new AbortController().signal, actorId: 'fixture', nodeAddress: 'local' }
+    ),
+    { ok: true, value: { message } }
+  );
+}
+
 for (const entry of [
   await import('@actor-web/agent/terminal'),
   require('@actor-web/agent/terminal'),
@@ -26,8 +44,6 @@ for (const entry of [
   assert.equal(typeof entry.createTerminalTraceReporter(), 'function');
 }
 for (const entry of [await import('@actor-web/agent'), require('@actor-web/agent')]) {
-  assert.equal(typeof entry.createLlmToolRegistry, 'function');
-  assert.equal(entry.createLlmToolRegistry, entry.createActorAgentToolRegistry);
   assert.equal(entry.AGENT_TRACE_SCHEMA_VERSION, 1);
   const summary = {
     runId: 'fixture',

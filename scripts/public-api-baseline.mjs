@@ -15,6 +15,25 @@ export const columns = [
 export const surfaceKey = (entry, name, kind) =>
   kind === 'binary' ? `${entry}:bin:${name}` : `${entry}:${name}`;
 
+// Refreshing the compatibility inventory must not legitimize a second import path.
+export function comparePrimaryValues(applicationApi, measured) {
+  const differences = [];
+  for (const [owner, names] of Object.entries(applicationApi)) {
+    for (const name of names) {
+      const kind = measured.get(surfaceKey(owner, name, 'value'))?.kind;
+      if (kind !== 'value' && kind !== 'value+type') {
+        differences.push(`missing canonical value ${owner}:${name}`);
+      }
+      for (const row of measured.values()) {
+        if (row.name === name && row.entry !== owner && row.kind !== 'binary') {
+          differences.push(`noncanonical export ${row.entry}:${name} (use ${owner})`);
+        }
+      }
+    }
+  }
+  return differences;
+}
+
 // The generator quotes every cell. Notes can contain commas, quotes and newlines.
 function* inventoryRecords(text) {
   const cell = /"((?:[^"]|"")*)"(,|\r?\n|$)/y;

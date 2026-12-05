@@ -1,21 +1,22 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  type ActorAgentLlmProvider,
-  type ActorAgentLlmRequest,
-  type ActorAgentLlmResult,
-  createActorAgentTools,
+import type {
+  ActorAgentLlmProvider,
+  ActorAgentLlmRequest,
+  ActorAgentLlmResult,
 } from '@actor-web/agent';
+import { createLlmToolRegistry } from '@actor-web/agent/loop';
+import type { ActorToolExecutionContext } from '@actor-web/runtime';
 import {
   type ActorMessage,
   type ActorRef,
   ask,
-  createActorSource,
+  createActorToolbox,
   type TypedActorAddress,
 } from '@actor-web/runtime';
-import type { ActorToolExecutionContext, BroadcastChannelLike } from '@actor-web/runtime/browser';
-import { createActorToolbox } from '@actor-web/runtime/browser';
+import { createActorSource } from '@actor-web/runtime/source';
+import type { BroadcastChannelLike } from '@actor-web/runtime/transport';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   createBrowserMlxLlmProvider,
@@ -2476,7 +2477,7 @@ describe('Mesh Pong transport parity', () => {
 
   it('starts one-player human plus MLX controller mode and emits bounded controller intents', async () => {
     const runtime = await startMeshPongLocal({
-      tools: createActorAgentTools({
+      tools: createLlmToolRegistry({
         llm: createFakeMlxProvider(
           () =>
             `{"targetY":${PONG_FIELD.height - PONG_FIELD.paddleHeight},"biasY":0,"maxStep":999,"label":"planner-target"}`
@@ -2542,7 +2543,7 @@ describe('Mesh Pong transport parity', () => {
       '{"targetY":"NaN","biasY":0,"maxStep":10}',
     ]) {
       const runtime = await startMeshPongLocal({
-        tools: createActorAgentTools({
+        tools: createLlmToolRegistry({
           llm: createFakeMlxProvider(() => content),
         }),
       });
@@ -2792,7 +2793,7 @@ describe('Mesh Pong transport parity', () => {
   it('enforces controller timeout through actor tool execution', async () => {
     let observedSignal: AbortSignal | undefined;
     const runtime = await startMeshPongLocal({
-      tools: createActorAgentTools({
+      tools: createLlmToolRegistry({
         llm: (_request, context) => {
           observedSignal = context.signal;
           return new Promise<ActorAgentLlmResult>((_resolve, reject) => {
@@ -2853,7 +2854,7 @@ describe('Mesh Pong transport parity', () => {
         const registrations: number[] = [];
         const started = Date.now();
         const tools = createActorToolbox(
-          createActorAgentTools({
+          createLlmToolRegistry({
             llm: (_request, context) => {
               toolSignal = context.signal;
               context.signal.addEventListener('abort', () => aborts++);
@@ -2933,7 +2934,7 @@ describe('Mesh Pong transport parity', () => {
       const pending = createDeferred<ActorAgentLlmResult>();
       let signal: AbortSignal | undefined;
       const tools = createActorToolbox(
-        createActorAgentTools({
+        createLlmToolRegistry({
           llm: (_request, context) => {
             signal = context.signal;
             return pending.promise;
@@ -2969,7 +2970,7 @@ describe('Mesh Pong transport parity', () => {
 
   it('starts LLM-vs-LLM mode through controller actors with a deterministic fake provider', async () => {
     const runtime = await startMeshPongLocal({
-      tools: createActorAgentTools({
+      tools: createLlmToolRegistry({
         llm: createFakeMlxProvider((request) =>
           JSON.parse(request.messages.at(-1)?.content ?? '{}').side === 'left'
             ? '{"targetY":0,"biasY":0,"maxStep":12,"label":"planner-target"}'
@@ -4847,8 +4848,8 @@ describe('Mesh Pong transport parity', () => {
       'utf8'
     );
 
-    expect(loopSource).toContain("from '@actor-web/runtime/browser'");
-    expect(loopSource).not.toContain("import { defineBehavior } from '@actor-web/runtime';");
+    expect(loopSource).toContain("from '@actor-web/runtime'");
+    expect(loopSource).not.toContain('@actor-web/runtime/node');
     expect(websocketMode).not.toContain('@actor-web/runtime/node');
     expect(websocketMode).not.toContain('websocket-host');
   });

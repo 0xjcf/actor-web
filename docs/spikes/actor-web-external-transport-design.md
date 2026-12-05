@@ -59,25 +59,22 @@ hexagonal boundary or the actor model.
   - sequence-gap resync on a live connection; ordinary browser gateway
     handles need a fresh source after disconnect (see
     [recovery guidance](../site/concepts/sources-and-gateway.md#recovering-from-a-disconnect))
-- runtime gateway exports now cover:
-  - `createRuntimeGatewayHub`
-  - `createRuntimeGatewaySource`
-  - client and server gateway frame types
-  - command-capable `send`/`ask` host frames with `ack`/`reply`
-  - scope descriptors and scope resolver contract
-  - gateway error codes
-  - stream sequencing, status, and resync behavior
+- runtime gateway integration uses:
+  - `createRuntimeGatewayHub`, `createRuntimeGatewayReadModelSource`,
+    `RuntimeGatewayScopeResolver`, and `RuntimeGatewayScopeError` from
+    `@actor-web/runtime/node`
+  - command-capable `send`/`ask` and projection handles from
+    `@actor-web/runtime/browser`
+  - internal protocol plumbing for frame validation, stream sequencing, status,
+    and resync
 - the Ignite headless example now has a server-owned runtime gateway path:
   - a Node logistics runtime owns the shipment actor
   - a browser/Ignite host consumes snapshots, events, status, and commands over
     a gateway WebSocket
   - service-worker and in-memory modes remain topology proofs/fallbacks
-- runtime transport contract exports now cover:
-  - `RuntimeNodeIdentity`
-  - `RuntimeTransportFrame`
-  - `RuntimeTransportHandshake`
-  - `RUNTIME_TRANSPORT_PROTOCOL_VERSION`
-  - identity, handshake, and frame validation helpers
+- `@actor-web/runtime/transport` exposes `MessageTransport`,
+  `RemoteMessageRouter`, transport factories, discovery, status, and telemetry.
+  Wire frames, handshake versions, and validation helpers are internal.
 - Node WebSocket transport prove-out now covers:
   - `NodeWebSocketMessageTransport`
   - localhost listener lifecycle

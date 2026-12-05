@@ -185,7 +185,7 @@ guard for the topology-independence guarantee from spike
 ## The invariant — define once
 
 ```ts
-import { LLM_TOOL_NAME } from '@actor-web/agent';
+import { LLM_TOOL_NAME } from '@actor-web/agent/loop';
 import { actor, defineTopology, node, tool } from '@actor-web/runtime/topology';
 import { createPlayerSessionBehavior, matchCoordinatorBehavior } from './pong-behaviors';
 import { createPlayerSessionActorId, PONG_NODE_ADDRESSES } from './pong-contract';

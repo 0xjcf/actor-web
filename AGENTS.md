@@ -22,6 +22,9 @@ planning index is `docs/work-queue.md`; Actor-Web does not own the board.
   Author commands with `defineBehavior().on({ ... })`; import all placements
   (`defineTopology`, `actor`, `node`, `tool`, `supervisor`) from `@actor-web/runtime/topology`.
   Use `startRuntime` by default, `createActorSystem` only for host-owned spawning.
+  Import these core factories from `@actor-web/runtime` even in browser or
+  worker code. Use the [entry-point map](docs/site/api/index.md#entry-points)
+  for adapters, rather than broad barrels or private package files.
   Use root `createAgent` and `agent.run()` for a bounded assignment. Keep host,
   test, and adapter imports in examples that actually teach those capabilities.
 

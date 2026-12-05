@@ -1,7 +1,7 @@
 /** @jsxImportSource ignite-element/jsx */
 
 import '@ignite-element/renderer/jsx';
-import { parse } from '@actor-web/runtime/browser';
+import { parse } from '@actor-web/runtime';
 import { igniteCore } from 'ignite-element/actor-web/web';
 import styles from './ignite-headless-host-element.css?raw';
 import { logisticsClient } from './logistics-browser-client';

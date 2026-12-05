@@ -5178,18 +5178,6 @@ export class ActorSystemImpl implements ActorSystem {
     };
   }
 
-  /**
-   * Spawn an event collector actor for testing purposes
-   */
-  async spawnEventCollector(options: { id: string; autoStart?: boolean }): Promise<ActorRef> {
-    // Import EventCollectorActor behavior
-    const { createEventCollectorBehavior } = await import('./testing/event-collector.js');
-
-    const behavior = createEventCollectorBehavior();
-
-    return this.spawn(behavior, { id: options.id });
-  }
-
   // ============================================================================
   // TEST SYNCHRONIZATION UTILITIES
   // ============================================================================

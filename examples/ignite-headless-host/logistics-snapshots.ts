@@ -1,5 +1,6 @@
-import type { ActorSnapshot, ActorSourceSnapshot } from '@actor-web/runtime/browser';
-import { actorSnapshotToSourceSnapshot } from '@actor-web/runtime/browser';
+import type { ActorSnapshot } from '@actor-web/runtime';
+import type { ActorSourceSnapshot } from '@actor-web/runtime/source';
+import { actorSnapshotToSourceSnapshot } from '@actor-web/runtime/source';
 import { createInitialShipmentContext, type ShipmentContext } from './logistics-contract';
 import { logistics } from './logistics-topology';
 

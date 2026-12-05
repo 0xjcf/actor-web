@@ -185,8 +185,9 @@ uses `serveHttp(runtime).for(logistics.actors.shipment)` for REST
 ingress routes. `worker-websocket-runtime.ts` starts the WebWorker runtime node
 with `startNode` and the browser runtime transport options.
 `worker-runtime.ts` starts the Service Worker proof node with the same
-`startNode` API and a `createMessagePortTransport` adapter, so
-service-worker ownership remains part of the shared topology while
+`startNode` API from `@actor-web/runtime/browser` and the
+`createMessagePortTransport` adapter from `@actor-web/runtime/transport`.
+Service-worker ownership remains part of the shared topology while
 service-worker registration stays in the example browser shell.
 
 ## Demo Flow

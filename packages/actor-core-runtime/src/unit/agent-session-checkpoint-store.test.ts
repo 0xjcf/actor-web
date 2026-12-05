@@ -10,6 +10,7 @@ import {
   parseAgentSessionCheckpointEnvelope,
 } from '../agent-session-checkpoint-store.js';
 import * as browserEntry from '../browser.js';
+import * as executionEntry from '../execution-entry.js';
 import * as rootEntry from '../index.js';
 import * as nodeEntry from '../node.js';
 
@@ -980,9 +981,9 @@ describe('agent session checkpoint store', () => {
 
 describe('agent session checkpoint exports', () => {
   it('keeps provider-neutral checkpoint contracts on the root entrypoint and node durability on the node entrypoint', () => {
-    expect(rootEntry.createInMemoryAgentSessionCheckpointStore).toBeTypeOf('function');
-    expect(rootEntry.createAgentSessionCheckpointEnvelope).toBeTypeOf('function');
-    expect(rootEntry.parseAgentSessionCheckpointEnvelope).toBeTypeOf('function');
+    expect(executionEntry.createInMemoryAgentSessionCheckpointStore).toBeTypeOf('function');
+    expect(executionEntry.createAgentSessionCheckpointEnvelope).toBeTypeOf('function');
+    expect(executionEntry.parseAgentSessionCheckpointEnvelope).toBeTypeOf('function');
     expect(nodeEntry.createNodeFileSystemAgentSessionCheckpointStore).toBeTypeOf('function');
     expect('createNodeFileSystemAgentSessionCheckpointStore' in rootEntry).toBe(false);
     expect('createNodeFileSystemAgentSessionCheckpointStore' in browserEntry).toBe(false);

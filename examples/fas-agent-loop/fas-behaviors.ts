@@ -1,5 +1,5 @@
 import type { LatticeEvent } from '@actor-web/lattice';
-import { defineBehavior, defineFSM } from '@actor-web/runtime/browser';
+import { defineBehavior, defineFSM } from '@actor-web/runtime';
 import type { AllowedToolRegistry, TypedDefineActor } from '@actor-web/runtime/topology';
 import type {
   FasAgentRole,

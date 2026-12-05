@@ -536,32 +536,6 @@ export interface ActorSystem {
     options: ActorSubscribeOptions<TEventType>
   ): Promise<() => Promise<void>>;
 
-  /**
-   * Spawn an event collector actor for testing purposes
-   *
-   * Event collectors use pure actor patterns to collect events via message passing.
-   * They respond to control messages (GET_EVENTS, CLEAR_EVENTS, START/STOP_COLLECTING)
-   * and collect all other messages as events.
-   *
-   * @param options - Collector configuration
-   * @param options.id - Optional ID for the collector actor
-   * @param options.autoStart - Whether to start collecting immediately (default: true)
-   * @returns Promise resolving to the collector actor PID
-   *
-   * @example
-   * ```typescript
-   * const collector = await system.spawnEventCollector({ id: 'test-collector' });
-   *
-   * // Subscribe collector to events
-   * await system.subscribe(publisher, { subscriber: collector });
-   *
-   * // Get collected events using ask pattern
-   * const result = await collector.ask({ type: 'GET_EVENTS' });
-   * log.debug('Collected events:', result.events);
-   * ```
-   */
-  spawnEventCollector(options?: { id?: string; autoStart?: boolean }): Promise<ActorRef>;
-
   // ============================================================================
   // TEST SYNCHRONIZATION UTILITIES
   // ============================================================================

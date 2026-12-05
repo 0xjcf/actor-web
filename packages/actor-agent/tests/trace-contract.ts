@@ -7,7 +7,8 @@ import type {
   AgentTraceModelRequest,
   AgentTracePayload,
 } from '@actor-web/agent';
-import type { ActorEventEnvelope, JsonValue } from '@actor-web/runtime';
+import type { JsonValue } from '@actor-web/runtime';
+import type { ActorEventEnvelope } from '@actor-web/runtime/source';
 
 // Compile-time contract tests, included by the public ESM consumption fixture.
 const input = { status: 'captured', value: { before: 114, after: 342 } } as const;

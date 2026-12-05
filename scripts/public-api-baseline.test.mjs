@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { columns, compareCheckout } from './public-api-baseline.mjs';
+import { columns, compareCheckout, comparePrimaryValues } from './public-api-baseline.mjs';
 
 const csv = (...records) =>
   [columns, ...records]
@@ -33,12 +33,26 @@ test('compares only checkout facts, not release-only names, notes, or tiers', ()
   assert.throws(() => compareCheckout(baseline.slice(0, -1), new Map()), /Malformed inventory/);
 });
 
+test('primary values must exist on their owning entry and nowhere else', () => {
+  const policy = { fixture: ['run'] };
+  const canonical = { entry: 'fixture', name: 'run', kind: 'value' };
+  const rows = new Map([['fixture:run', canonical]]);
+  assert.deepEqual(comparePrimaryValues(policy, rows), []);
+  rows.set('fixture:run', { ...canonical, kind: 'type' });
+  rows.set('fixture/other:run', { ...canonical, entry: 'fixture/other' });
+  assert.deepEqual(comparePrimaryValues(policy, rows), [
+    'missing canonical value fixture:run',
+    'noncanonical export fixture/other:run (use fixture)',
+  ]);
+});
+
 test('built package matches, then reports drift without updating the baseline', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'public-api-test-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pkg = join(cwd, 'packages/fixture');
   mkdirSync(join(pkg, 'dist'), { recursive: true });
   mkdirSync(join(cwd, 'docs'));
+  writeFileSync(join(cwd, 'docs/application-api.json'), '{}');
   const write = (path, text) => writeFileSync(join(pkg, path), text);
   const target = {
     import: { types: './dist/index.d.ts', default: './dist/index.js' },

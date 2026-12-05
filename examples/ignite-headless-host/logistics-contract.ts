@@ -1,8 +1,4 @@
-import {
-  type ActorRequest,
-  type ActorTransitionErrorValue,
-  Address,
-} from '@actor-web/runtime/browser';
+import { type ActorRequest, type ActorTransitionErrorValue, Address } from '@actor-web/runtime';
 
 export type ShipmentStatus =
   | 'idle'

@@ -10,7 +10,8 @@
  * @author Actor-Web Team
  */
 
-export { type LoadModuleOptions, type LoadResult, loadModuleExport } from './host/load-module.js';
+import { getPackageInfo } from './package-info.js';
+
 // Runtime host
 export {
   type CommandContext,
@@ -26,20 +27,7 @@ export {
   type RuntimeHostReadinessStatus,
   type RuntimeHostRemoteOptions,
   type RuntimeHostStatus,
-  splitExecScript,
 } from './host/runtime-host.js';
-
-// Package metadata (ES module-compatible)
-export {
-  getDescriptionSync,
-  getNameSync,
-  getPackageInfo,
-  getVersionSync,
-  initializePackageInfo,
-  type PackageInfo,
-} from './package-info.js';
-
-import { getPackageInfo } from './package-info.js';
 
 /**
  * Get CLI package information asynchronously.

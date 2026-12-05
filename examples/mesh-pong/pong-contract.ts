@@ -1,4 +1,4 @@
-import type { ActorRequest } from '@actor-web/runtime/browser';
+import type { ActorRequest } from '@actor-web/runtime';
 
 export const DEFAULT_PONG_SEED = 42;
 

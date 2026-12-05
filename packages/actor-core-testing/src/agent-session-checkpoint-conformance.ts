@@ -5,7 +5,7 @@ import {
   type AgentSessionCheckpointWriteOutcome,
   createAgentSessionCheckpointEnvelope,
   deriveAgentSessionCheckpointRehydration,
-} from '@actor-web/runtime';
+} from '@actor-web/runtime/execution';
 
 export interface AgentSessionCheckpointConformanceFixture {
   readonly packageName: '@actor-web/testing';

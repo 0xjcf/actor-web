@@ -1,4 +1,4 @@
-import type { RuntimePeerDiscoveryRecord } from '@actor-web/runtime';
+import type { RuntimePeerDiscoveryRecord } from '@actor-web/runtime/transport';
 import {
   applyMeshDirectoryEntry,
   createMeshDirectoryState,

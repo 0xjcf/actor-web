@@ -1,13 +1,13 @@
 ---
 title: "@actor-web/testing"
-description: XState reachability analysis and conformance helpers for Actor-Web hosts.
+description: Collect emitted actor events, analyze XState reachability, and test Actor-Web host conformance.
 ---
 
 # `@actor-web/testing`
 
 Use this package for XState reachability analysis or for testing host behavior
-against Actor-Web's conformance contracts. Both groups of helpers below are
-available from the root entry in published `0.3.0` and in the checkout.
+against Actor-Web's conformance contracts. Those helpers are available from the
+root entry in published `0.3.0` and in the checkout.
 
 ```bash
 pnpm add -D @actor-web/testing@0.3.0
@@ -15,6 +15,16 @@ pnpm add -D @actor-web/testing@0.3.0
 
 The XState helpers do not measure which transitions your tests execute. See the
 [runnable reachability example](/guides/testing-actors#analyze-the-machine).
+
+## `collectActorEvents(source, options?)`
+
+In the **checkout**, import `collectActorEvents` from `@actor-web/testing` to
+record live output from an actor's read model. Use `options.types` to select
+event types. `events()` returns a fresh array of the events observed so far;
+it does not replay earlier events or wait for in-flight work. `close()` stops
+recording without closing the underlying read model. Subscribe before sending a
+command, then wait for the outcome your test depends on before reading the
+recording.
 
 ## `analyzeStateMachine(machine)`
 

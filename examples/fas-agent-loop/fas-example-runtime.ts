@@ -1,4 +1,5 @@
-import type { ActorMessage, GatewaySocket, TypedActorAddress } from '@actor-web/runtime/browser';
+import type { ActorMessage, TypedActorAddress } from '@actor-web/runtime';
+import type { GatewaySocket } from '@actor-web/runtime/browser';
 import { type ServedNode, serveNode } from '@actor-web/runtime/node';
 import { FAS_AGENT_TOOL_ACCESS, type FasAgentRole } from './fas-contract';
 import { createFasTaskLoop, type FasAgentPorts } from './fas-task-loop';

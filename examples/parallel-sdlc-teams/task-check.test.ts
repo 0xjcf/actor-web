@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { createActorReadModelSource, createActorSystem } from '@actor-web/runtime/browser';
+
+import { createActorSystem } from '@actor-web/runtime';
+import { createActorReadModelSource } from '@actor-web/runtime/source';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { checkout, profile } from './scenario.js';
 import {

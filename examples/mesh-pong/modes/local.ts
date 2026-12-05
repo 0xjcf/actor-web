@@ -1,5 +1,5 @@
-import type { ActorToolRegistry } from '@actor-web/runtime/browser';
-import { startRuntime } from '@actor-web/runtime/browser';
+import type { ActorToolRegistry } from '@actor-web/runtime';
+import { startRuntime } from '@actor-web/runtime';
 import { createPongClientNodeAddress } from '../pong-contract';
 import { createPongControllerTools } from '../pong-controller';
 import { createPongTopology } from '../pong-topology';

@@ -44,7 +44,7 @@ frames the gateway captured, not events emitted while that stream was detached.
 The gateway is the consumer-facing boundary, *not* the inter-node
 [transport](/concepts/transport).
 
-`opts` is `GatewaySourceOptions`: gateway/transport configuration
+`opts` is `GatewaySourceOptions` from `@actor-web/runtime/browser`: gateway configuration
 (`{ gateway: { url, scope?, auth? } }`, `streamId?`, `createSocket?`,
 `clientVersion?`), not actor identity. The actor is already fixed by which
 factory you called. `gateway.scope.kind` defaults to the topology actor key
@@ -63,8 +63,8 @@ such as tenant or document IDs; the built-in resolver matches the scope kind
 but does not filter by those parameters. For protected scopes, validate the
 requested scope against verified identity in `gateway.resolveScope`.
 Reject unauthorized scopes explicitly, for example by throwing
-`RuntimeGatewayScopeError('forbidden', 'Scope not allowed.')` from
-`@actor-web/runtime`. Returning `null` from the custom resolver leaves the
+`new RuntimeGatewayScopeError('forbidden', 'Scope not allowed.')` from
+`@actor-web/runtime/node`. Returning `null` from the custom resolver leaves the
 built-in resolver eligible to handle the request.
 
 Calling `.readModel()` hides command methods from that client handle; it does

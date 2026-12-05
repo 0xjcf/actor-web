@@ -1,4 +1,5 @@
-import type { ActorRef, ClosableSource, StartedNode } from '@actor-web/runtime/browser';
+import type { ActorRef } from '@actor-web/runtime';
+import type { ClosableSource, StartedNode } from '@actor-web/runtime/browser';
 import {
   type FasTaskBoardCommand,
   type FasTaskBoardContext,

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { raiseAdapterFailure } from '@actor-web/runtime';
+import { raiseAdapterFailure } from '@actor-web/runtime/node';
 
 const moduleDirectory =
   typeof __dirname === 'string' ? __dirname : dirname(fileURLToPath(import.meta.url));

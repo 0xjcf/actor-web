@@ -26,6 +26,7 @@
     "lib": ["DOM", "DOM.Iterable", "ES2022"],
     "types": [],
     "paths": {
+      "@actor-web/agent/loop": ["./packages/actor-agent/src/loop.ts"],
       "@/*": ["./src/*"],
       "@/core/*": ["./src/core/*"],
       "@/testing/*": ["./src/testing/*"],
@@ -33,6 +34,9 @@
       "@/styles/*": ["./src/styles/*"],
       "@/scripts/*": ["./src/scripts/*"],
       "@/app/*": ["./src/app/*"],
+      "@actor-web/runtime/execution": ["./packages/actor-core-runtime/src/execution-entry.ts"],
+      "@actor-web/runtime/transport": ["./packages/actor-core-runtime/src/transport-entry.ts"],
+      "@actor-web/runtime/source": ["./packages/actor-core-runtime/src/source.ts"],
       "@actor-web/runtime": ["./packages/actor-core-runtime/src/index.ts"],
       "@actor-web/runtime/event-sourcing": [
         "./packages/actor-core-runtime/src/event-sourcing-entry.ts"

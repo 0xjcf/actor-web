@@ -2,10 +2,10 @@ import { defineConfig } from 'tsup';
 
 export default defineConfig([
   {
-    entry: ['src/index.ts', 'src/runner.ts', 'src/terminal.ts'],
+    entry: ['src/index.ts', 'src/loop.ts', 'src/runner.ts', 'src/terminal.ts'],
     format: ['cjs', 'esm'],
     platform: 'browser',
-    // Root and runner must share their hosted factory and error constructor in either format.
+    // A raw runner failure uses the root error constructor in either format.
     splitting: true,
   },
   {

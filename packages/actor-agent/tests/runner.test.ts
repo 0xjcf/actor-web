@@ -1,33 +1,33 @@
 import { runInNewContext } from 'node:vm';
+import { startRuntime } from '@actor-web/runtime';
 import {
   type AgentExecutionEventReceipt,
   parseAgentExecutionTrace,
-  startRuntime,
-} from '@actor-web/runtime/browser';
+} from '@actor-web/runtime/execution';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import type {
-  ActorAgentLlmMessage,
-  ActorAgentLlmProvider,
-  ActorAgentLlmRequest,
-  ActorAgentLlmResult,
-  ActorAgentToolCall,
-  AgentTraceEvent,
+import {
+  type ActorAgentLlmMessage,
+  type ActorAgentLlmProvider,
+  type ActorAgentLlmRequest,
+  type ActorAgentLlmResult,
+  type ActorAgentToolCall,
+  AgentRunnerError,
+  type AgentToolHandler,
+  type AgentTraceEvent,
+  createAgent,
 } from '../src/index.js';
-import { createAgent } from '../src/index.js';
 import type { AgentRunRequest, AgentToolExample } from '../src/portable.js';
 import {
-  AgentRunnerError,
   type AgentRunnerOptions,
-  type AgentToolHandler,
   createAgentRunner,
   type ObservedAgentRunHandle,
 } from '../src/runner.js';
 import { createExecutionEvidence } from '../src/runner-evidence.js';
 import { defineTool, structured } from '../src/zod.js';
 
-vi.mock('@actor-web/runtime/browser', async (importOriginal) => {
-  const runtime = await importOriginal<typeof import('@actor-web/runtime/browser')>();
+vi.mock('@actor-web/runtime', async (importOriginal) => {
+  const runtime = await importOriginal<typeof import('@actor-web/runtime')>();
   return { ...runtime, startRuntime: vi.fn(runtime.startRuntime) };
 });
 
@@ -2115,9 +2115,7 @@ describe('local actor runtime runner', () => {
 
   it('keeps admission closed while the owned stop promise is pending', async () => {
     const original = (
-      await vi.importActual<typeof import('@actor-web/runtime/browser')>(
-        '@actor-web/runtime/browser'
-      )
+      await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime')
     ).startRuntime;
     const stopRequested = deferred();
     const stopGate = deferred();
@@ -2160,9 +2158,8 @@ describe('local actor runtime runner', () => {
   });
 
   it('closes a late-started runtime without dispatching', async () => {
-    const { startRuntime: original } = await vi.importActual<
-      typeof import('@actor-web/runtime/browser')
-    >('@actor-web/runtime/browser');
+    const { startRuntime: original } =
+      await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime');
     const startup = deferred();
     const stopped = deferred();
     runtimeStart.mockImplementationOnce(async (topology, options) => {
@@ -2201,9 +2198,8 @@ describe('local actor runtime runner', () => {
   });
 
   it('rejects success and remains fenced when owned stop fails', async () => {
-    const { startRuntime: original } = await vi.importActual<
-      typeof import('@actor-web/runtime/browser')
-    >('@actor-web/runtime/browser');
+    const { startRuntime: original } =
+      await vi.importActual<typeof import('@actor-web/runtime')>('@actor-web/runtime');
     runtimeStart.mockImplementationOnce(async (topology, options) => {
       const host = await original(topology, options);
       return {

@@ -1,5 +1,5 @@
 import type { ActorRef } from '@actor-web/runtime';
-import { ask } from '@actor-web/runtime/browser';
+import { ask } from '@actor-web/runtime';
 import type { ActorWebSource } from 'ignite-element/actor-web';
 import { igniteCore } from 'ignite-element/actor-web';
 import {

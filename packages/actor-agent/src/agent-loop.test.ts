@@ -1,8 +1,8 @@
+import { createActorToolbox } from '@actor-web/runtime';
 import {
-  createActorToolbox,
   createAgentSessionCheckpointEnvelope,
   createInMemoryAgentSessionCheckpointStore,
-} from '@actor-web/runtime';
+} from '@actor-web/runtime/execution';
 import { describe, expect, it, vi } from 'vitest';
 
 type ActorAgentLlmProvider = (
@@ -26,7 +26,7 @@ type AgentLoopBehaviorHarness = {
 
 type AgentModule = {
   readonly LLM_TOOL_NAME: 'llm';
-  createActorAgentToolRegistry(input: {
+  createLlmToolRegistry(input: {
     readonly llm: ActorAgentLlmProvider;
   }): Record<string, (...args: readonly unknown[]) => unknown>;
   createAgentLoopBehavior(options?: {
@@ -114,7 +114,7 @@ function createAgentParams(input: {
 
 async function loadAgentModule(): Promise<AgentModule | null> {
   try {
-    return (await import('./index.js')) as AgentModule;
+    return (await import('./loop.js')) as AgentModule;
   } catch {
     return null;
   }
@@ -142,7 +142,7 @@ describe('@actor-web/agent llm tool', () => {
       observedActorId: context.actorId,
     }));
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -207,7 +207,7 @@ describe('@actor-web/agent loop behavior', () => {
     const behavior = agent.createAgentLoopBehavior({ system: 'You are a FAS planner.' });
     const tools = createActorToolbox(
       {
-        ...agent.createActorAgentToolRegistry({ llm: provider }),
+        ...agent.createLlmToolRegistry({ llm: provider }),
         'repo.diff': () => ({ ok: true, diff: 'changed files' }),
       },
       actorToolContext,
@@ -289,7 +289,7 @@ describe('@actor-web/agent loop behavior', () => {
     }));
     const behavior = agent.createAgentLoopBehavior({ system: 'You are a planner.' });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -363,7 +363,7 @@ describe('@actor-web/agent loop behavior', () => {
     });
     const tools = createActorToolbox(
       {
-        ...agent.createActorAgentToolRegistry({ llm: provider }),
+        ...agent.createLlmToolRegistry({ llm: provider }),
         'repo.diff': () => ({ ok: true, diff: 'changed files' }),
       },
       actorToolContext,
@@ -416,7 +416,7 @@ describe('@actor-web/agent loop behavior', () => {
     }));
     const behavior = agent.createAgentLoopBehavior();
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       []
     );
@@ -547,7 +547,7 @@ describe('@actor-web/agent loop behavior', () => {
     const firstBehavior = agent.createAgentLoopBehavior({ system: 'Default planner policy.' });
     const tools = createActorToolbox(
       {
-        ...agent.createActorAgentToolRegistry({ llm: provider }),
+        ...agent.createLlmToolRegistry({ llm: provider }),
         'repo.diff': () => ({ ok: true, diff: 'changed files' }),
       },
       actorToolContext,
@@ -692,7 +692,7 @@ describe('@actor-web/agent loop behavior', () => {
     });
     const resumedTools = createActorToolbox(
       {
-        ...agent.createActorAgentToolRegistry({ llm: provider }),
+        ...agent.createLlmToolRegistry({ llm: provider }),
         'repo.diff': () => ({ ok: true, diff: 'changed files' }),
       },
       actorToolContext,
@@ -786,7 +786,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const blockedTools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: blockedProvider }),
+      agent.createLlmToolRegistry({ llm: blockedProvider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -853,7 +853,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -908,7 +908,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -955,7 +955,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -1032,7 +1032,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -1131,7 +1131,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -1192,7 +1192,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -1254,7 +1254,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -1307,7 +1307,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({
+      agent.createLlmToolRegistry({
         llm: () => ({
           ok: true,
           value: {
@@ -1410,7 +1410,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -1548,7 +1548,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -1619,7 +1619,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -1692,7 +1692,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({
+      agent.createLlmToolRegistry({
         llm: () => ({
           ok: false,
           error: llmFailure,
@@ -1769,7 +1769,7 @@ describe('@actor-web/agent loop behavior', () => {
     const behavior = agent.createAgentLoopBehavior({ system: 'You are a FAS planner.' });
     const tools = createActorToolbox(
       {
-        ...agent.createActorAgentToolRegistry({ llm: provider }),
+        ...agent.createLlmToolRegistry({ llm: provider }),
         'repo.diff': () => ({ ok: true, diff: 'changed files' }),
         'repo.status': () => ({ ok: true, clean: false }),
       },
@@ -1882,7 +1882,7 @@ describe('@actor-web/agent loop behavior', () => {
     });
     const tools = createActorToolbox(
       {
-        ...agent.createActorAgentToolRegistry({ llm: provider }),
+        ...agent.createLlmToolRegistry({ llm: provider }),
         'repo.diff': () => ({ ok: true, diff: 'changed files' }),
         'repo.status': () => ({ ok: true, clean: false }),
       },
@@ -1995,7 +1995,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({ llm: provider }),
+      agent.createLlmToolRegistry({ llm: provider }),
       actorToolContext,
       [agent.LLM_TOOL_NAME]
     );
@@ -2128,7 +2128,7 @@ describe('@actor-web/agent loop behavior', () => {
       },
     });
     const tools = createActorToolbox(
-      agent.createActorAgentToolRegistry({
+      agent.createLlmToolRegistry({
         llm: () => ({
           ok: true,
           value: { message: { role: 'assistant', content: 'unused' } },
@@ -2199,7 +2199,7 @@ describe('@actor-web/agent loop behavior', () => {
     const behavior = agent.createAgentLoopBehavior({ system: 'You are a FAS planner.' });
     const tools = createActorToolbox(
       {
-        ...agent.createActorAgentToolRegistry({ llm: provider }),
+        ...agent.createLlmToolRegistry({ llm: provider }),
         'repo.diff': () => ({ ok: false, error: 'tool execution failed' }),
       },
       actorToolContext,

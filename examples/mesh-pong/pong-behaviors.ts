@@ -1,4 +1,4 @@
-import { defineBehavior, type ReplyOf } from '@actor-web/runtime/browser';
+import { defineBehavior, type ReplyOf } from '@actor-web/runtime';
 import {
   advanceBall,
   applyMatchControllerInput,

@@ -15,8 +15,12 @@ import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
-import applicationApi from '../docs/application-api.json' with { type: 'json' };
-import { columns, compareCheckout, surfaceKey } from './public-api-baseline.mjs';
+import {
+  columns,
+  compareCheckout,
+  comparePrimaryValues,
+  surfaceKey,
+} from './public-api-baseline.mjs';
 
 const require = createRequire(import.meta.url);
 const mode = process.argv[2];
@@ -25,88 +29,47 @@ assert.ok(
   'Pass --check or the path of an installed, trusted npm consumer.'
 );
 const manifest = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+const applicationApi = JSON.parse(readFileSync('docs/application-api.json', 'utf8'));
 const local = readdirSync('packages').map((name) => resolve('packages', name));
 const packages = local.filter(
   (dir) => existsSync(join(dir, 'package.json')) && !manifest(dir).private
 );
 
-// Proposed dispositions, not current export restrictions. Prefer conservative
-// extension status over removal where a consumer contract has not been ruled out.
-function recommend(entry, name, module, deprecated, kind) {
-  if (kind === 'binary') return ['operator', 'CLI host; not another actor programming model'];
-  if (deprecated) return ['compatibility', deprecated];
-  if (applicationApi[entry]?.includes(name) && kind !== 'type')
-    return ['primary', 'Canonical value import for checkout application examples'];
-  if (
-    /^testing\/(embedded-runtime-host|event-collector|timer-test-utils)/.test(module) ||
-    name === 'createTestTimerBehavior'
-  ) {
-    return ['move-to-testing', 'Offer from a test entry; retain the old import during migration'];
-  }
-  if (
-    /^(actor-event-bus|actor-instance|actor-symbols|machine-registry|auto-publishing|otp-message-plan-processor|messaging\/request-response|context-actor|machine-actor|stateless-actor)$/.test(
-      module
-    ) ||
-    /^(LATTICE_ACTOR_META|LATTICE_DEPENDENCIES_META|stableStringify|UnifiedActorBuilder|(?:Template|TemplateContext|TemplateMachine|Context|Machine)BehaviorBuilder)$/.test(
-      name
-    )
-  ) {
-    return [
-      'internal-candidate',
-      'Implementation machinery; audit consumers before removing the named export',
-    ];
-  }
-  if (entry === '@actor-web/labs-mesh')
-    return ['experimental', 'Opt-in mesh extension; not a core runtime guarantee'];
-  if (entry === '@actor-web/cli') {
-    return /^(package-info|host\/load-module)$/.test(module) || name === 'splitExecScript'
-      ? ['internal-candidate', 'Loader, parser or metadata plumbing; keep the host facade']
-      : ['operator', 'Supported programmatic host or operator contract'];
-  }
-  if (entry === '@actor-web/testing')
-    return ['testing', 'Test or conformance surface, not application setup'];
-  if (entry === '@actor-web/lattice') return ['extension', 'Opt-in artifact coordination'];
-  if (entry === '@actor-web/agent') {
-    return module === 'trace' || (module === 'agent-loop' && name !== 'ActorAgentLlmProvider')
-      ? [
-          'extension',
-          'Low-level provider/loop or opt-in trace contract; not another hosted agent API',
-        ]
-      : ['public-contract', 'Supporting hosted agent or provider contract'];
-  }
-  if (entry.startsWith('@actor-web/agent/'))
-    return ['extension', 'Custom runner, portable spec, schema, or terminal integration'];
-  if (entry.endsWith('/topology') || entry.endsWith('/source'))
-    return ['public-contract', 'Canonical topology DSL or ref-backed source contract'];
-  if (entry.endsWith('/event-sourcing') || entry.endsWith('/definition'))
-    return ['extension', 'Opt-in domain-specific entry point'];
-  if (module === 'integration/actor-source')
-    return ['prefer-specialized-entry', 'Document @actor-web/runtime/source for adapters'];
-  if (
-    /^(defineBehavior|defineFSM|startRuntime|createActorSystem|createReadModelClient|createClient|serveNode|startNode|serveHttp|ActorRequest|ActorRef|ActorMessage|ActorBehavior|ActorSystem|StartedLocalRuntime)$/.test(
-      name
-    )
-  ) {
-    return ['public-contract', 'Supporting actor, client or platform-specific host contract'];
-  }
-  if (
-    /^(agent-execution-contract|actor-tool-delivery|runtime-transport-|node-provider-|node-session-)/.test(
-      module
-    )
-  ) {
-    return [
-      'specialize',
-      'Keep needed host/provider/transport contracts public behind a focused entry; do not teach as root API',
-    ];
-  }
-  if (
-    /^(actor-web-client|actor-web-source|actor-ref|topology|serve-actor-web-|start-actor-web-node|request-reply|unified-actor-builder)/.test(
-      module
-    )
-  ) {
-    return ['public-contract', 'Type or factory supporting actors, clients or hosts'];
-  }
-  return ['extension', 'Keep available for advanced consumers; not required in getting started'];
+// The version-controlled baseline, not this label, authorizes each export.
+const roles = {
+  '@actor-web/runtime': [
+    'public-contract',
+    'Portable actor behavior, messaging, tools and lifecycle',
+  ],
+  '@actor-web/runtime/topology': ['public-contract', 'Topology and descriptor contracts'],
+  '@actor-web/runtime/source': ['extension', 'Ref-backed sources and observers'],
+  '@actor-web/runtime/browser': ['extension', 'Gateway clients and browser/worker hosts'],
+  '@actor-web/runtime/node': ['extension', 'Server, gateway and provider host adapters'],
+  '@actor-web/runtime/transport': [
+    'extension',
+    'Transport authoring, routing, discovery and telemetry',
+  ],
+  '@actor-web/runtime/execution': [
+    'extension',
+    'Execution admission, receipts, delivery and checkpoint contracts',
+  ],
+  '@actor-web/runtime/event-sourcing': ['extension', 'Event stores and projections'],
+  '@actor-web/runtime/definition': ['extension', 'Structural machine definition validation'],
+  '@actor-web/agent': ['public-contract', 'Hosted assignment, tracing and provider contracts'],
+  '@actor-web/agent/runner': ['extension', 'Raw assignment executor'],
+  '@actor-web/agent/portable': ['extension', 'Host-independent spec and runner binding'],
+  '@actor-web/agent/loop': ['extension', 'Host-driven agent actor and tool registry'],
+  '@actor-web/agent/zod': ['extension', 'Structured validation adapters'],
+  '@actor-web/agent/terminal': ['extension', 'Terminal trace reporting'],
+  '@actor-web/cli': ['operator', 'Programmatic runtime host or operator binary'],
+  '@actor-web/lattice': ['extension', 'Artifact coordination'],
+  '@actor-web/labs-mesh': ['experimental', 'Mesh membership, directory and routing'],
+  '@actor-web/testing': ['testing', 'Consumer tests and adapter conformance'],
+};
+function recommend(entry, name, kind) {
+  if (kind !== 'type' && applicationApi[entry]?.includes(name))
+    return ['primary', 'Canonical application import'];
+  return roles[entry] ?? ['unreviewed', 'New entry; review the supported consumer task'];
 }
 
 function declarations(program, file, entry, dir, pkg) {
@@ -118,11 +81,7 @@ function declarations(program, file, entry, dir, pkg) {
   return symbols.map((symbol) => {
     const name = symbol.name;
     let target = symbol;
-    let deprecated = '';
     for (;;) {
-      const tag = target.getJsDocTags(checker).find((tag) => tag.name === 'deprecated');
-      if (tag && !deprecated)
-        deprecated = ts.displayPartsToString(tag.text) || 'Deprecated in declarations';
       if (!(target.flags & ts.SymbolFlags.Alias)) break;
       target = checker.getImmediateAliasedSymbol(target);
       assert.ok(target, `Unresolved alias ${entry}:${name}`);
@@ -133,14 +92,13 @@ function declarations(program, file, entry, dir, pkg) {
     const declaration = target.declarations?.[0];
     assert.ok(declaration, `Unresolved ${entry}:${name}`);
     const origin = relative(join(dir, 'dist'), declaration.getSourceFile().fileName);
-    const module = origin.replace(/\.d\.(c|m)?ts$/, '');
     return {
       pkg: pkg.name,
       entry,
       name,
       kind,
       origin: `dist/${origin}`,
-      policy: recommend(entry, name, module, deprecated, kind),
+      policy: recommend(entry, name, kind),
     };
   });
 }
@@ -215,7 +173,7 @@ async function measure(dirs) {
       name,
       kind: 'binary',
       origin: target,
-      policy: recommend(pkg.name, name, '', '', 'binary'),
+      policy: recommend(pkg.name, name, 'binary'),
     });
   }
   return { rows, versions };
@@ -224,9 +182,14 @@ async function measure(dirs) {
 const checkout = await measure(packages);
 if (mode === '--check') {
   const baseline = 'docs/public-api-inventory.csv';
-  const diff = compareCheckout(readFileSync(baseline, 'utf8'), checkout.rows);
+  const diff = [
+    ...compareCheckout(readFileSync(baseline, 'utf8'), checkout.rows),
+    ...comparePrimaryValues(applicationApi, checkout.rows),
+  ];
   if (diff.length) {
-    console.error(`Public API differs from ${baseline}:\n${diff.join('\n')}`);
+    console.error(
+      `Public API differs from the reviewed inventory or canonical imports:\n${diff.join('\n')}`
+    );
     process.exitCode = 1;
   } else {
     console.log(`Public API matches ${baseline} (${checkout.rows.size} exports and binaries).`);
@@ -245,7 +208,7 @@ function printInventory(checkout, npm) {
     const row = current ?? published;
     const policy = current?.policy ?? [
       'release-only',
-      'Absent from checkout; document or restore a compatible migration before release',
+      'Published only; consult the breaking import migration guide',
     ];
     console.log(
       csv([

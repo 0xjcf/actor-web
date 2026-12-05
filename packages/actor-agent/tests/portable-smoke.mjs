@@ -11,9 +11,7 @@ const spec = {
 };
 const runner = { run: async ({ task }) => task.text };
 for (const portable of [esm, require('@actor-web/agent/portable')]) {
-  assert.equal(portable.createAgent, portable.bindAgentSpec);
-  for (const bind of [portable.bindAgentSpec, portable.createAgent]) {
-    const agent = bind(runner, spec);
-    assert.equal(await agent.run({ text: 'sample', signal: new AbortController().signal }), 6);
-  }
+  assert.equal('createAgent' in portable, false);
+  const agent = portable.bindAgentSpec(runner, spec);
+  assert.equal(await agent.run({ text: 'sample', signal: new AbortController().signal }), 6);
 }

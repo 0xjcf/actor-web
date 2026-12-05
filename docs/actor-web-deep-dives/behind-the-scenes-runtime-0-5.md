@@ -2,6 +2,10 @@
 
 Behind the scenes of Actor-Web · Runtime 0.5 and Agent 0.4 release preview · About 9 minutes on camera
 
+> This preview records the earlier candidate. For the current checkout's
+> package boundary and removed aliases, see
+> [Migrating existing imports](../site/api/index.md#migrating-existing-imports).
+
 ## Cold open: the missing receipt
 
 Watch the Checkout lane. Its worker has run a check, the candidate passed, and the worker has written down the result. Now we deliberately withhold the message that carries that result back. The Profile team goes all the way through Review and finishes its documentation. Checkout sits there saying **unknown**.
@@ -71,7 +75,7 @@ This is one **combined candidate**, including the release prepared on `main` but
 | `@actor-web/lattice` | 0.2.2 | 0.2.3 | 0.2.4 |
 | `@actor-web/cli`, `@actor-web/labs-mesh` | 0.1.1 | 0.1.2 | 0.1.3 |
 
-### What to change when upgrading
+### Import guidance for this preview (historical)
 
 - **Runtime:** Prefer `defineTopology`, `startNode`, `serveHttp`, `createClient`, `createReadModelClient`, and the `createGateway…Source` factories. Their older names remain aliases. The identity helper `createActor` is deprecated: pass the behavior directly and spawn it when you want a running actor. For typed asks, remove the caller’s reply type argument and declare the reply on the protocol or handler. Typed addresses and command-capable sources carry that contract too.
 - **Definitions:** `@actor-web/runtime/definition` checks flat XState v5 JSON against size, depth, state and transition limits and an action/guard manifest. It doesn’t execute the machine or authorize effects. The neutral `@actor-web/runtime/source` entry was **already** in published 0.3.0.

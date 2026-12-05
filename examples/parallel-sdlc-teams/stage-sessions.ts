@@ -1,5 +1,5 @@
 import type { ActorAddress } from '@actor-web/runtime';
-import { type ActorSystem, defineBehavior } from '@actor-web/runtime/browser';
+import { type ActorSystem, defineBehavior } from '@actor-web/runtime';
 import {
   type Assignment,
   ok,

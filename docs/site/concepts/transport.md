@@ -66,6 +66,9 @@ and dropped without blocking the publisher's emit.
 
 ## Practical guidance
 
+- Import `MessageTransport`, custom transport factories, discovery, status,
+  and telemetry from `@actor-web/runtime/transport` in the checkout.
+  Continue to start Node and worker hosts from `/node` and `/browser`.
 - Keep messages **JSON-serializable** — they may cross a wire.
 - Don't assume a global order across senders or continuity across reconnects.
 - Put durable state in adapters/stores, not actor memory, so a node restart

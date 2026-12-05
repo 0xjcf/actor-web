@@ -25,7 +25,7 @@ import { ActorSystemImpl, resolveSupervisionDecision } from '../actor-system-imp
 import type {
   ActorSupervisionPolicy as PublicActorSupervisionPolicy,
   ActorSupervisionStrategy as PublicActorSupervisionStrategy,
-} from '../index.js';
+} from '../topology-entry.js';
 import { defineBehavior } from '../unified-actor-builder.js';
 
 type SystemEventRecord = {
@@ -388,7 +388,7 @@ describe('per-actor supervision policies (behavioral)', () => {
     ).toBe(true);
   }, 20_000);
 
-  it('exports supervision policy types from the public runtime index', () => {
+  it('exports supervision policy types from the public topology entry', () => {
     const strategy: PublicActorSupervisionStrategy = 'restart';
     const policy: PublicActorSupervisionPolicy = { strategy, maxRestarts: 1, withinMs: 1000 };
 

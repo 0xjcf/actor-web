@@ -1,4 +1,4 @@
-import { createActorSystem, defineBehavior } from '@actor-web/runtime/browser';
+import { createActorSystem, defineBehavior } from '@actor-web/runtime';
 
 const pingBehavior = defineBehavior<{ type: 'START' }>().on({
   START: () => ({ reply: { type: 'PING' } as const }),

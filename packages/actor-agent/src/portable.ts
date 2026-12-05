@@ -89,6 +89,3 @@ export function bindAgentSpec<Content, Task extends object, Purpose extends stri
     },
   };
 }
-
-/** @deprecated Use `bindAgentSpec(runner, spec)` from `@actor-web/agent/portable`. */
-export const createAgent = bindAgentSpec;

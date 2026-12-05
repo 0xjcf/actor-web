@@ -1,14 +1,13 @@
 /// <reference types="node" />
 
 import { timingSafeEqual } from 'node:crypto';
+import type { ActorRef, ActorTransitionErrorValue } from '@actor-web/runtime';
+import { type ServedHttp, type ServedNode, serveHttp, serveNode } from '@actor-web/runtime/node';
 import type {
-  ActorRef,
-  ActorTransitionErrorValue,
   RuntimePeerStatus,
   RuntimeTransportStats,
   RuntimeTransportTelemetryObserver,
-} from '@actor-web/runtime';
-import { type ServedHttp, type ServedNode, serveHttp, serveNode } from '@actor-web/runtime/node';
+} from '@actor-web/runtime/transport';
 import type {
   DispatcherCommand,
   DispatcherContext,

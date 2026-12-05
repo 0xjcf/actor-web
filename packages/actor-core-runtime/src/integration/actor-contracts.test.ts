@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { assign, setup } from 'xstate';
 import type { ActorBehavior } from '../actor-system.js';
-import { createActorSystem, defineBehavior } from '../browser.js';
+import { createActorSystem, defineBehavior } from '../index.js';
 import { actor } from '../topology.js';
 
 it('keeps empty context stateful and resolves explicit replies without unwrapping reply fields', async () => {
@@ -162,9 +162,9 @@ it('spawns a machine builder and its built behavior with the same transitions an
 
 // CJS entry points are independently bundled; a node must honor the registration
 // made by the builder's entry point instead of looking only in its local registry.
-it('runs a browser-authored machine in the built CommonJS runtime', async () => {
+it('runs an ESM-authored machine in the built CommonJS runtime', async () => {
   const require = createRequire(import.meta.url);
-  const browser: typeof import('../browser.js') = require('@actor-web/runtime/browser');
+  const esm = await import('@actor-web/runtime');
   const runtime: typeof import('../index.js') = require('@actor-web/runtime');
   const system = runtime.createActorSystem({ nodeAddress: 'entries' });
   const machine = setup({ types: { events: {} as { type: 'FINISH' } } }).createMachine({
@@ -173,7 +173,7 @@ it('runs a browser-authored machine in the built CommonJS runtime', async () => 
   });
   await system.start();
   try {
-    const ref = await system.spawn(browser.defineBehavior().withMachine(machine));
+    const ref = await system.spawn(esm.defineBehavior().withMachine(machine));
     await expect(ref.ask({ type: 'FINISH' })).resolves.toMatchObject({ value: 'done' });
   } finally {
     await system.stop();

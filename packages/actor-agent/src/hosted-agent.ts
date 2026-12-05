@@ -1,12 +1,12 @@
-import type { JsonValue } from '@actor-web/runtime';
 import {
   type ActorToolbox,
   type ActorToolExecutionContext,
   type ActorToolExecutor,
-  type AgentExecutionTrace,
   createActorToolbox,
+  type JsonValue,
   startRuntime,
-} from '@actor-web/runtime/browser';
+} from '@actor-web/runtime';
+import type { AgentExecutionTrace } from '@actor-web/runtime/execution';
 import { actor, defineTopology, node, tool } from '@actor-web/runtime/topology';
 import {
   type ActorAgentLlmMessage,

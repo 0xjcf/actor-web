@@ -1,4 +1,4 @@
-import type { ActorToolExecutionContext } from '@actor-web/runtime/browser';
+import type { ActorToolExecutionContext } from '@actor-web/runtime';
 import { z } from 'zod';
 import type { AgentToolHandler } from './hosted-agent.js';
 import type {

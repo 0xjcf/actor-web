@@ -2,8 +2,8 @@ import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { describe, expect, it } from 'vitest';
 import type { ActorMessage } from '../actor-system.js';
 // AC10: the one-line authoring surface must be reachable from the PUBLIC entry point,
-// not the internal transport module path. Import from ../index.js on purpose.
-import { defineTransport } from '../index.js';
+// not the internal transport module path. Import from ../transport-entry.js on purpose.
+import { defineTransport } from '../transport-entry.js';
 
 function userMessage(type: string): ActorMessage {
   return { type, _timestamp: 1, _version: '1.0.0' } as ActorMessage;
@@ -105,10 +105,10 @@ describe('public transport authoring surface (AC10)', () => {
 
   it('does not leak the internal TransportCore contract through the public entry', async () => {
     // Type-level guarantee: only the sanctioned surface is public. TransportCore /
-    // TransportChannel / PeerLink are NOT importable from ../index.js — referencing
+    // TransportChannel / PeerLink are NOT importable from ../transport-entry.js — referencing
     // TransportCore off the public namespace must be a type error (@ts-expect-error proves
     // it is absent from the public surface) and absent at runtime.
-    const publicSurface = await import('../index.js');
+    const publicSurface = await import('../transport-entry.js');
     // @ts-expect-error — TransportCore is internal and must not be on the public surface.
     const leaked = publicSurface.TransportCore;
     expect(leaked).toBeUndefined();

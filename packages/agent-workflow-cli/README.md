@@ -7,13 +7,15 @@ provider-specific workflow policy.
 
 ## What ships
 
+<!-- CLI commands from src/cli/index.ts and programmatic entry points from src/index.ts. -->
+
 - `actor-web serve <topology>` starts an in-process or distributed host from a
   topology module.
 - `actor-web connect <topology> <gateway-url>` attaches a remote operator shell
   to an authenticated gateway.
+- `actor-web info` reports package and command information.
 - The programmatic API exports `createRuntimeHost`, `createRuntimeHostFromFile`,
-  `executeCommand`, `splitExecScript`, and the runtime-host types from the
-  package root.
+  `executeCommand`, `getCLIInfo`, and runtime-host types from the package root.
 
 ## Security defaults
 
@@ -111,6 +113,11 @@ if (started.ok) {
 ```
 
 ## Removed surface
+
+Use `createRuntimeHostFromFile` to host a topology module, `executeCommand` to
+run individual console commands, and `actor-web serve --exec` for command
+scripts. Use `getCLIInfo` for programmatic CLI information. The module loader,
+script parser, and low-level package metadata helpers are internal.
 
 The old git-workflow console (`save`, `ship`, `sync`, git actor coordination,
 and similar commands) is not part of the distributed runtime-host package and

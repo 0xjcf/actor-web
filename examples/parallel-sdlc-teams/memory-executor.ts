@@ -1,4 +1,4 @@
-import { type ActorSystem, defineBehavior } from '@actor-web/runtime/browser';
+import { type ActorSystem, defineBehavior } from '@actor-web/runtime';
 import {
   type ExecuteCheck,
   type LookupReceipt,

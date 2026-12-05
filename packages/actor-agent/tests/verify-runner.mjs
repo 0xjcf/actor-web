@@ -22,9 +22,18 @@ const events = [
   'LOCAL_CLEANUP_OUTCOME',
   'LOCAL_OUTPUT_VALIDATION',
 ];
-assert.equal(runner.createAgent, agent.createAgent);
-assert.equal(runner.AgentRunnerError, agent.AgentRunnerError);
-assert.deepEqual(await smoke(undefined, runner.createAgent), { text: 'verified' });
+function assertPublicEntries(hosted, raw) {
+  assert.deepEqual(Object.keys(hosted).sort(), [
+    'AGENT_TRACE_SCHEMA_VERSION',
+    'AgentRunnerError',
+    'createAgent',
+    'createLlmProvider',
+    'serializeAgentTraceJsonl',
+  ]);
+  assert.deepEqual(Object.keys(raw).sort(), ['createAgentRunner']);
+}
+
+assertPublicEntries(agent, runner);
 assert.deepEqual(await smoke(), { text: 'verified' });
 assert.deepEqual(await smoke(undefined, undefined, {}, true), {
   text: 'verified',
@@ -36,10 +45,10 @@ assert.deepEqual(await smoke(undefined, undefined, {}, 'runner'), {
   status: 'settled',
   evidence: events,
 });
-await assert.rejects(smoke(undefined, undefined, { maxModelTurns: 1 }), {
-  name: 'AgentRunnerError',
-  code: 'MODEL_TURN_LIMIT',
-});
+await assert.rejects(
+  smoke(undefined, undefined, { maxModelTurns: 1 }, 'runner'),
+  (error) => error instanceof agent.AgentRunnerError && error.code === 'MODEL_TURN_LIMIT'
+);
 
 const require = createRequire(import.meta.url);
 const originalRequire = Module.prototype.require;
@@ -49,27 +58,20 @@ Module.prototype.require = function (id) {
 };
 try {
   const agent = require('@actor-web/agent');
-  assert.equal(agent.LLM_TOOL_NAME, 'llm');
-  assert.equal(typeof agent.createLlmProvider, 'function');
-  const {
-    createAgentRunner,
-    createAgent: legacyCreate,
-    AgentRunnerError,
-  } = require('@actor-web/agent/runner');
+  const runner = require('@actor-web/agent/runner');
+  assertPublicEntries(agent, runner);
+  const { createAgentRunner } = runner;
   const { createAgent } = agent;
-  assert.equal(legacyCreate, createAgent);
-  assert.equal(AgentRunnerError, agent.AgentRunnerError);
-  assert.deepEqual(await smoke(createAgentRunner, legacyCreate), { text: 'verified' });
   assert.deepEqual(await smoke(createAgentRunner, createAgent), { text: 'verified' });
   assert.deepEqual(await smoke(createAgentRunner, createAgent, {}, true), {
     text: 'verified',
     status: 'settled',
     evidence: events,
   });
-  await assert.rejects(smoke(createAgentRunner, createAgent, { maxToolAttempts: 0 }), {
-    name: 'AgentRunnerError',
-    code: 'TOOL_ATTEMPT_LIMIT',
-  });
+  await assert.rejects(
+    smoke(createAgentRunner, createAgent, { maxToolAttempts: 0 }, 'runner'),
+    (error) => error instanceof agent.AgentRunnerError && error.code === 'TOOL_ATTEMPT_LIMIT'
+  );
 } finally {
   Module.prototype.require = originalRequire;
 }
@@ -165,10 +167,7 @@ try {
   // Vite dispatches failed preload imports on window; allow the original error
   // to reach the assertion when evaluating a browser bundle in Node.
   globalThis.window = new EventTarget();
-  const { toolName, sameHostedEntry, execution } = await import(
-    pathToFileURL(join(esmOutput, 'entry.mjs')).href
-  );
-  assert.equal(sameHostedEntry, true);
+  const { toolName, execution } = await import(pathToFileURL(join(esmOutput, 'entry.mjs')).href);
   assert.equal(toolName, 'llm');
   assert.deepEqual(execution, { text: 'verified', status: 'settled', evidence: events });
 } finally {

@@ -12,7 +12,7 @@ test('rejects compatibility aliases on runtimes and nodes but allows keyed and u
   const repo = fileURLToPath(new URL('..', import.meta.url));
   const runtimeFile = path.join(repo, 'packages/actor-core-runtime/src/actor-web-client.ts');
   const fixtureFile = path.join(repo, 'examples/local-runtime-actor-access.fixture.ts');
-  const fixture = `import { startRuntime } from '@actor-web/runtime/browser';
+  const fixture = `import { startRuntime } from '@actor-web/runtime';
 import { actor, defineTopology, node } from '@actor-web/runtime/topology';
 const topology = defineTopology({
   nodes: { local: node('local') },

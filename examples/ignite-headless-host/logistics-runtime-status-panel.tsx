@@ -1,11 +1,9 @@
 /** @jsxImportSource ignite-element/jsx */
 
 import '@ignite-element/renderer/jsx';
-import {
-  type ActorReadModelSource,
-  Address,
-  createProjectionTransportStatus,
-} from '@actor-web/runtime/browser';
+import { Address } from '@actor-web/runtime';
+import type { ActorReadModelSource } from '@actor-web/runtime/source';
+import { createProjectionTransportStatus } from '@actor-web/runtime/transport';
 import { igniteCore } from 'ignite-element/actor-web/web';
 import styles from './ignite-headless-host-element.css?raw';
 import {

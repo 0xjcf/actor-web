@@ -6,6 +6,7 @@ import * as agentExecutionContract from '../agent-execution-contract.js';
 import * as browserEntry from '../browser.js';
 import { createActorRef } from '../create-actor-ref.js';
 import * as rootEntry from '../index.js';
+import * as ownerEntry from '../node.js';
 import {
   createProjectionTransportStatus,
   type ProjectionTransportStatus,
@@ -4656,9 +4657,10 @@ describe('runtime gateway hub', () => {
     detach();
   });
 
-  it('exports runtime trace helpers from the public root and browser entrypoints', () => {
-    expect(typeof rootEntry.createRuntimeGatewayTraceSource).toBe('function');
-    expect(typeof browserEntry.createRuntimeGatewayTraceSource).toBe('function');
+  it('exports the supported helpers only from their owning entry', () => {
+    expect(ownerEntry.createRuntimeGatewayTraceSource).toBeTypeOf('function');
+    for (const entry of [rootEntry, browserEntry])
+      expect(entry).not.toHaveProperty('createRuntimeGatewayTraceSource');
   });
 
   it('rejects malformed command metadata without dispatching or throwing', async () => {

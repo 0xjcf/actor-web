@@ -19,6 +19,7 @@ export {
   assertAgentSessionCheckpointConformanceFixture,
   getAgentSessionCheckpointConformanceFixture,
 } from './agent-session-checkpoint-conformance.js';
+export { collectActorEvents } from './collect-actor-events.js';
 export type {
   ControlPlaneConformanceFixture,
   ControlPlaneConformanceScenario,

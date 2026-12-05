@@ -59,6 +59,7 @@ release availability.
 ## Runtime requirements
 
 The published runtime supports Node.js 18+ and modern browsers. The repository
-workspace requires Node.js 22+. For browser bundles, use the browser entry point
-instead of Node-only adapters. Keep messages and events JSON-serializable when
-they cross a worker or network boundary.
+workspace requires Node.js 22+. In the checkout, import core factories from
+`@actor-web/runtime` on every platform. Use `/browser` for gateway clients or
+to start a browser/worker node, and keep `/node` out of browser bundles. Keep
+messages and events JSON-serializable across worker or network boundaries.

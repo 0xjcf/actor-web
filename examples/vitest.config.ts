@@ -12,6 +12,28 @@ export default defineConfig(async () => {
     resolve: {
       alias: [
         {
+          find: '@actor-web/runtime/execution',
+          replacement: path.resolve(
+            actorWebRoot,
+            'packages/actor-core-runtime/src/execution-entry.ts'
+          ),
+        },
+        {
+          find: '@actor-web/runtime/transport',
+          replacement: path.resolve(
+            actorWebRoot,
+            'packages/actor-core-runtime/src/transport-entry.ts'
+          ),
+        },
+        {
+          find: '@actor-web/runtime/source',
+          replacement: path.resolve(actorWebRoot, 'packages/actor-core-runtime/src/source.ts'),
+        },
+        {
+          find: '@actor-web/agent/loop',
+          replacement: path.resolve(actorWebRoot, 'packages/actor-agent/src/loop.ts'),
+        },
+        {
           find: '@actor-web/runtime/browser',
           replacement: path.resolve(actorWebRoot, 'packages/actor-core-runtime/src/browser.ts'),
         },

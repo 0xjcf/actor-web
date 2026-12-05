@@ -1,13 +1,15 @@
 /// <reference types="node" />
 
 import {
-  createRuntimeTransportTelemetryExporter,
   createRuntimeTransportTelemetryJsonlFileSink,
-  createStaticRuntimePeerDiscoveryProvider,
-  type RuntimeTransportTelemetryExporter,
   type ServedNode,
   serveNode,
 } from '@actor-web/runtime/node';
+import {
+  createRuntimeTransportTelemetryExporter,
+  createStaticRuntimePeerDiscoveryProvider,
+  type RuntimeTransportTelemetryExporter,
+} from '@actor-web/runtime/transport';
 import { logistics } from './logistics-topology';
 
 interface LogisticsWorkerReadyPayload {

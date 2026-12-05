@@ -1,8 +1,4 @@
-import {
-  type ActorTransitionErrorValue,
-  defineBehavior,
-  defineFSM,
-} from '@actor-web/runtime/browser';
+import { type ActorTransitionErrorValue, defineBehavior, defineFSM } from '@actor-web/runtime';
 import type {
   ProviderShipmentCommand,
   ProviderShipmentEvent,

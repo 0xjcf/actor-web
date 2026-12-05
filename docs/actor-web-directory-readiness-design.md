@@ -82,10 +82,10 @@ the degraded fact remains visible until the next attempt begins.
 
 ## Public contract
 
-`ClusterState` is already public through `@actor-web/runtime` and
-`@actor-web/runtime/browser`, and is returned by `getClusterState()` and
-`getSystemStats()`. Directory readiness therefore changes the public type
-surface deliberately.
+`ClusterState` and `DirectoryReadinessFact` are exported from
+`@actor-web/runtime/transport` in the checkout. `getClusterState()` and
+`getSystemStats()` expose the state without requiring applications to manage
+transport lifecycle themselves.
 
 The compatibility-safe shape is an optional readiness collection:
 

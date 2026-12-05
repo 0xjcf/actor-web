@@ -1,4 +1,5 @@
-import type { ActorAddress, RemoteMessageRouter } from '@actor-web/runtime';
+import type { ActorAddress } from '@actor-web/runtime';
+import type { RemoteMessageRouter } from '@actor-web/runtime/transport';
 import {
   createMeshMembershipState,
   isMeshNodeRouteable,

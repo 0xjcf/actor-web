@@ -7,6 +7,7 @@ const modules = [
   'agent-loop',
   'hosted-agent',
   'llm-provider',
+  'loop',
   'runner',
   'terminal',
   'trace',

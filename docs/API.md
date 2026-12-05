@@ -504,6 +504,8 @@ share a `MessagePort`. This is useful for browser-local demos, embedded worker
 edges, or service worker proofs.
 
 ```ts
+import { createMessagePortTransport } from '@actor-web/runtime/transport';
+
 const channel = new MessageChannel();
 
 const transport = createMessagePortTransport({
@@ -1039,9 +1041,10 @@ Gateway replay/resync:
 - The served gateway keeps a bounded replay tail for snapshots, events, and
   transition frames.
 - By default that replay tail is in-memory only. `createRuntimeGatewayHub()`
-  also accepts an optional `replayStorage` provider that can load/store the
-  bounded tail by `replaySessionId` plus an internal scoped storage stream key
-  derived from the visible `streamId` and subscription `scope`.
+  from `@actor-web/runtime/node` also accepts an optional `replayStorage`
+  provider that can load/store the bounded tail by `replaySessionId` plus an
+  internal scoped storage stream key derived from the visible `streamId` and
+  subscription `scope`.
 - Authenticated resume uses owner-bound replay session ids as an intentional
   storage-key rotation. The gateway does not dual-read legacy plain
   `lastConnectionId` storage keys because that would weaken the owner binding
@@ -1075,7 +1078,7 @@ Read the current state through `system.getClusterState()` or the `clusterState`
 field returned by `system.getSystemStats()`:
 
 ```ts
-import type { ClusterState, DirectoryReadinessFact } from '@actor-web/runtime';
+import type { ClusterState, DirectoryReadinessFact } from '@actor-web/runtime/transport';
 
 const cluster: ClusterState = system.getClusterState();
 const readiness: readonly DirectoryReadinessFact[] | undefined =
@@ -1100,7 +1103,8 @@ Compatibility semantics are explicit:
   not support readiness reporting;
 - `directoryReadiness: []` means the producer supports it and has no remote
   peers;
-- Actor-Web's `ActorSystemImpl` always supplies the collection.
+- The actor system returned by `createActorSystem()` always supplies the
+  collection.
 
 Automatic transport connection, explicit `join()`, and a connected-peer
 `lookup()` miss share one deduplicated readiness attempt. `join()` remains
@@ -1117,15 +1121,16 @@ latency and failure remain observable. Ordinary `send()` remains at-most-once;
 Actor-Web does not buffer or retry application messages while directory sync is
 pending.
 
-`DirectoryReadinessFact` is exported from both `@actor-web/runtime` and
-`@actor-web/runtime/browser`. It is ActorSystem lifecycle observability, not a
-new actor behavior, topology, transport, or delivery primitive. See
+`ClusterState` and `DirectoryReadinessFact` are public types on
+`@actor-web/runtime/transport`. They describe ActorSystem lifecycle
+observations, not new actor behavior or delivery primitives. See
 [Actor-Web Directory Readiness](./actor-web-directory-readiness-design.md) for
 the architecture and non-goals.
 
 ### `MessageTransport`
 
-`MessageTransport` is the distributed runtime seam:
+`MessageTransport` from `@actor-web/runtime/transport` is the distributed
+runtime seam:
 
 ```ts
 interface MessageTransport {
@@ -1171,9 +1176,11 @@ transport URLs.
 ## MessagePort Transport
 
 `createMessagePortTransport(options)` adapts an existing `MessagePort` into the
-`MessageTransport` seam. It is exported from `@actor-web/runtime/browser`.
+`MessageTransport` seam. Import it from `@actor-web/runtime/transport`.
 
 ```ts
+import { createMessagePortTransport } from '@actor-web/runtime/transport';
+
 const channel = new MessageChannel();
 worker.postMessage({ type: 'bind-runtime-port' }, [channel.port2]);
 
@@ -1193,8 +1200,8 @@ owns creating and transferring the port.
 ## BroadcastChannel Transport
 
 `createBroadcastChannelMessageTransport(options)` adapts the browser
-`BroadcastChannel` API into the `MessageTransport` seam. It is exported from
-`@actor-web/runtime/browser`.
+`BroadcastChannel` API into the `MessageTransport` seam. Import it from
+`@actor-web/runtime/transport`.
 
 Use this for same-origin browser contexts that can share a named channel, such
 as tabs, workers, and embedded browser runtime hosts. BroadcastChannel is a
@@ -1204,10 +1211,12 @@ node identity before delivering peer payloads to the transport core.
 ## WebRTC Transport
 
 `createWebRtcMessageTransport(options)` adapts browser `RTCDataChannel`
-connections into the `MessageTransport` seam. It is exported from
-`@actor-web/runtime/browser`.
+connections into the `MessageTransport` seam. Import it from
+`@actor-web/runtime/transport`.
 
 ```ts
+import { createWebRtcMessageTransport } from '@actor-web/runtime/transport';
+
 const transport = createWebRtcMessageTransport({
   nodeAddress: 'browser-a',
   bootstrap: {
@@ -1230,22 +1239,12 @@ shared transport core.
 
 ## Runtime Transport Contract
 
-The runtime transport contract exports:
-
-- `RuntimeNodeIdentity`
-- `RuntimeTransportFrame`
-- `RuntimeTransportAckFrame`
-- `RuntimeTransportHandshake`
-- `RuntimeTransportHeartbeatFrame`
-- `createRuntimeTransportMessageId(...)`
-- `RUNTIME_TRANSPORT_PROTOCOL_VERSION`
-- `DEFAULT_RUNTIME_TRANSPORT_MAX_FRAME_BYTES`
-- `createRuntimeTransportStreamHost(...)`
-- validation helpers for identity, handshake, runtime frames, ack frames, and
-  heartbeat frames
-- `measureRuntimeTransportFrameBytes(...)`,
-  `normalizeRuntimeTransportMaxFrameBytes(...)`, and
-  `validateRuntimeTransportFramePayloadSize(...)`
+Use `@actor-web/runtime/transport` to implement `MessageTransport` or
+`RemoteMessageRouter`, adapt a duplex link with `defineTransport` or
+`fromDuplex`, or obtain peer and projection status. Connect built-in peers
+through `serveNode` or `startNode`. The frame envelope, handshake/ACK types,
+protocol constants, and wire validators are runtime implementation details,
+not package exports.
 
 Runtime transport frames include a `messageId`. Built-in WebSocket,
 BroadcastChannel, and WebRTC transports keep a bounded per-peer idempotency
@@ -1274,23 +1273,24 @@ telemetry. The runtime can log and dead-letter remote delivery failures without
 rejecting actor `send(...)`. Ack and heartbeat control frames stay minimal and
 direct.
 
-Both WebSocket transports also enforce a max serialized runtime-frame size before
-enqueueing. The default is `DEFAULT_RUNTIME_TRANSPORT_MAX_FRAME_BYTES` (`1 MiB`)
-and can be overridden with `maxFrameBytes` on the Node or browser WebSocket
-transport options. Oversized sends reject with `payload_too_large`, emit
+Both WebSocket transports also enforce a `1 MiB` serialized runtime-frame
+limit before enqueueing. Oversized sends reject with `payload_too_large`, emit
 `frame.dropped` telemetry with `frameBytes` and `maxFrameBytes`, and do not
 consume the peer sequence or hit the wire.
 
-`createRuntimeTransportStreamHost(...)` adds a credit-based stream protocol over
-the existing `MessageTransport`. It is intended for incremental agent and tool
-output such as LLM tokens, progress facts, and stdout-like text chunks. Stream
-messages are ordinary `__runtime.stream.*` runtime control frames, so existing
+`createRuntimeTransportStreamHost(...)` from `@actor-web/runtime/transport`
+adds a credit-based stream protocol over the existing `MessageTransport`. It is
+intended for incremental agent and tool output such as LLM tokens, progress
+facts, and stdout-like text chunks. Stream messages are ordinary
+`__runtime.stream.*` runtime control frames, so existing
 ordering, max-frame validation, runtime-frame ack/retry, and
 transport queue backpressure still apply. A sender can write only while it has
 receiver credit; the receiver grants more credit after each chunk handler
 settles.
 
 ```ts
+import { createRuntimeTransportStreamHost } from '@actor-web/runtime/transport';
+
 const outputStreams = createRuntimeTransportStreamHost({
   transport,
   nodeAddress: 'worker',
@@ -1326,11 +1326,12 @@ Runtime transport rejection covers:
 
 ## Telemetry And Stats
 
-Runtime-native telemetry is available without adding OpenTelemetry:
+Runtime-native telemetry from `@actor-web/runtime/transport` is available
+without adding OpenTelemetry:
 
 - `RuntimeTransportTelemetryEvent`
 - `RuntimeTransportStats`
-- `RuntimeTransportPeerStats`
+- `RuntimeTransportStatus` and `RuntimePeerStatus`
 - `RuntimeTransportTelemetryObserver`
 - `createRuntimeTransportTelemetryExporter(...)`
 - `createInMemoryRuntimeTransportTelemetrySink(...)`
@@ -1342,8 +1343,8 @@ cache evictions, idempotency provider claim/duplicate/error counters, outbound
 queue depth, backpressure drops, validation drops, sequence gaps, and last-seen
 timestamps.
 
-`getRuntimeTransportStatus(...)` and `getRuntimePeerStatus(...)` also expose an
-additive `idempotency` view with:
+Started nodes expose an `idempotency` view through their
+`getTransportStatus()` and `getPeerStatus(nodeAddress)` methods, with:
 
 - cache window size,
 - provider enabled/disabled state,
@@ -1355,10 +1356,10 @@ instance:
 
 ```ts
 import {
-  createRuntimeTransportTelemetryExporter,
   createRuntimeTransportTelemetryJsonlFileSink,
   serveNode,
 } from '@actor-web/runtime/node';
+import { createRuntimeTransportTelemetryExporter } from '@actor-web/runtime/transport';
 
 const telemetry = createRuntimeTransportTelemetryExporter({
   sink: createRuntimeTransportTelemetryJsonlFileSink('./runtime-telemetry.jsonl'),
@@ -1389,19 +1390,24 @@ WebSocket transport path, see
 
 ## Package Boundaries
 
-- `@actor-web/runtime`: universal actor behavior, actor system,
-  `MessageTransport`, runtime contracts, telemetry types, and low-level shared
-  types.
-- `@actor-web/runtime/topology`: browser-safe topology descriptor helpers.
-- `@actor-web/runtime/browser`: browser-safe Actor-Web client/source,
-  MessagePort and BroadcastChannel transports, and browser worker runtime
-  hosting.
-- `@actor-web/runtime/node`: Node/server topology runner and HTTP ingress
-  adapter.
+- `@actor-web/runtime`: portable behavior and system factories and public
+  actor, ref, message, and tool contracts.
+- `@actor-web/runtime/topology`: topology descriptors, types, and declarations.
+- `@actor-web/runtime/browser`: gateway-backed sources and clients, and
+  browser/worker node hosting.
+- `@actor-web/runtime/node`: server node hosting and HTTP ingress, the gateway
+  hub, and Node filesystem/provider adapters.
 - `@actor-web/runtime/source`: platform-neutral source contracts and adapters
   for an existing actor ref.
+- `@actor-web/runtime/transport`: transport/router contracts, worker adapters,
+  discovery and auth, status, and telemetry.
+- `@actor-web/runtime/execution`: command admission, receipts and traces,
+  tool delivery, and checkpoints.
 - `@actor-web/runtime/event-sourcing`: event-store factories and contracts.
 - `@actor-web/runtime/definition`: checkout-only validation for a limited
   XState v5 JSON profile; does not execute a machine.
 
-Node-only APIs are not exported from the browser entrypoint.
+Use the runtime root for shared actor logic in Node, browser, and worker code.
+Keep `/node` out of browser bundles. See the
+[migration guide](site/api/index.md#migrating-existing-imports) for former
+aliases and moved contracts.

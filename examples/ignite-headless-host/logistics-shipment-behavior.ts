@@ -1,4 +1,4 @@
-import { defineBehavior, defineFSM } from '@actor-web/runtime/browser';
+import { defineBehavior, defineFSM } from '@actor-web/runtime';
 import {
   createInitialShipmentContext,
   type ShipmentCommand,

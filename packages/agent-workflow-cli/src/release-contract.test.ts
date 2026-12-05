@@ -1,8 +1,19 @@
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -10,6 +21,59 @@ const __dirname = dirname(__filename);
 const packageRoot = resolve(__dirname, '..');
 const repoRoot = resolve(packageRoot, '../..');
 const releaseBase = 'origin/main';
+
+const topologyFactories = ['actor', 'defineTopology', 'node', 'supervisor', 'tool'] as const;
+const runtimeFactories = ['createActorSystem', 'defineBehavior', 'startRuntime'] as const;
+const packedEntryBoundaries = {
+  '@actor-web/cli': {
+    present: ['createRuntimeHost', 'createRuntimeHostFromFile', 'executeCommand', 'getCLIInfo'],
+    absent: [
+      'LoadModuleOptions',
+      'LoadResult',
+      'PackageInfo',
+      'getDescriptionSync',
+      'getNameSync',
+      'getPackageInfo',
+      'getVersionSync',
+      'initializePackageInfo',
+      'loadModuleExport',
+      'splitExecScript',
+    ],
+  },
+  '@actor-web/lattice': {
+    present: ['createEventStoreLatticeJournal', 'dependsOn', 'lattice', 'wireLatticeRuntime'],
+    absent: ['LATTICE_ACTOR_META', 'LATTICE_DEPENDENCIES_META', 'stableStringify'],
+  },
+  '@actor-web/runtime': {
+    present: runtimeFactories,
+    absent: [
+      ...topologyFactories,
+      'defineActorWebTopology',
+      'MachineActor',
+      'UnifiedActorBuilder',
+      'ActorEventBus',
+      'createActor',
+      'createEventCollectorBehavior',
+    ],
+  },
+  '@actor-web/runtime/browser': { present: [], absent: runtimeFactories },
+  '@actor-web/runtime/topology': {
+    present: topologyFactories,
+    absent: ['defineActorWebTopology'],
+  },
+  '@actor-web/agent': {
+    present: ['createAgent'],
+    absent: ['bindAgentSpec', 'createAgentRunner'],
+  },
+  '@actor-web/agent/portable': {
+    present: ['bindAgentSpec'],
+    absent: ['createAgent', 'createAgentRunner'],
+  },
+  '@actor-web/agent/runner': {
+    present: ['createAgentRunner'],
+    absent: ['bindAgentSpec', 'createAgent'],
+  },
+};
 
 type CliPackageManifest = {
   name: string;
@@ -49,6 +113,91 @@ const tempDirs: string[] = [];
 
 async function readJson<T>(filePath: string): Promise<T> {
   return JSON.parse(await readFile(filePath, 'utf8')) as T;
+}
+
+async function verifyPackedEntries(consumerDir: string): Promise<void> {
+  const namespaceCheck = join(consumerDir, 'packed-exports.mjs');
+  await writeFile(
+    namespaceCheck,
+    [
+      "import assert from 'node:assert/strict';",
+      "import { createRequire } from 'node:module';",
+      'const require = createRequire(import.meta.url);',
+      `const boundaries = ${JSON.stringify(packedEntryBoundaries)};`,
+      'for (const [entry, { present, absent }] of Object.entries(boundaries)) {',
+      '  for (const [format, namespace] of [["ESM", await import(entry)], ["CJS", require(entry)]]) {',
+      '    for (const name of present) {',
+      '      assert.equal(typeof namespace[name], "function", [format, entry, "must export", name].join(" "));',
+      '    }',
+      '    for (const name of absent) {',
+      '      assert.ok(!Object.hasOwn(namespace, name), [format, entry, "must not export", name].join(" "));',
+      '    }',
+      '  }',
+      '}',
+      '',
+    ].join('\n')
+  );
+  await runCommand(process.execPath, [namespaceCheck], { cwd: consumerDir });
+
+  const retiredImports = Object.entries(packedEntryBoundaries).flatMap(([entry, { absent }]) =>
+    absent.flatMap((name, index) => [
+      `// @ts-expect-error ${name} is no longer exported by ${entry}`,
+      `import type { ${name} as retired${index}From${entry.replace(/\W/g, '_')} } from '${entry}';`,
+    ])
+  );
+  const typeCheck = join(consumerDir, 'packed-exports.mts');
+  await writeFile(typeCheck, `${retiredImports.join('\n')}\n`);
+
+  const extensions = join(consumerDir, 'packed-extensions.mts');
+  await Promise.all(
+    [
+      'packed-extensions.mts',
+      'packed-hosted-topology.mjs',
+      'packed-worker-app.mjs',
+      'packed-worker.mjs',
+    ].map((fixture) =>
+      copyFile(resolve(packageRoot, 'tests/fixtures', fixture), join(consumerDir, fixture))
+    )
+  );
+  await runCommand(
+    process.execPath,
+    [
+      resolve(packageRoot, 'node_modules/typescript/bin/tsc'),
+      '--strict',
+      '--skipLibCheck',
+      '--noEmitOnError',
+      '--module',
+      'nodenext',
+      '--target',
+      'es2022',
+      '--outDir',
+      'compiled',
+      typeCheck,
+      extensions,
+    ],
+    { cwd: consumerDir }
+  );
+  await runCommand(process.execPath, ['compiled/packed-extensions.mjs'], { cwd: consumerDir });
+  await runCommand(process.execPath, ['packed-worker.mjs'], { cwd: consumerDir });
+  await build({
+    configFile: false,
+    root: consumerDir,
+    logLevel: 'error',
+    plugins: [
+      {
+        name: 'packed-worker-no-node-polyfills',
+        enforce: 'pre',
+        resolveId(id) {
+          if (isBuiltin(id)) throw new Error(`Node dependency in packed worker: ${id}`);
+        },
+      },
+    ],
+    build: {
+      write: false,
+      target: 'es2022',
+      lib: { entry: join(consumerDir, 'packed-worker-app.mjs'), formats: ['es'] },
+    },
+  });
 }
 
 async function makeTempDir(prefix: string): Promise<string> {
@@ -464,8 +613,8 @@ describe('@actor-web/cli release contract', () => {
     }
   });
 
-  // This test builds and packs three real packages before exercising a clean consumer.
-  it('packs a consumer-ready CLI with rewritten workspace dependencies', async () => {
+  // Build and pack the actual packages before exercising a clean consumer.
+  it('packs consumer-ready host and Lattice APIs with rewritten workspace dependencies', async () => {
     const packDir = await makeTempDir('actor-web-cli-pack-');
     const cliManifest = await readJson<CliPackageManifest>(resolve(packageRoot, 'package.json'));
     const runtimeManifest = await readJson<CliPackageManifest>(
@@ -476,6 +625,8 @@ describe('@actor-web/cli release contract', () => {
     );
     await runCommand('pnpm', ['--filter', '@actor-web/runtime', 'build'], { cwd: repoRoot });
     await runCommand('pnpm', ['--filter', '@actor-web/agent', 'build'], { cwd: repoRoot });
+    await runCommand('pnpm', ['--filter', '@actor-web/lattice', 'build'], { cwd: repoRoot });
+    await runCommand('pnpm', ['--filter', '@actor-web/labs-mesh', 'build'], { cwd: repoRoot });
     await runCommand('pnpm', ['--filter', '@actor-web/cli', 'build'], { cwd: repoRoot });
 
     const runtimeTarball = await packPackage(
@@ -483,6 +634,8 @@ describe('@actor-web/cli release contract', () => {
       packDir
     );
     const agentTarball = await packPackage(resolve(repoRoot, 'packages/actor-agent'), packDir);
+    const latticeTarball = await packPackage(resolve(repoRoot, 'packages/actor-lattice'), packDir);
+    const meshTarball = await packPackage(resolve(repoRoot, 'packages/actor-labs-mesh'), packDir);
     const cliTarball = await packPackage(packageRoot, packDir);
 
     const packedManifestText = (
@@ -528,6 +681,8 @@ describe('@actor-web/cli release contract', () => {
     await mkdir(consumerActorWebModules, { recursive: true });
     await unpackTarball(runtimeTarball, join(consumerActorWebModules, 'runtime'));
     await unpackTarball(agentTarball, join(consumerActorWebModules, 'agent'));
+    await unpackTarball(latticeTarball, join(consumerActorWebModules, 'lattice'));
+    await unpackTarball(meshTarball, join(consumerActorWebModules, 'labs-mesh'));
     await unpackTarball(cliTarball, join(consumerActorWebModules, 'cli'));
 
     const externalDeps = new Map<string, string>([
@@ -557,6 +712,14 @@ describe('@actor-web/cli release contract', () => {
     );
     expect(installedManifest.version).toBe(cliManifest.version);
     expect(JSON.stringify(installedManifest)).not.toContain('workspace:*');
+    const installedLatticeManifest = await readJson<CliPackageManifest>(
+      join(consumerActorWebModules, 'lattice/package.json')
+    );
+    expect(installedLatticeManifest.dependencies?.['@actor-web/runtime']).toBe(
+      runtimeManifest.version
+    );
+
+    await verifyPackedEntries(consumerDir);
 
     await writeFile(
       join(consumerDir, 'topology.mjs'),
@@ -620,7 +783,8 @@ describe('@actor-web/cli release contract', () => {
     await writeFile(
       apiSmokePath,
       [
-        "import { createInMemoryAgentSessionCheckpointStore, defineBehavior } from '@actor-web/runtime';",
+        "import { createInMemoryAgentSessionCheckpointStore } from '@actor-web/runtime/execution';",
+        "import { defineBehavior } from '@actor-web/runtime';",
         "import { actor, defineTopology, node } from '@actor-web/runtime/topology';",
         "import { createRuntimeHost } from '@actor-web/cli';",
         '',

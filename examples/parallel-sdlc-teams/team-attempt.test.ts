@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { parse } from '@actor-web/runtime';
-import { createActorReadModelSource } from '@actor-web/runtime/browser';
+import { createActorReadModelSource } from '@actor-web/runtime/source';
 import { expect, test, vi } from 'vitest';
 import { matchesCandidateBytes, reviewHandoff } from './check-protocol.js';
 import { expectOk, registerDefaults, roles } from './definitions.js';

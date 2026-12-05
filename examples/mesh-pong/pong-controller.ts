@@ -1,13 +1,15 @@
-import {
-  type ActorAgentLlmProvider,
-  type ActorAgentLlmRequest,
-  type ActorAgentLlmResult,
-  type ActorAgentToolRegistry,
-  createActorAgentTools,
-  LLM_TOOL_NAME,
+import type {
+  ActorAgentLlmProvider,
+  ActorAgentLlmRequest,
+  ActorAgentLlmResult,
 } from '@actor-web/agent';
-import type { ActorToolRegistry } from '@actor-web/runtime/browser';
-import { ActorToolTimeoutError, defineBehavior } from '@actor-web/runtime/browser';
+import {
+  type ActorAgentToolRegistry,
+  createLlmToolRegistry,
+  LLM_TOOL_NAME,
+} from '@actor-web/agent/loop';
+import type { ActorToolRegistry } from '@actor-web/runtime';
+import { ActorToolTimeoutError, defineBehavior } from '@actor-web/runtime';
 import {
   type ControllerCommand,
   createPlannerStrategy,
@@ -267,7 +269,7 @@ export function createPongControllerBehavior(side: PongSide) {
 
 export function createPongControllerTools(tools?: ActorToolRegistry): ActorToolRegistry {
   return {
-    ...createActorAgentTools({ llm: unavailableLlmProvider }),
+    ...createLlmToolRegistry({ llm: unavailableLlmProvider }),
     ...(tools ?? {}),
   };
 }

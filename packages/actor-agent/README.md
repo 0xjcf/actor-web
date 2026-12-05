@@ -24,7 +24,7 @@ npm install @actor-web/runtime@0.3.0 @actor-web/agent@0.2.2
 
 This version exports `createAgentLoopBehavior`, `createActorAgentTools`, and
 `createOpenAiCompatibleLlmProvider` from the root entry. It does not have the
-hosted runner or the `portable`, `runner`, `terminal`, or `zod` subpaths.
+hosted runner or the `loop`, `portable`, `runner`, `terminal`, or `zod` subpaths.
 For topology setup with runtime `0.3.0`, see the
 [published runtime quickstart](https://0xjcf.github.io/actor-web/getting-started/topology-and-runtime#from-npm).
 
@@ -35,7 +35,7 @@ trying the checkout examples below.
 
 ## Public API
 
-<!-- Public exports from src/index.ts, src/portable.ts, and src/runner.ts. -->
+<!-- Public exports from src/index.ts, src/loop.ts, src/portable.ts, and src/runner.ts. -->
 
 | Primary checkout import from `@actor-web/agent` | Use for |
 | --- | --- |
@@ -49,19 +49,17 @@ own executor. None is required to start a hosted assignment.
 
 | Export | Use for |
 | --- | --- |
-| `createAgentLoopBehavior(options?)` | Standard agent loop behavior that accepts `START_AGENT`, observes tool results, and emits agent step/tool events |
-| `createLlmToolRegistry({ llm })` | Typed `llm` registration; the published `createActorAgentToolRegistry` name remains a deprecated alias |
-| `createActorAgentTools({ llm })` | Runtime-ready tool registry for `startRuntime(..., { tools })` |
-| `LLM_TOOL_NAME` | Stable tool name for the injected LLM provider |
-| `ModelToolDefinition` | Provider-facing tool metadata (`inputSchema`); `ActorAgentToolDefinition` is the deprecated name |
-| `ActorAgent*` types | Message, event, provider, tool-call, and error contracts |
+| `createAgentLoopBehavior(options?)` from `@actor-web/agent/loop` | Standard agent loop behavior that accepts `START_AGENT`, observes tool results, and emits agent step/tool events |
+| `createLlmToolRegistry({ llm })`, `LLM_TOOL_NAME` from `@actor-web/agent/loop` | Typed `llm` registration for `startRuntime(..., { tools })` and its stable tool name |
+| `ActorAgentLoopMessage`, `ActorAgentLoopReply`, `ActorAgentLoopEvent` from `@actor-web/agent/loop` | The protocol for hosts that drive the behavior directly |
+| `ActorAgentLlmProvider`, `ActorAgentLlmRequest`, `ActorAgentLlmResult`, `ModelToolDefinition` from `@actor-web/agent` | Custom provider contract and provider-facing tool metadata (`inputSchema`) |
 | `AgentTracePayload`, `AgentTraceEvent`, `AgentTraceEventMap` | Typed evaluation observations and their correlated runtime event envelope |
 | `AgentTraceCapture<T>`, `AgentTraceCompleteness` | Explicit content availability and event-stream loss |
 | `AgentTraceProfile`, `AgentTraceConfiguration`, `AgentTraceOptions` | Named runner capture profiles or low-level options, with limits, redaction, and an isolated sink |
 | `createTerminalTraceReporter`, `formatTerminalTraceEvent` from `@actor-web/agent/terminal` | Stream human-readable events to a host-selected writer, or format one event without writing |
 | `AGENT_TRACE_SCHEMA_VERSION`, `AgentRunTraceSnapshot`, `AgentTraceRecord`, `AgentTraceRunSummary`, `serializeAgentTraceJsonl` | Canonical version, snapshot and JSONL records, and portable serialization |
 | `AgentSpec<Content, Task, Purpose>` from `@actor-web/agent/portable` | Purpose, instructions, requested tools, and output contract |
-| `HostedAgent`, `AgentRunnerError` | Hosted assignment contract and runner failure |
+| `HostedAgent`, `AgentRunnerError` from `@actor-web/agent` | Hosted assignment contract and error constructor for both hosted and raw execution |
 | `bindAgentSpec(runner, spec)` from `@actor-web/agent/portable` | Portable binding for a custom runner |
 | `createAgentRunner(options)` from `@actor-web/agent/runner` | Local runner implementing the portable `AgentRunner` contract |
 
@@ -264,7 +262,7 @@ budgets, or output parser. After building the checkout, save this as
 with Node.js 22.18 or later.
 
 ```ts
-import { createActorAgentTools, createAgentLoopBehavior } from '@actor-web/agent';
+import { createAgentLoopBehavior, createLlmToolRegistry } from '@actor-web/agent/loop';
 import { startRuntime } from '@actor-web/runtime';
 import { actor, defineTopology, node, tool } from '@actor-web/runtime/topology';
 
@@ -282,7 +280,7 @@ const topology = defineTopology({
 });
 
 const runtime = await startRuntime(topology, {
-  tools: createActorAgentTools({
+  tools: createLlmToolRegistry({
     llm: () => ({
       ok: true,
       value: { message: { role: 'assistant', content: 'Identify all command callers.' } },
@@ -377,9 +375,15 @@ instead of `DEFINITION_MISMATCH`. In portable specs use `AgentRunner`,
 the trusted implementation, not a declaration or a grant. Other error codes and
 actor messages are unchanged; the error class is now `AgentRunnerError`.
 
-Import `createAgent` and `AgentRunnerError` from `@actor-web/agent`. The old
-`/runner` factory name is a deprecated alias. If you previously passed
-`(runner, spec)` to the `/portable` factory, import `bindAgentSpec` instead.
+Import the hosted `createAgent` and shared contracts (`AgentRunnerError`,
+`AgentRunnerLimits`, `AgentToolHandler`, evidence, validation, and settlement)
+from `@actor-web/agent`, not `/runner`. If you previously passed `(runner, spec)`
+to `createAgent` from `/portable`, use `bindAgentSpec` instead.
+For a custom loop host, import the loop behavior and protocol from `/loop`.
+Replace `createActorAgentTools` or `createActorAgentToolRegistry` with
+`createLlmToolRegistry` and `ACTOR_WEB_LLM_TOOL_NAME` with `LLM_TOOL_NAME`.
+Use `ModelToolDefinition` instead of `ActorAgentToolDefinition` for provider
+metadata; it remains a root import.
 In addition to the spec, supply `provider`,
 `grants` (use `[]` to grant no application tools), and `limits`.
 Supply `encodeTask` when a custom model-context projection is needed. The limits are
@@ -661,7 +665,8 @@ same call reaches Ollama, MLX, OpenAI, or Grok. An endpoint whose path ends in
 require. It does not import a provider SDK.
 
 ```ts
-import { createActorAgentTools, createLlmProvider } from '@actor-web/agent';
+import { createLlmProvider } from '@actor-web/agent';
+import { createLlmToolRegistry } from '@actor-web/agent/loop';
 
 const llm = createLlmProvider({
   endpoint: 'http://127.0.0.1:8000/v1/chat/completions',
@@ -670,7 +675,7 @@ const llm = createLlmProvider({
   credentials: 'omit',
 });
 
-const tools = createActorAgentTools({ llm });
+const tools = createLlmToolRegistry({ llm });
 ```
 
 `tools: string[]` remains the runtime authorization surface. Optional

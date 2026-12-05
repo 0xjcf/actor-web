@@ -110,8 +110,10 @@ try {
 
 These five imports are enough for a topology app. Add `tool` or `supervisor`
 from `/topology` only when needed. The [primary application API](./docs/site/api/index.md#primary-application-imports)
-also lists the embedded and hosted-agent factories. Older root topology imports
-still work, but new examples use `/topology`.
+also lists the embedded and hosted-agent factories. The runtime root is usable
+in browser and worker bundles; topology declarations are only on `/topology`.
+See [import migrations](./docs/site/api/index.md#migrating-existing-imports)
+when moving code from an older release.
 
 ## ReAct system prompts for agent runners
 
@@ -361,10 +363,12 @@ const count = await counter.ask({ type: 'INCREMENT' });
 
 ## 📦 Packages
 
+<!-- Published workspace packages and supported entry points from packages/*/package.json and their public barrels. -->
+
 | Role | Package | Use it for |
 | --- | --- | --- |
-| Application | `@actor-web/runtime` | Actor behaviors, systems, and topologies. |
-| Application | `@actor-web/agent` | Bounded assignments via hosted `createAgent` (checkout only); provider adapters and the underlying loop. |
+| Application | `@actor-web/runtime` | Actor behaviors and systems at the root; topology declarations and types on `/topology`. |
+| Application | `@actor-web/agent` | Bounded assignments and model provider adapters at the root. Custom hosts use `/loop` to drive an agent actor directly. |
 | Extension | `@actor-web/lattice` | Artifact readiness and activation routing. |
 | Experimental extension | `@actor-web/labs-mesh` | Mesh membership, directory propagation, and next-hop routing. |
 | Operator | `@actor-web/cli` | The `actor-web` host/operator binary and programmatic runtime host. |
@@ -373,7 +377,7 @@ const count = await counter.ask({ type: 'INCREMENT' });
 `actor-web` is the **private workspace root**, not a seventh installable
 package. See the [entry-point map](./docs/site/api/index.md#entry-points)
 for imports and the [public API inventory](./docs/public-api-inventory.csv)
-for the full list of exported names, including candidates for future migration.
+for the full list of exported names.
 
 ## 🚫 Common Anti-Patterns
 
@@ -443,12 +447,13 @@ const actor = defineBehavior()
 
 ## 🧪 Testing
 
-<!-- Checkout test setup from actor-system-impl.ts and emitted-event subscriptions from the source entry. -->
+<!-- Checkout actor setup from the runtime root; ref-backed read model and collectActorEvents from their public entries. -->
 
 ```typescript
 import { expect, it } from 'vitest';
 import { createActorSystem, defineBehavior } from '@actor-web/runtime';
 import { createActorReadModelSource } from '@actor-web/runtime/source';
+import { collectActorEvents } from '@actor-web/testing';
 
 it('increments and emits an event', async () => {
   const counterActor = defineBehavior<{ type: 'INCREMENT' }>()
@@ -465,17 +470,15 @@ it('increments and emits an event', async () => {
 
   try {
     const counter = await system.spawn(counterActor);
-    const events: unknown[] = [];
-    const unsubscribe = createActorReadModelSource(counter).subscribeEvent(
-      (event) => events.push(event),
-      { types: ['COUNT_CHANGED'] },
-    );
+    const recording = collectActorEvents(createActorReadModelSource(counter), {
+      types: ['COUNT_CHANGED'],
+    });
     try {
       await counter.send({ type: 'INCREMENT' });
       await system.flush();
-      expect(events).toMatchObject([{ type: 'COUNT_CHANGED', newValue: 1 }]);
+      expect(recording.events()).toMatchObject([{ type: 'COUNT_CHANGED', newValue: 1 }]);
     } finally {
-      unsubscribe();
+      recording.close();
     }
   } finally {
     await system.stop();

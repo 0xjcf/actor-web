@@ -3,9 +3,8 @@ import {
   type ActorRef,
   defineBehavior,
   type StartedLocalRuntime,
-  type Topology,
-  type TopologyInput,
 } from '@actor-web/runtime';
+import type { Topology, TopologyInput } from '@actor-web/runtime/topology';
 import { deriveDependencyId } from './dependency.js';
 import type {
   DependencyDefinition,

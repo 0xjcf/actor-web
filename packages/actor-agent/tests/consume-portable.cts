@@ -1,4 +1,5 @@
 import agent = require('@actor-web/agent');
+import loops = require('@actor-web/agent/loop');
 import runners = require('@actor-web/agent/runner');
 import portable = require('@actor-web/agent/portable');
 import terminal = require('@actor-web/agent/terminal');
@@ -8,7 +9,7 @@ import type { ActorSystem } from '@actor-web/runtime' with { 'resolution-mode': 
 
 import { z } from 'zod';
 
-const llm: 'llm' = agent.LLM_TOOL_NAME;
+const llm: 'llm' = loops.LLM_TOOL_NAME;
 const providerOptions: agent.LlmProviderOptions = {
   endpoint: 'https://example.invalid',
   model: 'test',
@@ -17,18 +18,25 @@ const provider: agent.ActorAgentLlmProvider = agent.createLlmProvider(providerOp
 void [llm, provider];
 
 declare const system: ActorSystem;
-void system.spawn(agent.createAgentLoopBehavior()).then((loop) => {
+void system.spawn(loops.createAgentLoopBehavior()).then((loop) => {
   const steps: number = loop.getSnapshot().context.steps;
-  const reply: Promise<agent.ActorAgentLoopReply> = loop.ask({ type: 'CONTINUE_AGENT' });
+  const reply: Promise<loops.ActorAgentLoopReply> = loop.ask({ type: 'CONTINUE_AGENT' });
   // @ts-expect-error A spawned loop does not accept unrelated commands.
   void loop.send({ type: 'RESET' });
   void [steps, reply];
 });
 
-const publishedTool: agent.ActorAgentToolDefinition = { name: 'inspect', inputSchema: {} };
-const modelTool: agent.ModelToolDefinition = publishedTool;
-const registry: typeof agent.createActorAgentToolRegistry = agent.createLlmToolRegistry;
-void [modelTool, registry({ llm: provider }).llm];
+const modelTool: agent.ModelToolDefinition = { name: 'inspect', inputSchema: {} };
+const registry: loops.ActorAgentToolRegistry = loops.createLlmToolRegistry({ llm: provider });
+void [modelTool, registry.llm];
+// @ts-expect-error The removed tool metadata name is not part of the package contract.
+export type LegacyToolDefinition = agent.ActorAgentToolDefinition;
+// @ts-expect-error The low-level loop is no longer available at the root.
+void agent.createAgentLoopBehavior;
+// @ts-expect-error The compatibility registry name does not exist on /loop.
+void loops.createActorAgentToolRegistry;
+// @ts-expect-error The raw runner's errors have one constructor, exported at the root.
+void runners.AgentRunnerError;
 
 declare const runner: portable.AgentRunner<{ request: string }, 'build'>;
 const sample: portable.AgentToolExample = { input: {}, result: null };
@@ -55,9 +63,10 @@ const spec = {
   parse: (raw: string, task: { request: string }) => ({ summary: raw, request: task.request }),
 } satisfies portable.AgentSpec<{ summary: string; request: string }, { request: string }, 'build'>;
 const localAgent = agent.createAgent({ ...hostOptions, spec });
-const legacyLocal: typeof localAgent = runners.createAgent({ ...hostOptions, spec });
-const legacyPortable: typeof builder = portable.createAgent(runner, spec);
-void [legacyLocal, legacyPortable];
+// @ts-expect-error The raw runner does not export the hosted factory.
+void runners.createAgent;
+// @ts-expect-error Portable binding is only named bindAgentSpec.
+void portable.createAgent;
 const typedLocal: portable.FocusedAgent<
   { summary: string; request: string },
   { request: string },
@@ -98,7 +107,7 @@ const request: portable.AgentRunRequest<{ request: string }, 'build'> = {
 };
 const raw: Promise<string> = portableRunner.run(request);
 const handle: runners.AgentRunHandle = local.start(request);
-const cleanup: Promise<runners.AgentRunSettlement> = handle.waitForSettlement(100);
+const cleanup: Promise<agent.AgentRunSettlement> = handle.waitForSettlement(100);
 const observed: runners.ObservedAgentRunHandle = local.start(request, {
   assignmentId: 'fixture.1',
   revision: 0,

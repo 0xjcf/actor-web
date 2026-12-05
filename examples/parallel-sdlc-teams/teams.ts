@@ -1,5 +1,5 @@
 import type { ActorAddress, ActorRequest } from '@actor-web/runtime';
-import { type ActorSystem, defineBehavior, startRuntime } from '@actor-web/runtime/browser';
+import { type ActorSystem, defineBehavior, startRuntime } from '@actor-web/runtime';
 import { actor, defineTopology, node } from '@actor-web/runtime/topology';
 import {
   type Assignment,

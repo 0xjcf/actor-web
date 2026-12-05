@@ -1,4 +1,4 @@
-import { createActorReadModelSource } from '@actor-web/runtime/browser';
+import { createActorReadModelSource } from '@actor-web/runtime/source';
 import { expectOk } from './definitions.js';
 import { startMemoryExecutor } from './memory-executor.js';
 import { allocateDemoTeams, publishDemoDefinitions } from './scenario.js';
