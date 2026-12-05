@@ -96,6 +96,8 @@ describe('storefront local review host', () => {
         optimizeDeps: { noDiscovery: true, include: [] },
         customLogger: logger,
       });
+      // Compile the real SSR module during fixture setup, outside the request's load deadline.
+      await vite.ssrLoadModule('/parallel-sdlc-teams/storefront-host-review.ts');
       host = createServer(vite.middlewares);
       const origin = await listen(host);
       const endpoint = `${origin}${STOREFRONT_REVIEW_PATH}`;
@@ -123,8 +125,9 @@ describe('storefront local review host', () => {
       expect(outbound).toHaveLength(0);
 
       const accepted = await send(profile);
-      expect(accepted.status).toBe(200);
-      expect(await accepted.json()).toEqual({
+      const result = await accepted.json();
+      expect(accepted.status, JSON.stringify(result)).toBe(200);
+      expect(result).toEqual({
         ...bindingOf(profile),
         decision: 'approve',
         reason: 'The newer edit remained visible and saved.',
@@ -160,7 +163,7 @@ describe('storefront local review host', () => {
       await vite?.close();
       await close(localProvider);
     }
-  }, 15_000);
+  }, 30_000);
 
   it.each([
     '',

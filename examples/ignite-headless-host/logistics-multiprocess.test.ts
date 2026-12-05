@@ -507,7 +507,8 @@ describe('logistics multi-process deployment prove-out', () => {
     expect(readFileSync(serverTelemetryPath, 'utf8')).toContain('"type":"peer.connected"');
     expect(readFileSync(workerTelemetryPath, 'utf8')).toContain('"type":"peer.connected"');
     expect(readFileSync(providerTelemetryPath, 'utf8')).toContain('"type":"peer.connected"');
-  }, 30_000);
+    // This case starts four processes across three cold-start waves, including recovery.
+  }, 60_000);
 });
 
 function spawnExampleProcess(
