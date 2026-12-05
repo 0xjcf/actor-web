@@ -37,35 +37,22 @@ const generationProvider =
           ? localGeneration.endpoint
           : 'https://api.openai.com/v1/chat/completions',
         model,
+        providerName: local ? 'local' : 'openai',
+        temperature: 0,
+        maxOutputTokens: maxCompletionTokens,
         ...(live ? { headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}` } } : {}),
         timeoutMs: 30_000,
         parallelToolCalls: false,
-        // Apply identical, explicitly recorded generation controls to both implementations.
         fetch: (url, init) => {
           if (++dispatched > maxCalls) throw new Error('Evaluation call budget exhausted.');
-          if (typeof init?.body !== 'string') throw new Error('Expected JSON request body.');
-          return fetch(url, {
-            ...init,
-            ...(local ? { redirect: 'error' as const } : {}),
-            body: JSON.stringify({
-              ...JSON.parse(init.body),
-              temperature: 0,
-              max_completion_tokens: maxCompletionTokens,
-            }),
-          });
+          return fetch(url, local ? { ...init, redirect: 'error' } : init);
         },
       })
     : undefined;
-const modelInfo: AgentTraceModel = {
-  provider: local ? 'local' : live ? 'openai' : 'scripted',
-  model: local || live ? model : 'retail-fixture',
-  settings: {
-    status: 'captured',
-    value:
-      local || live
-        ? { temperature: 0, max_completion_tokens: maxCompletionTokens, parallelToolCalls: false }
-        : {},
-  },
+const modelInfo: AgentTraceModel = generationProvider?.modelMetadata ?? {
+  provider: 'scripted',
+  model: 'retail-fixture',
+  settings: { status: 'captured', value: {} },
 };
 const runs: unknown[] = [];
 const report = {

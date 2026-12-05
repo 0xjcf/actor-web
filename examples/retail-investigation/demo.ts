@@ -156,39 +156,30 @@ const maxCalls =
 let dispatched = 0;
 const localGeneration = local ? resolveLocalGeneration(process.env) : undefined;
 const modelName = localGeneration?.model ?? 'gpt-4.1-mini';
-const provider =
+const generationProvider =
   local || live
     ? createLlmProvider({
         endpoint: localGeneration
           ? localGeneration.endpoint
           : 'https://api.openai.com/v1/chat/completions',
         model: modelName,
+        providerName: local ? 'local' : 'openai',
+        temperature: 0,
+        maxOutputTokens: 900,
         ...(live ? { headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}` } } : {}),
         timeoutMs: 30_000,
         parallelToolCalls: false,
         fetch: (url, init) => {
           if (++dispatched > maxCalls) throw new Error('Call budget exhausted.');
-          if (typeof init?.body !== 'string') throw new Error('Expected JSON request.');
-          return fetch(url, {
-            ...init,
-            ...(local ? { redirect: 'error' as const } : {}),
-            body: JSON.stringify({
-              ...JSON.parse(init.body),
-              temperature: 0,
-              max_completion_tokens: 900,
-            }),
-          });
+          return fetch(url, local ? { ...init, redirect: 'error' } : init);
         },
       })
-    : scriptedProvider;
-const model: AgentTraceModel = {
-  provider: local ? 'local' : live ? 'openai' : 'scripted',
-  model: local || live ? modelName : 'observation-driven-rules',
-  settings: {
-    status: 'captured',
-    value:
-      local || live ? { temperature: 0, max_completion_tokens: 900, parallelToolCalls: false } : {},
-  },
+    : undefined;
+const provider = generationProvider ?? scriptedProvider;
+const model: AgentTraceModel = generationProvider?.modelMetadata ?? {
+  provider: 'scripted',
+  model: 'observation-driven-rules',
+  settings: { status: 'captured', value: {} },
 };
 const runs: unknown[] = [];
 const outputPath = option('--output', '');
