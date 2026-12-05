@@ -3,11 +3,11 @@ name: Docs
 # Build the VitePress docs site and deploy it to GitHub Pages.
 #
 # The build runs @shikijs/vitepress-twoslash, which type-checks every
-# ```ts twoslash sample against the real @actor-web/runtime types — so doc
+# ```ts twoslash sample against the built workspace declarations — so doc
 # drift fails the build (and therefore blocks the deploy).
 #
 # Deploys publish to https://0xjcf.github.io/actor-web/ (Pages source must be
-# set to "GitHub Actions" in the repo settings). Runtime changes are included
+# set to "GitHub Actions" in the repo settings). Package changes are included
 # in the push trigger because twoslash bakes type info into the rendered
 # pages — without a rebuild, published hover-types go stale.
 
@@ -16,7 +16,10 @@ on:
     paths:
       - 'docs/site/**'
       - 'docs/learning/**'
+      - 'packages/actor-agent/**'
       - 'packages/actor-core-runtime/**'
+      - 'packages/actor-core-testing/**'
+      - 'packages/actor-lattice/**'
       - 'scripts/verify-learning-labs.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -26,7 +29,10 @@ on:
     paths:
       - 'docs/site/**'
       - 'docs/learning/**'
+      - 'packages/actor-agent/**'
       - 'packages/actor-core-runtime/**'
+      - 'packages/actor-core-testing/**'
+      - 'packages/actor-lattice/**'
       - 'scripts/verify-learning-labs.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -46,9 +52,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Twoslash resolves @actor-web/runtime to its built type declarations.
-      - name: Build runtime type declarations
-        run: pnpm --filter @actor-web/runtime build
+      - name: Build packages used by the examples
+        run: pnpm --filter @actor-web/runtime --filter @actor-web/agent --filter @actor-web/testing --filter @actor-web/lattice -r run build
+      - name: Check the Lattice readiness example
+        run: pnpm --filter @actor-web/lattice test:readiness
       - name: Build docs (twoslash typecheck gate)
         run: pnpm run test:learning && pnpm run test:docs
       - name: Upload Pages artifact

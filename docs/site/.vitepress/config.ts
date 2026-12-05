@@ -16,8 +16,7 @@ export default defineConfig({
     hostname: 'https://0xjcf.github.io/actor-web/',
   },
   markdown: {
-    // Typecheck every ```ts twoslash fence against the real @actor-web/runtime
-    // types at build time — drift breaks the build.
+    // Check opted-in snippets against the built workspace package declarations.
     codeTransformers: [transformerTwoslash()],
   },
   themeConfig: {
@@ -66,6 +65,7 @@ export default defineConfig({
         text: 'Guides',
         items: [
           { text: 'Examples gallery', link: '/guides/examples-gallery' },
+          { text: 'Run a hosted agent assignment', link: '/guides/hosted-agent' },
           { text: 'Ignite Element integration', link: '/guides/ignite-element' },
           { text: 'Headless agent runtime', link: '/guides/agent-runtime' },
           { text: 'Using XState machines', link: '/guides/xstate-transitions' },

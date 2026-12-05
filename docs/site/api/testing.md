@@ -1,16 +1,20 @@
 ---
 title: "@actor-web/testing"
-description: State-machine analysis helpers for machine-based actors.
+description: XState reachability analysis and conformance helpers for Actor-Web hosts.
 ---
 
 # `@actor-web/testing`
 
-Structural reachability helpers for the XState machines that drive
-machine-based actors. They do not measure which transitions your tests execute.
+Use this package for XState reachability analysis or for testing host behavior
+against Actor-Web's conformance contracts. Both groups of helpers below are
+available from the root entry in published `0.3.0` and in the checkout.
 
 ```bash
-pnpm add -D @actor-web/testing
+pnpm add -D @actor-web/testing@0.3.0
 ```
+
+The XState helpers do not measure which transitions your tests execute. See the
+[runnable reachability example](/guides/testing-actors#analyze-the-machine).
 
 ## `analyzeStateMachine(machine)`
 
@@ -29,8 +33,8 @@ count targets that no guard would allow at runtime.
 analyzeStateMachineWithGraph(machine: AnyStateMachine): Promise<StateAnalysisResult>
 ```
 
-Explores XState graph snapshots when `@xstate/graph` is installed; falls back
-to static analysis if the graph module is unavailable or graph traversal
+Explores XState graph snapshots using `@xstate/graph`, a package dependency.
+Falls back to static analysis if the graph module cannot load or traversal
 fails. A transient state crossed by `always` may not appear in the settled
 snapshots the graph reports. Verify those transitions at runtime.
 
@@ -66,6 +70,22 @@ interface StateAnalysisResult {
   }>;
 }
 ```
+
+## Conformance helpers
+
+| Contract | Public helpers |
+| --- | --- |
+| Agent execution | `listAgentExecutionConformanceFixtures`, `getAgentExecutionConformanceFixture`, `assertAgentExecutionConformanceFixture` |
+| Agent session checkpoints | `getAgentSessionCheckpointConformanceFixture`, `assertAgentSessionCheckpointConformanceFixture` |
+| Runtime host recovery | `getRuntimeHostRecoveryConformanceFixture`, `assertRuntimeHostRecoveryConformanceFixture` |
+| Control plane | `listControlPlaneConformanceScenarios`, `getControlPlaneConformanceFixture`, `assertControlPlaneConformanceFixture` |
+| Executable control plane | `runExecutableControlPlaneConformance(driver)` |
+
+The fixture assertions validate the data you pass in; they do not run your
+host. The executable control-plane runner calls your
+`ExecutableControlPlaneConformanceDriver` to exercise a target and checks
+the returned evidence for authorization, resume, duplicate suppression,
+stale projections, and reconciliation. It does not provision a target.
 
 ## See also
 

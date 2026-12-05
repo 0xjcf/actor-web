@@ -8,16 +8,20 @@ events. Actors do not need direct references to each other.
 
 ## Install
 
+<!-- Published package names from package.json and the release dependency on @actor-web/runtime. -->
+
 ```bash
-npm install @actor-web/runtime @actor-web/lattice
+npm install @actor-web/runtime@0.3.0 @actor-web/lattice@0.2.2
 ```
 
 **Version note:** Published `@actor-web/lattice@0.2.2` wires consumers by
-event type, not by target. If the install resolves to `0.2.2`, check the
+event type, not by target. On that release, check the
 event's `actorKey` before acting or sending `ACK_ACTIVATION`. The repository
 checkout routes both activations and timeout notifications by `actorKey`.
 
 ## Public API
+
+<!-- Public entry points from src/index.ts; routing and wiring lifetime from src/runtime.ts. -->
 
 | Export | Use for |
 | --- | --- |
@@ -56,14 +60,15 @@ const reviewRule = {
 ```
 
 `evidence` is the topology key of the lattice actor, **not** the artifact key.
-Start the topology, `await wireLatticeRuntime(runtime)`, then send
-`PUBLISH_ARTIFACT` to `runtime.actors.evidence`. The first receipt activates
-Builder only. Once both facts match, Reviewer receives its own activation.
+Start the topology and call `await wireLatticeRuntime(runtime)` once for that
+runtime. Send `PUBLISH_ARTIFACT` to `runtime.actors.evidence`. The first receipt
+activates Builder only. Once both facts match, Reviewer gets its own activation.
 Stop the wiring before stopping the runtime to remove its routes and timer.
 
-See the [guide](https://0xjcf.github.io/actor-web/guides/lattice-readiness) or
-run the [two-consumer example](examples/readiness.test.ts) with `pnpm test:lattice`
-in the repository.
+See the [guide](https://0xjcf.github.io/actor-web/guides/lattice-readiness).
+After building the checkout packages, type-check and run the
+[two-consumer example](examples/readiness.test.ts) with
+`pnpm --filter @actor-web/lattice test:readiness`.
 
 ## Semantics
 

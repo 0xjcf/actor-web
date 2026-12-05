@@ -9,30 +9,8 @@ The host supplies a provider, grants, and limits. Under the hood the factory
 hosts `createAgentLoopBehavior()` and registers the provider as its private
 `llm` tool. Do not declare or grant `llm` as an application tool.
 
-```ts
-import { createAgent, createLlmProvider } from '@actor-web/agent';
-
-const provider = createLlmProvider({
-  endpoint: 'http://127.0.0.1:8000/v1/chat/completions',
-  model: 'Inkling-2-Mini-4bit',
-});
-const reviewer = createAgent({
-  spec: {
-    purpose: 'review',
-    systemPrompt: 'Review the supplied change in one paragraph.',
-    tools: [],
-    parse: (raw: string, _task: { change: string }) => raw.trim(),
-  },
-  provider,
-  grants: [],
-  limits: {
-    runTimeoutMs: 60_000, askTimeoutMs: 55_000, providerTimeoutMs: 50_000,
-    toolTimeoutMs: 1_000, maxToolCallsPerBatch: 1, maxModelTurns: 1,
-    maxToolAttempts: 0, maxPayloadBytes: 65_536,
-  },
-});
-const review = await reviewer.run({ change: 'Rename a command.', signal: new AbortController().signal });
-```
+Start with the [type-checked hosted assignment](https://0xjcf.github.io/actor-web/guides/hosted-agent),
+which uses a scripted provider and needs no credentials or model server.
 
 ## Install from npm
 
@@ -45,6 +23,8 @@ npm install @actor-web/runtime@0.3.0 @actor-web/agent@0.2.2
 This version exports `createAgentLoopBehavior`, `createActorAgentTools`, and
 `createOpenAiCompatibleLlmProvider` from the root entry. It does not have the
 hosted runner or the `portable`, `runner`, `terminal`, or `zod` subpaths.
+For topology setup with runtime `0.3.0`, see the
+[published runtime quickstart](https://0xjcf.github.io/actor-web/getting-started/topology-and-runtime#from-npm).
 
 ## Development setup
 
@@ -70,7 +50,7 @@ trying the checkout examples below.
 | `createTerminalTraceReporter`, `formatTerminalTraceEvent` from `@actor-web/agent/terminal` | Stream human-readable events to a host-selected writer, or format one event without writing |
 | `AGENT_TRACE_SCHEMA_VERSION`, `AgentRunTraceSnapshot`, `AgentTraceRecord`, `AgentTraceRunSummary`, `serializeAgentTraceJsonl` | Canonical version, snapshot and JSONL records, and portable serialization |
 | `AgentSpec<Content, Task, Purpose>` from `@actor-web/agent/portable` | Purpose, instructions, requested tools, and output contract |
-| `createAgent({ spec, provider, grants, limits })`, `HostedAgent`, `AgentRunnerError` | Typed results and observable local execution from one spec |
+| `createAgent({ spec, provider, grants, limits, toolHandlers? })`, `HostedAgent`, `AgentRunnerError` | Typed results and observable local execution from one spec |
 | `bindAgentSpec(runner, spec)` from `@actor-web/agent/portable` | Portable binding for a custom runner |
 | `createAgentRunner(options)` from `@actor-web/agent/runner` | Local runner implementing the portable `AgentRunner` contract |
 
@@ -263,47 +243,56 @@ incomplete stream should silently pass an evaluator that needs that evidence.
 Versioned evaluation scores/findings remain separate records referencing the
 run/events, so saved runs can be re-scored without changing the original facts.
 
-## Lower-level usage: host the loop yourself
+## Host the loop yourself
 
-Use this only when your topology needs to drive the loop's messages and observe
-tool results directly. For a bounded assignment use the root factory above.
+This offline example uses the checkout API. Its topology grants one actor
+access to the scripted `llm` provider. The low-level loop returns the provider's
+reply; it does not supply the hosted runner's application-tool execution, run
+budgets, or output parser. After building the checkout, save this as
+`docs/site/plan.mts` and run `node docs/site/plan.mts` from the repository root
+with Node.js 22.18 or later.
 
 ```ts
-import { createAgentLoopBehavior, createActorAgentTools } from '@actor-web/agent';
+import { createActorAgentTools, createAgentLoopBehavior } from '@actor-web/agent';
 import { startRuntime } from '@actor-web/runtime';
-import { actor, defineTopology, node } from '@actor-web/runtime/topology';
+import { actor, defineTopology, node, tool } from '@actor-web/runtime/topology';
 
 const topology = defineTopology({
   nodes: { local: node('local') },
+  tools: [tool('llm')],
   actors: {
     planner: actor({
       id: 'planner',
       node: 'local',
-      behavior: createAgentLoopBehavior({
-        system: 'You are a careful planner.',
-      }),
-      tools: ['llm', 'repo.status'],
+      behavior: createAgentLoopBehavior({ system: 'Draft a one-step plan.' }),
+      tools: ['llm'],
     }),
   },
 });
 
 const runtime = await startRuntime(topology, {
-  tools: {
-    ...createActorAgentTools({ llm: myLlmProvider }),
-    'repo.status': async () => ({ ok: true, clean: true }),
-  },
+  tools: createActorAgentTools({
+    llm: () => ({
+      ok: true,
+      value: { message: { role: 'assistant', content: 'Identify all command callers.' } },
+    }),
+  }),
 });
 
-const planner = runtime.actors.planner;
-const result = await planner.ask({
-  type: 'START_AGENT',
-  prompt: 'Plan task-1.',
-});
+try {
+  const result = await runtime.actors.planner.ask({
+    type: 'START_AGENT',
+    prompt: 'Plan a command rename.',
+  });
+  if (!result.ok || result.status !== 'responded') throw new Error('No plan returned.');
+  console.log(result.message.content); // Identify all command callers.
+} finally {
+  await runtime.stop();
+}
 ```
 
-Tests may drive the returned behavior directly, but application code should host
-it through an actor or topology so mailbox, tool access, cancellation, and
-supervision stay under the runtime.
+The reply type comes from the loop's message contract; the caller does not
+supply a reply type to `ask()`.
 
 ## Portable agent specs
 

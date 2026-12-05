@@ -5,44 +5,53 @@ description: Deterministic behavior tests, asserting state and emitted events, a
 
 # Testing actors
 
-Because behaviors are deterministic — pure decisions from `message` + `context`,
-with I/O behind [tools](/concepts/tools) — they test without mocks of global
-state. Feed a message, assert the result.
+Keep behavior decisions deterministic: derive them from the message and
+context, and put I/O behind [tools](/concepts/tools). Then tests can send a
+message and assert the result without mocking global state.
 
-## Drive an actor and assert state
+## Assert an actor's state and events
 
-Use a local runtime's actor handle and a separate read model. Here the test uses
-`ask` for a mutation so it can wait for the counter's reply before asserting
-the local snapshot. `await send(...)` alone doesn't wait for the state change:
+This example uses the **checkout** runtime's `.on({ ... })` API. It subscribes
+before asking the counter to increment. The reply gates the local snapshot
+assertion; the separate promise observes the emitted event itself.
 
-```ts
-const runtime = await startRuntime(topology);
-const counter = runtime.actors.counter;
-const readModel = counter.readModel();
+```ts twoslash
+import { equal } from 'node:assert/strict';
+import { defineBehavior, startRuntime } from '@actor-web/runtime';
+import { actor, defineTopology, node } from '@actor-web/runtime/topology';
 
-await counter.ask({ type: 'INCREMENT' });
-expect(readModel.snapshot().context.count).toBe(1);
+type CountChanged = { type: 'COUNT_CHANGED'; count: number };
 
-await runtime.stop();
-```
+const behavior = defineBehavior<{ type: 'INCREMENT' }, CountChanged>()
+  .withContext({ count: 0 })
+  .on({
+    INCREMENT: ({ context }) => {
+      const count = context.count + 1;
+      return { context: { count }, reply: count, emit: [{ type: 'COUNT_CHANGED', count }] };
+    },
+  });
 
-## Assert emitted events
-
-Observe the actor's read model to test the events it publishes. Subscribe
-before sending the command and wait for the event itself, then release the
-subscription when the test ends:
-
-```ts
-let unsubscribe = () => {};
-const changed = new Promise<unknown>((resolve) => {
-  unsubscribe = readModel.subscribeEvent(resolve, { types: ['COUNT_CHANGED'] });
+const topology = defineTopology({
+  nodes: { local: node('local') },
+  actors: { counter: actor({ id: 'counter', node: 'local', behavior }) },
 });
 
+const runtime = await startRuntime(topology);
 try {
-  await counter.send({ type: 'INCREMENT' });
-  expect(await changed).toMatchObject({ type: 'COUNT_CHANGED' });
+  const { counter } = runtime.actors;
+  const readModel = counter.readModel();
+  try {
+    const changed = new Promise<CountChanged>((resolve) => {
+      readModel.subscribeEvent(resolve, { types: ['COUNT_CHANGED'] });
+    });
+    equal(await counter.ask({ type: 'INCREMENT' }), 1);
+    equal(readModel.snapshot().context.count, 1);
+    equal((await changed).count, 1);
+  } finally {
+    readModel.close(); // Releases this handle's event subscription.
+  }
 } finally {
-  unsubscribe();
+  await runtime.stop();
 }
 ```
 
@@ -61,14 +70,23 @@ try {
 ## Analyze the machine
 
 For machines driven by explicit `on` transitions, add a static reachability
-check with [`@actor-web/testing`](/api/testing):
+check with [`@actor-web/testing`](/api/testing). Outside the checkout, install
+`@actor-web/testing@0.3.0` and `xstate@5.30.0` to run this example:
 
-```ts
+```ts twoslash
 import { assertNoUnreachableStates } from '@actor-web/testing';
+import { setup } from 'xstate';
 
-it('compare machine has no dead states', () => {
-  assertNoUnreachableStates(compareMachine, 'compare');
+const review = setup({}).createMachine({
+  id: 'review',
+  initial: 'pending',
+  states: {
+    pending: { on: { APPROVE: { target: 'approved' } } },
+    approved: { type: 'final' },
+  },
 });
+
+assertNoUnreachableStates(review, 'review');
 ```
 
 This is a structural check, not runtime coverage. Test the actual XState actor

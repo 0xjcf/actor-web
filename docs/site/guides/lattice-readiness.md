@@ -29,8 +29,8 @@ deduplication after upgrading; retries are intentional.
 ## Start, publish, and acknowledge
 
 Start the topology with `startRuntime(...)`, then call `wireLatticeRuntime(runtime)`
-**once per running host**. Wiring installs the routes, registers the rules, and
-schedules timeout checks. Keep the returned handle: on shutdown, call
+**once for that started runtime**. Wiring installs the routes, registers the
+rules, and schedules timeout checks. Keep the returned handle: on shutdown, call
 `await wiring.stop()` before `await runtime.stop()`. All declared participant
 nodes must be started. Producers publish through the ordinary actor handle,
 `const { evidence } = runtime.actors`:
@@ -40,7 +40,9 @@ nodes must be started. Producers publish through the ordinary actor handle,
 Below, `flush()` drains the test mailboxes so the assertions don't depend on
 wall-clock timing. The test disables the automatic timeout check and advances
 it manually. In an application use real publication timestamps and let the
-default scheduler run. Run this example in the repository with `pnpm test:lattice`.
+default scheduler run. After building the checkout packages, type-check and run
+this example with `pnpm --filter @actor-web/lattice test:readiness`. The docs
+workflow runs the same check against the file displayed here.
 
 <<< ../../../packages/actor-lattice/examples/readiness.test.ts#delivery
 

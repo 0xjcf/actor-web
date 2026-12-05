@@ -12,11 +12,14 @@
     "test:contrast": "vitepress build && node scripts/check-contrast.mjs"
   },
   "devDependencies": {
+    "@actor-web/agent": "workspace:*",
     "@actor-web/runtime": "workspace:*",
+    "@actor-web/testing": "workspace:*",
     "@playwright/test": "^1.60.0",
     "@shikijs/vitepress-twoslash": "^3.2.1",
     "typescript": "^5.6.0",
     "vitepress": "^1.6.3",
-    "vue": "^3.5.13"
+    "vue": "^3.5.13",
+    "xstate": "5.30.0"
   }
 }

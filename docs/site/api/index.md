@@ -14,6 +14,8 @@ The npm examples use `@actor-web/runtime@0.3.0` and, when needed,
 `@actor-web/testing@0.3.0`. The published `@actor-web/agent@0.2.2` has only
 its root entry. It exports the lower-level `createAgentLoopBehavior` and
 `createOpenAiCompatibleLlmProvider`, not the hosted `createAgent` API.
+Published `@actor-web/lattice@0.2.2` routes notifications by event type; the
+checkout routes them to each activation's `actorKey`.
 
 For runtime `0.3.0`, use `.onMessage(handler)` instead of `.on({ ... })`, and use
 `defineActorWebTopology`, `startActorWebNode`, `createActorWebClient`,
@@ -37,12 +39,13 @@ The reference below uses checkout names. Runtime subpaths are present in
 | `@actor-web/runtime/node` | [`serveNode`](/api/runtimes), HTTP ingress — server only. |
 | `@actor-web/runtime/event-sourcing` | `createEventStore`, `InMemoryEventStore`, and event-store types. |
 | `@actor-web/runtime/definition` | **Checkout only.** `validateMachineDefinition` checks a limited XState v5 JSON profile. It does not execute or authorize a machine. |
-| `@actor-web/agent` | `createAgent` for hosted assignments; `createLlmProvider` for the model adapter. `createAgentLoopBehavior` is the lower-level loop. |
+| `@actor-web/agent` | [`createAgent`](/guides/hosted-agent) for hosted assignments; `createLlmProvider` for the model adapter. `createAgentLoopBehavior` is the lower-level loop. |
 | `@actor-web/agent/portable` | `AgentSpec` and `bindAgentSpec(runner, spec)` for binding to a custom `AgentRunner`. |
 | `@actor-web/agent/runner` | `createAgentRunner` for a lower-level in-process executor. |
 | `@actor-web/agent/zod` | Optional structured output parsing and assignment-aware validation. |
 | `@actor-web/agent/terminal` | `createTerminalTraceReporter` for opt-in human-readable `trace.onEvent` output; `formatTerminalTraceEvent` to format a single event without writing. |
-| `@actor-web/testing` | [State-machine analysis](/api/testing) test helpers. |
+| `@actor-web/testing` | [State-machine analysis and conformance helpers](/api/testing). |
+| `@actor-web/lattice` | [Artifact readiness and activation routing](/guides/lattice-readiness). |
 
 The hosted agent API and agent subpaths above require
 [building from a checkout](/getting-started/installation#build-from-a-checkout).
@@ -65,22 +68,9 @@ is the base envelope, not a replacement for the extractor.
 
 ## Actor runtime or agent runner?
 
-```ts
-import { createAgent, createLlmProvider } from '@actor-web/agent';
-
-// Host the actors that own shipment state and process lifecycle messages.
-const runtime = await startRuntime(shipmentTopology);
-
-// Ask a specialist to investigate one shipment; it does not own that lifecycle.
-const provider = createLlmProvider({
-  endpoint: 'http://127.0.0.1:8000/v1/chat/completions',
-  model: 'Inkling-2-Mini-4bit',
-});
-const inquiry = createAgent({ ...options, spec: inquirySpec, provider });
-const task = { tracking_id: shipmentId };
-const handle = inquiry.start(task, { signal, evidence: { assignmentId, revision: 1 } });
-const answer = await handle.validateOutput();
-```
+Use `startRuntime()` to host the actors that own application state and handle
+lifecycle messages. Use `createAgent()` for a separate, bounded assignment. The
+[hosted agent guide](/guides/hosted-agent) runs a complete assignment offline.
 
 An `AgentSpec` describes the purpose, system prompt, requested tools, and output
 parser. The host supplies the provider, `grants`, execution limits, and optional
@@ -114,8 +104,8 @@ builder](/api/define-behavior). Neither form spawns it.
 - **[Topology](/api/topology)** — declare nodes, actors, supervisors, tools, and
   the source factories each actor exposes.
 - **[Runtimes](/api/runtimes)** — start a local runtime or serve a node.
-- **[`@actor-web/testing`](/api/testing)** — analyze XState machines used by
-  machine-based actors.
+- **[`@actor-web/testing`](/api/testing)** — analyze XState machines and check
+  application adapters against conformance contracts.
 
 These pages document signatures. For the *why* behind each idea, see
 [Concepts](/concepts/actors-and-behaviors).

@@ -406,10 +406,11 @@ implements those tool ports at the process boundary. `withTools<TRegistry>()`
 adds the typed `tools` field to the handler at runtime. It does not grant a
 capability: a node may register tools the actor is not allowed to execute.
 
-Use `createAgent({ spec, provider, grants, toolHandlers, limits })` from
-`@actor-web/agent` for a bounded model assignment. The host registers the
-provider as the loop's internal `llm` tool. Application tools are declared in
-`spec.tools` and need both a grant and a handler; the model cannot request `llm`.
+For a bounded model assignment, see the
+[checkout `createAgent` walkthrough](site/guides/hosted-agent.md).
+The host registers the provider as the loop's internal `llm` tool.
+Application tools are declared in `spec.tools` and need both a grant and a
+handler; the model cannot request `llm`.
 
 ## Common Deployment Shapes
 

@@ -17,6 +17,7 @@
     "build:watch": "pnpm build --watch",
     "dev": "vitest --watch",
     "test": "vitest run --config vitest.config.ts",
+    "test:readiness": "tsc --noEmit --strict --module esnext --moduleResolution bundler --target es2022 --types node --skipLibCheck examples/readiness.test.ts && vitest run --config vitest.config.ts examples/readiness.test.ts",
     "lint": "biome check .",
     "format": "biome format . --write",
     "typecheck": "tsc --noEmit",

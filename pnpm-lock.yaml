@@ -66,9 +66,15 @@ importers:
 
   docs/site:
     devDependencies:
+      '@actor-web/agent':
+        specifier: workspace:*
+        version: link:../../packages/actor-agent
       '@actor-web/runtime':
         specifier: workspace:*
         version: link:../../packages/actor-core-runtime
+      '@actor-web/testing':
+        specifier: workspace:*
+        version: link:../../packages/actor-core-testing
       '@playwright/test':
         specifier: ^1.60.0
         version: 1.60.0
@@ -84,6 +90,9 @@ importers:
       vue:
         specifier: ^3.5.13
         version: 3.5.35(typescript@5.8.3)
+      xstate:
+        specifier: 5.30.0
+        version: 5.30.0
 
   examples/local-generation: {}
 
